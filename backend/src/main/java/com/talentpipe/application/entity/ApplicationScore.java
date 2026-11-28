@@ -88,6 +88,13 @@ public class ApplicationScore extends BaseEntity {
         this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
     }
 
+    /** The first screening of an application, queued for async execution. */
+    public static ApplicationScore createPending(UUID applicationId, UUID tenantId) {
+        ApplicationScore score = new ApplicationScore(applicationId, tenantId);
+        score.markPending();
+        return score;
+    }
+
     /** The first screening of an application, finished. */
     public static ApplicationScore createScored(UUID applicationId, UUID tenantId,
                                                 ScreeningResult result, Instant scoredAt) {
@@ -101,6 +108,13 @@ public class ApplicationScore extends BaseEntity {
         ApplicationScore score = new ApplicationScore(applicationId, tenantId);
         score.recordFailure(failureReason);
         return score;
+    }
+
+    /** Marks the screening as queued for fresh evaluation, clearing previous outcome fields. */
+    public void markPending() {
+        resetOutcomeFields();
+        this.status = ScreeningStatus.PENDING;
+        this.failureReason = null;
     }
 
     /** Replaces whatever was recorded before with this result. */
@@ -123,7 +137,13 @@ public class ApplicationScore extends BaseEntity {
      * reason. The reason is shown to recruiters, so it must not quote the CV.
      */
     public void recordFailure(String reason) {
+        resetOutcomeFields();
         this.status = ScreeningStatus.SCORING_FAILED;
+        this.failureReason = reason == null ? null
+                : reason.substring(0, Math.min(reason.length(), MAX_FAILURE_REASON));
+    }
+
+    private void resetOutcomeFields() {
         this.overallScore = null;
         this.summary = null;
         this.strengths = JsonStrings.none();
@@ -132,8 +152,6 @@ public class ApplicationScore extends BaseEntity {
         this.modelVersion = null;
         this.promptVersion = null;
         this.cached = false;
-        this.failureReason = reason == null ? null
-                : reason.substring(0, Math.min(reason.length(), MAX_FAILURE_REASON));
         this.scoredAt = null;
     }
 

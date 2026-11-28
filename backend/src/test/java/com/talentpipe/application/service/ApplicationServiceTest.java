@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.talentpipe.application.dto.UpdateApplicationStatusRequest;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationStatus;
+import com.talentpipe.application.event.ApplicationSubmittedEvent;
 import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.auth.repository.UserRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
@@ -92,6 +93,26 @@ class ApplicationServiceTest {
         when(candidateCvService.findActiveCvId(candidateId)).thenReturn(Optional.empty());
 
         assertThat(submitted().getCvId()).isNull();
+    }
+
+    @Test
+    void submit_publishesSubmittedEventOnlyWhenAiScreeningEnabled() {
+        when(candidateRepository.existsById(candidateId)).thenReturn(true);
+        UUID tenantId = UUID.randomUUID();
+        when(vacancyApplicationGate.requireOpen(jobId))
+                .thenReturn(new VacancyApplicationTarget(jobId, tenantId, "Backend Engineer", true));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.submit(candidateId, jobId.toString());
+
+        verify(events).publishEvent(any(ApplicationSubmittedEvent.class));
+    }
+
+    @Test
+    void submit_skipsSubmittedEventWhenAiScreeningDisabled() {
+        submitted();
+
+        verify(events, never()).publishEvent(any(ApplicationSubmittedEvent.class));
     }
 
     /** Submits a valid application and returns it as it was saved. */

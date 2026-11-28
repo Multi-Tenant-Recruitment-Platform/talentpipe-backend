@@ -4,6 +4,7 @@ import com.talentpipe.application.dto.ApplicationResponse;
 import com.talentpipe.application.dto.UpdateApplicationStatusRequest;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationStatus;
+import com.talentpipe.application.event.ApplicationSubmittedEvent;
 import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.auth.entity.RoleName;
 import com.talentpipe.auth.entity.User;
@@ -68,6 +69,9 @@ public class ApplicationService {
         Application application = applicationRepository.save(new Application(
                 vacancy.vacancyId(), candidateId, vacancy.tenantId(),
                 candidateCvService.findActiveCvId(candidateId).orElse(null)));
+        if (vacancy.aiScreeningEnabled()) {
+            events.publishEvent(new ApplicationSubmittedEvent(application.getId(), application.getTenantId()));
+        }
         return toResponse(application, vacancy.title());
     }
 
