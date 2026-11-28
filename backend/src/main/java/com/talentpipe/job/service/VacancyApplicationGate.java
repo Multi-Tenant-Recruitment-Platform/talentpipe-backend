@@ -67,6 +67,7 @@ public class VacancyApplicationGate {
             throw new BusinessRuleException(
                     "Applications for this vacancy closed on " + vacancy.getApplicationDeadline() + ".");
         }
-        return new VacancyApplicationTarget(vacancy.getId(), vacancy.getTenantId(), vacancy.getTitle());
+        return new VacancyApplicationTarget(
+                vacancy.getId(), vacancy.getTenantId(), vacancy.getTitle(), vacancy.isAiScreeningEnabled());
     }
 }
