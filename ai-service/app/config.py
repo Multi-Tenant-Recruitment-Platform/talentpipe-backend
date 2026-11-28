@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     gemini_api_key: str = ""
-    gemini_model_name: str = "gemini-2.5-flash"
+    gemini_model_name: str = "gemini-3.5-flash"
     llm_timeout_seconds: float = Field(default=25.0, gt=0.0)
     max_cv_upload_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
     max_docx_uncompressed_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
