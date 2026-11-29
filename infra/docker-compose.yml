@@ -62,6 +62,9 @@ services:
       AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
       AWS_S3_REGION: ${AWS_S3_REGION:-ap-south-1}
       AWS_CDN_BASE_URL: ${AWS_CDN_BASE_URL:-}
+      # Python AI sidecar (CV extraction & LLM candidate screening).
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8000}
+      AI_SERVICE_TIMEOUT: ${AI_SERVICE_TIMEOUT:-30}
     ports:
       - "8080:8080"
     volumes:
@@ -69,6 +72,25 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      ai-service:
+        condition: service_healthy
+
+  ai-service:
+    build:
+      context: ../ai-service
+      dockerfile: Dockerfile
+    container_name: talentpipe-ai-service
+    restart: unless-stopped
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME:-gemini-3.5-flash}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-25.0}
+      MAX_CV_UPLOAD_BYTES: ${MAX_CV_UPLOAD_BYTES:-5242880}
+      MAX_DOCX_UNCOMPRESSED_BYTES: ${MAX_DOCX_UNCOMPRESSED_BYTES:-26214400}
+      CACHE_MAX_SIZE: ${CACHE_MAX_SIZE:-1000}
+      LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
+    ports:
+      - "${AI_SERVICE_PORT:-8000}:8000"
 
   frontend:
     # The SPA in its production image (nginx, non-root), proxying /api to the
