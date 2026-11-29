@@ -57,7 +57,8 @@ class DemoCandidateCvSeederTest {
     @CsvSource({
             ", unknown@mail.test, candidate-cv.pdf",
             "Test User, , test-user-cv.pdf",
-            "---, fallback@mail.test, candidate-cv.pdf"
+            "---, fallback@mail.test, candidate-cv.pdf",
+            "!a 0;~b-, digits@mail.test, a-0-b-cv.pdf"
     })
     void seedActiveCv_fallbackProfileAndName_handlesDefaultsCleanly(String name, String email, String expectedFile) {
         UUID candidateId = UUID.randomUUID();

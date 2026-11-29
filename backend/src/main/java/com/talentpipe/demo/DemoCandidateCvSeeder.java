@@ -49,10 +49,30 @@ public class DemoCandidateCvSeeder {
     }
 
     private static String slugFileName(String fullName) {
-        String slug = fullName == null
-                ? CANDIDATE_DEFAULT
-                : fullName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(?:^-+)|(?:-+$)", "");
+        String slug = toSlug(fullName);
         return (slug.isEmpty() ? CANDIDATE_DEFAULT : slug) + "-cv.pdf";
+    }
+
+    private static String toSlug(String fullName) {
+        if (fullName == null) {
+            return "";
+        }
+        String lower = fullName.toLowerCase(Locale.ROOT);
+        StringBuilder slug = new StringBuilder(lower.length());
+        boolean pendingDash = false;
+        for (int i = 0; i < lower.length(); i++) {
+            char ch = lower.charAt(i);
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+                if (pendingDash && !slug.isEmpty()) {
+                    slug.append('-');
+                }
+                slug.append(ch);
+                pendingDash = false;
+            } else {
+                pendingDash = true;
+            }
+        }
+        return slug.toString();
     }
 
     private static String sha256Hex(byte[] bytes) {
