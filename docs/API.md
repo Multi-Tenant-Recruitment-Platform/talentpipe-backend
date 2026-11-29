@@ -77,6 +77,8 @@ needs a token of an active company user, whatever their role; a key such as
 | DELETE | `/applications/{applicationId}` | `CANDIDATE` | Withdraws an application and notifies the tenant's company admins and HR managers. Idempotent when already withdrawn. |
 | GET | `/applications/tenant` | `COMPANY_ADMIN`, `HR_MANAGER`, `INTERVIEWER` | Lists applications belonging to the authenticated tenant. |
 | PATCH | `/applications/{applicationId}/status` | `COMPANY_ADMIN`, `HR_MANAGER`, `INTERVIEWER` | Updates status to `APPLIED`, `IN_REVIEW`, `SHORTLISTED`, or `REJECTED`. |
+| GET | `/jobs/{id}/applications` | member (`applications.view.all` or vacancy team) | Lists applications for a vacancy, paged (`page`, `size` ≤ 100), sorted by `sort=score` (default, unscored last) or `sort=newest`, optionally filtered by `status`. Masks applicant identity and school/contact hints until `SHORTLISTED` when blind mode is active (`vacancy.blindModeEnabled \|\| tenant.blindScreeningEnabled`). `404` if not in caller's visibility scope; `400` on invalid `sort` or `status`. |
+| POST | `/applications/{applicationId}/rescore` | `applications.manage` | Queues an asynchronous AI screening pass (`bypassCache=true`) and returns `202` `{ applicationId, screeningStatus: "PENDING" }`. `404` if missing, cross-tenant, or outside vacancy visibility; `422` if withdrawn or missing a CV. |
 
 Every endpoint must carry an authorization annotation; `EndpointAuthorizationDriftTest`
 fails the build otherwise. Rows that name roles (`COMPANY_ADMIN`, `HR_MANAGER`,
