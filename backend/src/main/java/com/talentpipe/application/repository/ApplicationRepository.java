@@ -2,6 +2,7 @@ package com.talentpipe.application.repository;
 
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationStatus;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -59,4 +60,6 @@ public interface ApplicationRepository extends JpaRepository<Application, UUID> 
 
     Page<Application> findByJobIdAndTenantIdAndStatusOrderByCreatedAtDescIdDesc(
             UUID jobId, UUID tenantId, ApplicationStatus status, Pageable pageable);
+
+    List<Application> findAllByTenantIdAndJobIdInOrderByCreatedAtDesc(UUID tenantId, Collection<UUID> jobIds);
 }
