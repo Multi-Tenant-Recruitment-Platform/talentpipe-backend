@@ -6,6 +6,7 @@ import com.talentpipe.job.VacancyFixtures;
 import com.talentpipe.job.dto.ScreeningProfileResponse;
 import com.talentpipe.job.dto.ScreeningProfileResponse.CriterionWeight;
 import com.talentpipe.job.entity.VacancyContent;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -89,23 +90,52 @@ class JobDescriptionFormatterTest {
 
     @Test
     void enforcesPythonPayloadMinAndMaxLengthBounds() {
-        VacancyContent shortContent = VacancyFixtures.blank().title("QA").build();
-        ScreeningProfileResponse shortProfile = new ScreeningProfileResponse(
-                UUID.randomUUID(), false, false, "", "", "",
+        VacancyContent minimal = withAllBlankFields();
+        ScreeningProfileResponse blankTitle = new ScreeningProfileResponse(
+                UUID.randomUUID(), false, false, "   ", "", "",
+                List.of(), List.of(), List.of(), List.of(), null, null, List.of(), List.of());
+        ScreeningProfileResponse shortNamed = new ScreeningProfileResponse(
+                UUID.randomUUID(), false, false, "QA", "", "",
                 List.of(), List.of(), List.of(), List.of(), null, null, List.of(), List.of());
 
-        String minBounded = JobDescriptionFormatter.format(shortProfile, shortContent);
-        assertThat(minBounded.length()).isGreaterThanOrEqualTo(JobDescriptionFormatter.MIN_LENGTH);
+        assertThat(JobDescriptionFormatter.format(blankTitle, minimal))
+                .contains("Open Recruitment Vacancy");
+        assertThat(JobDescriptionFormatter.format(shortNamed, minimal))
+                .contains("Position: QA");
 
-        String hugeBody = "A".repeat(14_995) + "\uD83D\uDE80extra";
-        VacancyContent longContent = VacancyFixtures.complete().jobDescription(hugeBody).build();
+        VacancyContent sparseContent = withExtras(
+                VacancyFixtures.blank().title("Sparse").build(),
+                null,
+                "Note");
+        ScreeningProfileResponse sparseProfile = new ScreeningProfileResponse(
+                UUID.randomUUID(), true, false, "Sparse", "   ", "   ",
+                List.of(), null, List.of(" ", ""), Arrays.asList("Git", " ", null),
+                null, null, null, List.of());
+        assertThat(JobDescriptionFormatter.format(sparseProfile, sparseContent))
+                .contains("- Git")
+                .doesNotContain("Certifications:")
+                .doesNotContain("Must-Have Weighted Skills:");
+
+        String exactPrefix = "Role: Architect\n\nJob Description:\n";
+        int padCount = JobDescriptionFormatter.MAX_LENGTH - 1 - exactPrefix.length();
+        String hugeBody = "A".repeat(padCount) + "\uD83D\uDE80extra";
+        VacancyContent longContent = withAllBlankFields();
         ScreeningProfileResponse longProfile = new ScreeningProfileResponse(
-                UUID.randomUUID(), false, false, "Architect", "Summary", hugeBody,
-                List.of(), List.of(), List.of(), List.of(), 5, "Bachelor’s degree", List.of(), List.of());
+                UUID.randomUUID(), false, false, "Architect", "", hugeBody,
+                List.of(), List.of(), List.of(), List.of(), null, null, List.of(), List.of());
 
         String maxBounded = JobDescriptionFormatter.format(longProfile, longContent);
-        assertThat(maxBounded.length()).isLessThanOrEqualTo(JobDescriptionFormatter.MAX_LENGTH);
+        assertThat(maxBounded).hasSize(JobDescriptionFormatter.MAX_LENGTH - 1);
         assertThat(Character.isHighSurrogate(maxBounded.charAt(maxBounded.length() - 1))).isFalse();
+    }
+
+    private static VacancyContent withAllBlankFields() {
+        return new VacancyContent(
+                " ", null, 1, null, null, null, null,
+                null, null, null, null, null, null,
+                null, null, null, null, null,
+                null, null, null, null, null,
+                null, null, null, null, null, null, null, null);
     }
 
     private static VacancyContent withExtras(VacancyContent base,

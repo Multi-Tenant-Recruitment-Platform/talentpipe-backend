@@ -56,6 +56,12 @@ class ApplicationScoreRecorderTest {
         recorder.recordSuccess(appId, tenantId, response);
         assertThat(existing.getStatus()).isEqualTo(ScreeningStatus.SCORED);
         assertThat(existing.getOverallScore()).isEqualTo(87);
+
+        AiScreeningResponse withoutCriteria = new AiScreeningResponse(
+                75, "Good overall fit", List.of(), List.of(), null, "gemini-3.5-flash", "v1", true);
+        recorder.recordSuccess(appId, tenantId, withoutCriteria);
+        assertThat(existing.getOverallScore()).isEqualTo(75);
+        assertThat(existing.getCriterionScores()).isEmpty();
     }
 
     @Test

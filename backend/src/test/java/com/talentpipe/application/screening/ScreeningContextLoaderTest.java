@@ -64,6 +64,11 @@ class ScreeningContextLoaderTest {
 
         assertThat(result).contains(new ScreeningContext(appId, tenantId, cvId, job, cv));
         assertThat(loader.isWithdrawn(appId)).isFalse();
+
+        Application appWithoutCv = new Application(jobId, candidateId, tenantId, null);
+        ReflectionTestUtils.setField(appWithoutCv, "id", appId);
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(appWithoutCv));
+        assertThat(loader.load(appId)).contains(new ScreeningContext(appId, tenantId, null, job, null));
     }
 
     @Test

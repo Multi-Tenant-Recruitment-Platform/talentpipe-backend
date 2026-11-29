@@ -72,6 +72,49 @@ class BlindApplicationMaskerTest {
         assertThat(masked.screening().status()).isNull();
     }
 
+    @Test
+    void handlesNullListsBlankTextShortNameTokensAndLocalPhoneFormatsSafely() {
+        ScoredApplicationResponse sparse = new ScoredApplicationResponse(
+                APP_ID,
+                JOB_ID,
+                ApplicationStatus.APPLIED,
+                Instant.parse("2026-11-27T08:00:00Z"),
+                new ApplicantView(CANDIDATE_ID, "A B Sample", null),
+                new ScreeningDetail(
+                        ScreeningStatus.SCORED,
+                        75,
+                        RecommendationBand.MANUAL_REVIEW,
+                        "   ",
+                        null,
+                        List.of(),
+                        null,
+                        "gemini-3.5-flash",
+                        "v1",
+                        false,
+                        null,
+                        Instant.now()));
+
+        ScoredApplicationResponse masked = BlindApplicationMasker.present(sparse, true);
+        assertThat(masked.screening().summary()).isEqualTo("   ");
+        assertThat(masked.screening().strengths()).isEmpty();
+        assertThat(masked.screening().criterionScores()).isEmpty();
+
+        ScoredApplicationResponse nullScreeningAndName = new ScoredApplicationResponse(
+                APP_ID, JOB_ID, ApplicationStatus.IN_REVIEW, Instant.now(),
+                new ApplicantView(CANDIDATE_ID, null, "  "),
+                new ScreeningDetail(
+                        ScreeningStatus.SCORED, 70, RecommendationBand.MANUAL_REVIEW,
+                        "Call 077 123 4567 or (555) 123-4567.",
+                        List.of(), List.of(), List.of(), "gemini-3.5-flash", "v1", false, null, Instant.now()));
+        ScoredApplicationResponse maskedNullName = BlindApplicationMasker.present(nullScreeningAndName, true);
+        assertThat(maskedNullName.screening().summary()).isEqualTo("Call [REDACTED_CONTACT] or [REDACTED_CONTACT].");
+
+        ScoredApplicationResponse noDetail = new ScoredApplicationResponse(
+                APP_ID, JOB_ID, ApplicationStatus.APPLIED, Instant.now(),
+                new ApplicantView(CANDIDATE_ID, "Sam Silva", "sam@mail.test"), null);
+        assertThat(BlindApplicationMasker.present(noDetail, true).screening()).isNull();
+    }
+
     private static ScoredApplicationResponse sample(ApplicationStatus status) {
         return new ScoredApplicationResponse(
                 APP_ID,

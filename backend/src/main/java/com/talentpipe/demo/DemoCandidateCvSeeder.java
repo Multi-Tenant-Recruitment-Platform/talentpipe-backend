@@ -25,6 +25,7 @@ import org.springframework.stereotype.Component;
 public class DemoCandidateCvSeeder {
 
     private static final String MIME_PDF = "application/pdf";
+    private static final String CANDIDATE_DEFAULT = "candidate";
 
     private final CandidateCvRepository cvRepository;
     private final FileStorageService storageService;
@@ -40,7 +41,7 @@ public class DemoCandidateCvSeeder {
         String cvText = DemoCandidateCvProfiles.cvTextFor(email, fullName);
         byte[] pdfBytes = renderMinimalPdf(cvText);
         String fileName = slugFileName(fullName);
-        String storageKey = storageService.store("candidate", candidateId, "cvs", fileName, pdfBytes, MIME_PDF);
+        String storageKey = storageService.store(CANDIDATE_DEFAULT, candidateId, "cvs", fileName, pdfBytes, MIME_PDF);
         CandidateCv cv = new CandidateCv(
                 candidateId, fileName, storageKey, MIME_PDF, pdfBytes.length, sha256Hex(pdfBytes), 1);
         cv.recordExtraction(cvText, false, Instant.now());
@@ -49,9 +50,9 @@ public class DemoCandidateCvSeeder {
 
     private static String slugFileName(String fullName) {
         String slug = fullName == null
-                ? "candidate"
-                : fullName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-        return (slug.isEmpty() ? "candidate" : slug) + "-cv.pdf";
+                ? CANDIDATE_DEFAULT
+                : fullName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(?:^-+)|(?:-+$)", "");
+        return (slug.isEmpty() ? CANDIDATE_DEFAULT : slug) + "-cv.pdf";
     }
 
     private static String sha256Hex(byte[] bytes) {
@@ -64,16 +65,20 @@ public class DemoCandidateCvSeeder {
     }
 
     /** Generates a compact, standards-valid PDF containing readable text lines. */
-    private static byte[] renderMinimalPdf(String text) {
+    static byte[] renderMinimalPdf(String text) {
         String streamBody = buildTextStream(text);
+        int streamLen = streamBody.getBytes(StandardCharsets.US_ASCII).length;
+        String pageObj = """
+                3 0 obj
+                << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+                endobj
+                """;
         List<String> objects = List.of(
                 "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
                 "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-                "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-                        + "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+                pageObj,
                 "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-                "5 0 obj\n<< /Length " + streamBody.getBytes(StandardCharsets.US_ASCII).length
-                        + " >>\nstream\n" + streamBody + "\nendstream\nendobj\n");
+                "5 0 obj\n<< /Length " + streamLen + " >>\nstream\n" + streamBody + "\nendstream\nendobj\n");
         return assemblePdfDocument(objects);
     }
 
@@ -124,7 +129,7 @@ public class DemoCandidateCvSeeder {
         int xrefOffset = out.size();
         writeAscii(out, "xref\n0 " + (objects.size() + 1) + "\n0000000000 65535 f \n");
         for (int offset : offsets) {
-            writeAscii(out, String.format(Locale.ROOT, "%010d 00000 n \n", offset));
+            writeAscii(out, String.format(Locale.ROOT, "%010d 00000 n ", offset) + '\n');
         }
         writeAscii(out, "trailer\n<< /Size " + (objects.size() + 1)
                 + " /Root 1 0 R >>\nstartxref\n" + xrefOffset + "\n%%EOF\n");

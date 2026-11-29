@@ -72,4 +72,18 @@ class DemoCandidateCvSeederTest {
         assertThat(saved.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
         assertThat(saved.getExtractedText()).contains("Candidate Resume");
     }
+
+    @Test
+    void renderMinimalPdf_handlesBlankLinesAndUnbrokenLongTokens() {
+        String longToken = "X".repeat(95);
+        byte[] pdf = DemoCandidateCvSeeder.renderMinimalPdf("Header\n\n" + longToken + " tail");
+        String rendered = new String(pdf, StandardCharsets.US_ASCII);
+
+        assertThat(rendered)
+                .startsWith("%PDF-1.4")
+                .contains("(Header) Tj")
+                .contains("() Tj")
+                .contains("(" + "X".repeat(85) + ") Tj")
+                .contains("(XXXXXXXXXX tail) Tj");
+    }
 }

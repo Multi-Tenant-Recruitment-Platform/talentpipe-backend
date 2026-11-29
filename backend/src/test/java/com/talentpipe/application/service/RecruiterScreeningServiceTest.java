@@ -123,6 +123,31 @@ class RecruiterScreeningServiceTest {
 
         assertThat(page.content()).isEmpty();
         verifyNoInteractions(scoreRepository, candidateScreeningFacade);
+
+        when(applicationRepository.findByJobIdAndTenantIdOrderByCreatedAtDescIdDesc(eq(jobId), eq(tenantId), any()))
+                .thenReturn(Page.empty());
+        assertThat(service.listForVacancy(viewer, jobId, new ApplicationListQuery("newest", "  ", null, null)).content())
+                .isEmpty();
+
+        Application unmatched = application(UUID.randomUUID(), ApplicationStatus.APPLIED);
+        ApplicationScore failedScore = ApplicationScore.createFailed(unmatched.getId(), tenantId, "Timed out");
+        when(applicationRepository.findJobApplicationsByStatusOrderByScore(
+                eq(jobId), eq(tenantId), eq(ApplicationStatus.APPLIED), any()))
+                .thenReturn(new PageImpl<>(List.of(unmatched)));
+        when(scoreRepository.findAllByApplicationIdIn(List.of(unmatched.getId()))).thenReturn(List.of(failedScore));
+        when(candidateScreeningFacade.findApplicantSummaries(any())).thenReturn(Map.of());
+
+        PageResponse<ScoredApplicationResponse> filtered = service.listForVacancy(
+                viewer, jobId, new ApplicationListQuery("score", "APPLIED", 0, 10));
+        assertThat(filtered.content()).singleElement().satisfies(item -> {
+            assertThat(item.applicant().name()).isEqualTo("Unknown Applicant");
+            assertThat(item.screening().status()).isEqualTo(ScreeningStatus.SCORING_FAILED);
+            assertThat(item.screening().cached()).isNull();
+        });
+
+        when(applicationRepository.findJobApplicationsOrderByScore(eq(jobId), eq(tenantId), any()))
+                .thenReturn(Page.empty());
+        assertThat(service.listForVacancy(viewer, jobId, null).content()).isEmpty();
     }
 
     @Test
@@ -167,14 +192,16 @@ class RecruiterScreeningServiceTest {
 
         Application withdrawn = application(UUID.randomUUID(), ApplicationStatus.WITHDRAWN);
         ReflectionTestUtils.setField(withdrawn, "cvId", UUID.randomUUID());
-        when(applicationRepository.findByIdAndTenantId(withdrawn.getId(), tenantId)).thenReturn(Optional.of(withdrawn));
-        assertThatThrownBy(() -> service.requestRescore(viewer, withdrawn.getId()))
+        UUID withdrawnId = withdrawn.getId();
+        when(applicationRepository.findByIdAndTenantId(withdrawnId, tenantId)).thenReturn(Optional.of(withdrawn));
+        assertThatThrownBy(() -> service.requestRescore(viewer, withdrawnId))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("Withdrawn");
 
         Application noCv = application(UUID.randomUUID(), ApplicationStatus.APPLIED);
-        when(applicationRepository.findByIdAndTenantId(noCv.getId(), tenantId)).thenReturn(Optional.of(noCv));
-        assertThatThrownBy(() -> service.requestRescore(viewer, noCv.getId()))
+        UUID noCvId = noCv.getId();
+        when(applicationRepository.findByIdAndTenantId(noCvId, tenantId)).thenReturn(Optional.of(noCv));
+        assertThatThrownBy(() -> service.requestRescore(viewer, noCvId))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("no CV");
 

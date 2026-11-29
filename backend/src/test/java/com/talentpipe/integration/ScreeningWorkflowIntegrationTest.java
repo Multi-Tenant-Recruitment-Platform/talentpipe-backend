@@ -101,9 +101,7 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         String noCv = registerCandidateWithoutCv("Nocv User", "nocv@mail.test");
 
         AtomicInteger counter = new AtomicInteger();
-        aiClient.answers(req -> counter.getAndIncrement() == 0
-                ? scoreResponse(62, false)
-                : scoreResponse(91, false));
+        aiClient.answers(req -> scoreResponse(counter.getAndIncrement() == 0 ? 62 : 91, false));
 
         apply(alice, jobId);
         apply(bob, jobId);
@@ -112,9 +110,9 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
             List<Map<String, Object>> content = listApplications(acme.adminToken(), jobId, "sort=score");
             assertThat(content).hasSize(3);
-            assertThat(((Map<String, Object>) content.get(0).get("screening")).get("status")).isEqualTo("SCORED");
-            assertThat(((Map<String, Object>) content.get(1).get("screening")).get("status")).isEqualTo("SCORED");
-            assertThat(((Map<String, Object>) content.get(2).get("screening")).get("status")).isEqualTo("SCORING_FAILED");
+            assertThat((Map<String, Object>) content.get(0).get("screening")).containsEntry("status", "SCORED");
+            assertThat((Map<String, Object>) content.get(1).get("screening")).containsEntry("status", "SCORED");
+            assertThat((Map<String, Object>) content.get(2).get("screening")).containsEntry("status", "SCORING_FAILED");
         });
 
         assertThat(aiClient.transactionsSeen()).containsOnly(false);
@@ -148,7 +146,7 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
             List<Map<String, Object>> items = listApplications(acme.adminToken(), jobId, "");
             assertThat(items).hasSize(1);
-            assertThat(((Map<String, Object>) items.get(0).get("screening")).get("status")).isEqualTo("SCORED");
+            assertThat((Map<String, Object>) items.get(0).get("screening")).containsEntry("status", "SCORED");
         });
 
         assertThat(aiClient.requests()).singleElement().satisfies(req -> {
@@ -176,7 +174,7 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
             List<Map<String, Object>> items = listApplications(acme.adminToken(), jobId, "");
             assertThat(items).hasSize(1);
-            assertThat(((Map<String, Object>) items.get(0).get("screening")).get("status")).isEqualTo("SCORED");
+            assertThat((Map<String, Object>) items.get(0).get("screening")).containsEntry("status", "SCORED");
         });
 
         Map<String, Object> beforeShortlist = listApplications(acme.adminToken(), jobId, "").get(0);
@@ -231,7 +229,7 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
             String appId = apply(candidate, aiJobId);
             await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
                 Map<String, Object> row = listApplications(acme.adminToken(), aiJobId, "").get(0);
-                assertThat(((Map<String, Object>) row.get("screening")).get("status")).isEqualTo("SCORED");
+                assertThat((Map<String, Object>) row.get("screening")).containsEntry("status", "SCORED");
             });
             assertThat(extractor.transactionsSeen()).containsOnly(false);
 
@@ -283,7 +281,7 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
 
         await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
             Map<String, Object> refreshed = listApplications(acme.adminToken(), jobId, "").get(0);
-            assertThat(((Map<String, Object>) refreshed.get("screening")).get("status")).isEqualTo("SCORED");
+            assertThat((Map<String, Object>) refreshed.get("screening")).containsEntry("status", "SCORED");
         });
     }
 

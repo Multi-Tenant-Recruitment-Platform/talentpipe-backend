@@ -52,6 +52,10 @@ class CvTextResolverTest {
 
         assertThat(resolver.resolveText(context))
                 .isEqualTo(new CvResolutionResult.Unavailable("No CV attached to this application."));
+
+        ScreeningContext missingSnapshot = new ScreeningContext(UUID.randomUUID(), UUID.randomUUID(), cvId, job, null);
+        assertThat(resolver.resolveText(missingSnapshot))
+                .isEqualTo(new CvResolutionResult.Unavailable("No CV attached to this application."));
         verifyNoInteractions(cvTextExtractor);
     }
 
@@ -59,6 +63,7 @@ class CvTextResolverTest {
     void rejectsScannedFailedAndTooShortExtractedCvs() {
         assertUnavailable(new CandidateCvSnapshot(CvExtractionStatus.EMPTY_OR_SCANNED, null, file), "scanned");
         assertUnavailable(new CandidateCvSnapshot(CvExtractionStatus.FAILED, null, file), "failed");
+        assertUnavailable(new CandidateCvSnapshot(CvExtractionStatus.EXTRACTED, null, file), "not ready");
         assertUnavailable(new CandidateCvSnapshot(CvExtractionStatus.EXTRACTED, "Too short", file), "too short");
     }
 
@@ -73,6 +78,11 @@ class CvTextResolverTest {
         String text = ((CvResolutionResult.Ready) result).text();
         assertThat(text).hasSize(49_999);
         assertThat(Character.isHighSurrogate(text.charAt(text.length() - 1))).isFalse();
+
+        String plainOverlong = "A".repeat(50_010);
+        CvResolutionResult plainResult = resolver.resolveText(
+                context(new CandidateCvSnapshot(CvExtractionStatus.EXTRACTED, plainOverlong, file)));
+        assertThat(((CvResolutionResult.Ready) plainResult).text()).hasSize(50_000);
     }
 
     @Test
@@ -115,6 +125,23 @@ class CvTextResolverTest {
         assertThat(resolver.resolveText(context))
                 .isEqualTo(new CvResolutionResult.Unavailable("CV file could not be read for screening."));
         verify(candidateFacade).recordBackfilledFailure(cvId);
+    }
+
+    @Test
+    void marksNullOrPendingCvDuringBackfill() {
+        ScreeningContext context = context(new CandidateCvSnapshot(CvExtractionStatus.PENDING, null, file));
+        when(candidateFacade.prepareBackfillExtraction(cvId)).thenReturn(Optional.of(file));
+        when(candidateFacade.loadCvBytes("key/cv.pdf")).thenReturn(new byte[] {9});
+        when(cvTextExtractor.extract(new byte[] {9}, "cv.pdf", "application/pdf")).thenReturn(null);
+
+        assertThat(resolver.resolveText(context))
+                .isEqualTo(new CvResolutionResult.Unavailable("CV extraction returned no content."));
+
+        when(candidateFacade.prepareBackfillExtraction(cvId)).thenReturn(Optional.empty());
+        when(candidateFacade.refreshCvSnapshot(cvId))
+                .thenReturn(Optional.of(new CandidateCvSnapshot(CvExtractionStatus.PENDING, null, file)));
+        assertThat(resolver.resolveText(context))
+                .isEqualTo(new CvResolutionResult.Unavailable("CV text is not ready for screening."));
     }
 
     @Test

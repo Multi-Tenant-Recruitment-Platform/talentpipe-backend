@@ -30,8 +30,10 @@ public final class BlindApplicationMasker {
     private static final Pattern URL_PATTERN =
             Pattern.compile("(?:https?://|www\\.)\\S+|\\b(?:linkedin\\.com|github\\.com)/\\S+",
                     Pattern.CASE_INSENSITIVE);
-    private static final Pattern PHONE_PATTERN =
-            Pattern.compile("(?:\\+?\\d{1,3}[\\s.-]?)?(?:\\(?\\d{2,4}\\)?[\\s.-]?)?\\d{3,4}[\\s.-]?\\d{4}");
+    private static final Pattern INTL_PHONE_PATTERN =
+            Pattern.compile("\\+\\d{1,3}[\\s.-]?\\(?\\d{2,4}\\)?[\\s.-]?\\d{3,4}[\\s.-]?\\d{4}");
+    private static final Pattern LOCAL_PHONE_PATTERN =
+            Pattern.compile("(?:0\\d{2}|\\(\\d{3}\\))[\\s.-]?\\d{3}[\\s.-]?\\d{4}");
     private static final Pattern NIC_PATTERN =
             Pattern.compile("\\b(?:\\d{9}[vVxX]|(?:19|20)\\d{10})\\b");
     private static final Pattern UNIVERSITY_OF_PATTERN =
@@ -121,7 +123,8 @@ public final class BlindApplicationMasker {
         sanitized = EMAIL_PATTERN.matcher(sanitized).replaceAll(REDACTED_CONTACT);
         sanitized = URL_PATTERN.matcher(sanitized).replaceAll(REDACTED_CONTACT);
         sanitized = NIC_PATTERN.matcher(sanitized).replaceAll(REDACTED_CONTACT);
-        sanitized = PHONE_PATTERN.matcher(sanitized).replaceAll(REDACTED_CONTACT);
+        sanitized = INTL_PHONE_PATTERN.matcher(sanitized).replaceAll(REDACTED_CONTACT);
+        sanitized = LOCAL_PHONE_PATTERN.matcher(sanitized).replaceAll(REDACTED_CONTACT);
         sanitized = UNIVERSITY_OF_PATTERN.matcher(sanitized).replaceAll(REDACTED_INSTITUTION);
         sanitized = INSTITUTION_SUFFIX_PATTERN.matcher(sanitized).replaceAll(REDACTED_INSTITUTION);
         sanitized = KNOWN_INSTITUTION_ACRONYM.matcher(sanitized).replaceAll(REDACTED_INSTITUTION);

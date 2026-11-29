@@ -72,6 +72,9 @@ class CandidateScreeningFacadeTest {
         assertThat(facade.findCvForScreening(null, candidateId)).isEmpty();
         assertThat(facade.findCvForScreening(cvId, null)).isEmpty();
         assertThat(facade.refreshCvSnapshot(null)).isEmpty();
+
+        when(cvRepository.findById(cvId)).thenReturn(Optional.of(foreign));
+        assertThat(facade.refreshCvSnapshot(cvId)).isPresent();
     }
 
     @Test
@@ -89,6 +92,7 @@ class CandidateScreeningFacadeTest {
         byte[] bytes = facade.loadCvBytes("key");
         Map<UUID, ApplicantSummary> summaries = facade.findApplicantSummaries(List.of(candidateId));
         Map<UUID, ApplicantSummary> empty = facade.findApplicantSummaries(List.of());
+        Map<UUID, ApplicantSummary> nullIds = facade.findApplicantSummaries(null);
 
         verify(extractionRecorder).findFileToExtract(cvId);
         verify(extractionRecorder).recordExtracted(cvId, extracted);
@@ -96,6 +100,7 @@ class CandidateScreeningFacadeTest {
         assertThat(bytes).containsExactly(1, 2);
         assertThat(summaries).containsEntry(candidateId, new ApplicantSummary(candidateId, "Kasun Silva", "a@b.com"));
         assertThat(empty).isEmpty();
+        assertThat(nullIds).isEmpty();
         verifyNoInteractions(cvRepository);
     }
 }

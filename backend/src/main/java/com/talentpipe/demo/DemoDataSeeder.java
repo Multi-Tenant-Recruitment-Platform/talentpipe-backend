@@ -128,6 +128,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final String DEGREE_IT = "BSc in Computer Science, Software Engineering or a related field";
     private static final String RIGHT_TO_WORK = "Do you have the right to work in Sri Lanka?";
     private static final String NOTICE = "What is your notice period?";
+    private static final String SKILL_JAVA = "Java";
+    private static final String SKILL_SPRING_BOOT = "Spring Boot";
 
     private final TenantService tenantService;
     private final TenantRoleService tenantRoleService;
@@ -314,7 +316,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Model transactional PostgreSQL schemas, indexes, and high-throughput Kafka event flows",
                         "Lead technical design for resilient payment REST APIs and idempotent webhooks",
                         "Review code, uphold high test coverage, and mentor two to three engineers")
-                .skills(List.of("Java", "Spring Boot", "PostgreSQL", "REST APIs", "Microservices"),
+                .skills(List.of(SKILL_JAVA, SKILL_SPRING_BOOT, "PostgreSQL", "REST APIs", "Microservices"),
                         List.of("Kafka", "Kubernetes", "AWS"))
                 .tools("Docker", "Git", "Jenkins")
                 .experience(5, "Bachelor’s degree")
@@ -327,9 +329,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                         true,
                         List.of(
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "Java", 30, MatchingRequirement.MUST_HAVE),
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_JAVA, 30, MatchingRequirement.MUST_HAVE),
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "Spring Boot", 25,
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_SPRING_BOOT, 25,
                                         MatchingRequirement.MUST_HAVE),
                                 new MatchingCriterionRequest(
                                         MatchingCategory.TECHNICAL_SKILL, "PostgreSQL", 20,
@@ -399,7 +401,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Write automated API and UI tests",
                         "Own the regression suite for two product areas",
                         "Work with developers to design testable features")
-                .skills(List.of("Selenium", "Java", "REST Assured", "Test design"),
+                .skills(List.of("Selenium", SKILL_JAVA, "REST Assured", "Test design"),
                         List.of("Cypress", "Performance testing"))
                 .experience(2, "Degree in Computing, Software Engineering or equivalent")
                 .certifications("ISTQB Foundation Level (preferred)")
@@ -437,7 +439,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Build and test features with your team",
                         "Take part in code reviews and stand-ups",
                         "Present your project at the end of the internship")
-                .skills(List.of("Java or JavaScript", "Data structures", "Git"), List.of("Spring Boot", "React"))
+                .skills(List.of("Java or JavaScript", "Data structures", "Git"), List.of(SKILL_SPRING_BOOT, "React"))
                 .experience(0, "Undergraduate in Computer Science or Software Engineering")
                 .pays(LKR, 60_000, 80_000L, PayPeriod.MONTHLY).benefits(List.of(BENEFIT_TRAINING, BENEFIT_MEALS))
                 .screening("When can you start, and for how long?")
