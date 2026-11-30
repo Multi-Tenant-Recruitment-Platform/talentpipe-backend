@@ -36,7 +36,7 @@ demo data — take a `pg_dump` first if anything else in it matters.
 | Who | Role | Email | Good for showing |
 | --- | --- | --- | --- |
 | Dilini Wickramasinghe | Owner | `dilini.wickramasinghe@lumora.test` | Everything: team, roles and audit trail, company profile, settings |
-| Kasun Perera | Recruiter | `kasun.perera@lumora.test` | All 11 vacancies, applicants, hiring teams, publishing |
+| Kasun Perera | Recruiter | `kasun.perera@lumora.test` | All 11 vacancies (`Senior Backend Engineer` has AI screening + weighted skills pre-configured), applicants, hiring teams, publishing |
 | Shanaya Fernando | Recruiter | `shanaya.fernando@lumora.test` | Was promoted from Interviewer — visible in the role audit |
 | Arjun Selvaraj | Interviewer | `arjun.selvaraj@lumora.test` | Sees only the 4 vacancies he is hiring manager of |
 | Nimesha Jayasuriya | Interviewer | `nimesha.jayasuriya@lumora.test` | On two hiring teams, hiring manager of two more |
