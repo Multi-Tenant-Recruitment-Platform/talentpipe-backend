@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,15 +65,15 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
         Map<String, Object> row = onlyRow(list(company.adminToken(), ""));
 
-        assertThat(row.get("applicationId")).isEqualTo(applicationId);
-        assertThat(row.get("candidateName")).isEqualTo("Nimal Perera");
-        assertThat(row.get("scoreStatus")).isEqualTo("SCORED");
+        assertThat(row).containsEntry("applicationId", applicationId);
+        assertThat(row).containsEntry("candidateName", "Nimal Perera");
+        assertThat(row).containsEntry("scoreStatus", "SCORED");
         int score = (Integer) row.get("score");
         String expected = score >= 80 ? "AUTO_ADVANCED" : score >= 70 ? "MANUAL_REVIEW" : "REJECTED";
-        assertThat(row.get("reviewStatus")).isEqualTo(expected);
+        assertThat(row).containsEntry("reviewStatus", expected);
         // Auto-advanced applicants go straight on to interview; the rest stay in screening.
-        assertThat(((Map<?, ?>) row.get("currentStage")).get("type"))
-                .isEqualTo(score >= 80 ? "INTERVIEW" : "SCREENING");
+        assertThat(row).extractingByKey("currentStage").asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("type", score >= 80 ? "INTERVIEW" : "SCREENING");
 
         assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
                 + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
@@ -91,8 +92,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         awaitScreened(applicationId);
 
         Map<String, Object> row = onlyRow(list(company.adminToken(), ""));
-        assertThat(row.get("reviewStatus")).isEqualTo("MANUAL_REVIEW");
-        assertThat(row.get("scoreStatus")).isEqualTo("PENDING");
+        assertThat(row).containsEntry("reviewStatus", "MANUAL_REVIEW");
+        assertThat(row).containsEntry("scoreStatus", "PENDING");
         assertThat(row.get("score")).isNull();
         assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
                 + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
@@ -119,6 +120,16 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 .containsEntry("manualReview", 1)
                 .containsEntry("rejected", 1)
                 .containsEntry("pending", 0);
+    }
+
+    @Test
+    void theBands_andPaging_keepTheRankedOrder() {
+        Object low = setReview(apply(newCandidate("Ruwan Low")), "REJECTED", 40);
+        Object manual = setReview(apply(newCandidate("Mala Manual")), "MANUAL_REVIEW", 75);
+        Object auto85 = setReview(apply(newCandidate("Amal Eighty")), "AUTO_ADVANCED", 85);
+        Object byRecruiter = setReview(apply(newCandidate("Rani Recruiter")), "ADVANCED_BY_RECRUITER", 60);
+        Object auto92 = setReview(apply(newCandidate("Bimal Ninety")), "AUTO_ADVANCED", 92);
+
         assertThat(ids(list(company.adminToken(), "?band=auto"))).containsExactly(auto92, auto85, byRecruiter);
         assertThat(ids(list(company.adminToken(), "?band=manual"))).containsExactly(manual);
         assertThat(ids(list(company.adminToken(), "?band=rejected"))).containsExactly(low);
@@ -145,9 +156,9 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         // A search that would match nobody is ignored, so it cannot be used to test a guess.
         Map<String, Object> page = list(company.adminToken(), "?q=nobody&sort=name");
 
-        assertThat(page.get("blindMode")).isEqualTo(true);
+        assertThat(page).containsEntry("blindMode", true);
         Map<String, Object> row = onlyRow(page);
-        assertThat(row.get("candidateName")).isEqualTo("Applicant #1");
+        assertThat(row).containsEntry("candidateName", "Applicant #1");
         assertThat(row.get("email")).isNull();
     }
 
@@ -203,10 +214,10 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).containsEntry("status", "SHORTLISTED").containsKey("jobTitle");
-        assertThat(onlyRow(list(company.adminToken(), "")).get("reviewStatus")).isEqualTo("ADVANCED_BY_RECRUITER");
+        assertThat(onlyRow(list(company.adminToken(), ""))).containsEntry("reviewStatus", "ADVANCED_BY_RECRUITER");
         Map<String, Object> decision = jdbc.queryForMap("SELECT event_type, actor_user_id FROM application_stage_events "
                 + "WHERE application_id = ?::uuid ORDER BY created_at DESC, id LIMIT 1", applicationId);
-        assertThat(decision.get("event_type")).isEqualTo("SHORTLISTED");
+        assertThat(decision).containsEntry("event_type", "SHORTLISTED");
         assertThat(decision.get("actor_user_id")).isNotNull();
     }
 
@@ -221,7 +232,7 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
         assertThat(published).extracting(v -> v.get("title")).containsExactly("Backend Engineer", "Nobody Applied Yet");
         Map<String, Object> first = published.get(0);
-        assertThat(first.get("status")).isEqualTo("PUBLISHED");
+        assertThat(first).containsEntry("status", "PUBLISHED");
         assertThat(first.get("lastAppliedAt")).isNotNull();
         assertThat(counts(first)).containsEntry("all", 1);
         assertThat(counts(published.get(1))).containsEntry("all", 0);
@@ -272,7 +283,7 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         List<Map<String, Object>> history = maps(review.get("history"));
         assertThat(history.stream().map(line -> line.get("type")).toList())
                 .containsExactly("SUBMITTED", "AI_SCREENED");
-        assertThat(history.get(1).get("score")).isEqualTo(score.get("overallScore"));
+        assertThat(history.get(1)).containsEntry("score", score.get("overallScore"));
         assertThat(review.get("cv")).isNull();
     }
 
@@ -341,8 +352,10 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         screening.screen(UUID.fromString(applicationId.toString()));
 
         Map<String, Object> review = review(company.adminToken(), applicationId);
-        assertThat(((Map<?, ?>) review.get("application")).get("reviewStatus")).isEqualTo("AUTO_ADVANCED");
-        assertThat(((Map<?, ?>) review.get("score")).get("overallScore")).isEqualTo(100);
+        assertThat(review).extractingByKey("application").asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("reviewStatus", "AUTO_ADVANCED");
+        assertThat(review).extractingByKey("score").asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("overallScore", 100);
         assertThat(stageTypeOf(review)).isEqualTo("INTERVIEW");
     }
 
@@ -362,8 +375,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(application.get("decidedAt")).isNotNull();
         assertThat(stageTypeOf(response.getBody())).isEqualTo("INTERVIEW");
         Map<String, Object> last = maps(response.getBody().get("history")).get(maps(response.getBody().get("history")).size() - 1);
-        assertThat(last.get("type")).isEqualTo("ADVANCED");
-        assertThat(last.get("toStage")).isEqualTo("Technical interview");
+        assertThat(last).containsEntry("type", "ADVANCED");
+        assertThat(last).containsEntry("toStage", "Technical interview");
         assertThat(last.get("actorName")).isNotNull();
     }
 

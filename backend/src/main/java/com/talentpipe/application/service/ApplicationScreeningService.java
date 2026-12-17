@@ -98,11 +98,10 @@ public class ApplicationScreeningService {
             log.debug("No screener is configured - application {} stays unscreened", applicationId);
             return Result.NO_SCREENER;
         }
-        Optional<Prepared> prepared = transactions.execute(status -> prepare(applicationId));
-        if (prepared == null || prepared.isEmpty()) {
+        Prepared job = transactions.execute(status -> prepare(applicationId).orElse(null));
+        if (job == null) {
             return Result.NOT_FOUND;
         }
-        Prepared job = prepared.get();
         if (!job.aiScreening()) {
             return withRetry(() -> recordSkipped(applicationId));
         }
@@ -189,9 +188,8 @@ public class ApplicationScreeningService {
             ReviewStatus fromReview = application.getReviewStatus();
             // Auto-advanced applicants go straight on to interview; the rest stay in screening,
             // where a person decides (manual review) or where they stopped (rejected).
-            UUID nextStage = outcome == ScreeningOutcome.AUTO_ADVANCED
-                    ? stageOf(application, StageType.INTERVIEW)
-                    : stageOf(application, StageType.SCREENING);
+            UUID nextStage = stageOf(application,
+                    outcome == ScreeningOutcome.AUTO_ADVANCED ? StageType.INTERVIEW : StageType.SCREENING);
             application.applyScreening(outcome.reviewStatus(), nextStage);
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("score", result.overallScore());

@@ -318,4 +318,35 @@ class CandidateCvServiceTest {
         assertThat(payload1.toString()).contains("cv.pdf", "application/pdf", "3");
         assertThat(nullBytes.toString()).contains("0");
     }
+
+    @Test
+    void anApplicationsCv_isServed_evenIfItHasSinceBeenReplaced() {
+        UUID cvId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        CandidateCv cv = mock(CandidateCv.class);
+        when(cv.getCandidateId()).thenReturn(candidateId);
+        when(cv.getFileName()).thenReturn("old.pdf");
+        when(cv.getMimeType()).thenReturn("application/pdf");
+        when(cv.getStorageKey()).thenReturn("cvs/old.pdf");
+        when(cvRepository.findById(cvId)).thenReturn(Optional.of(cv));
+        when(storageService.load("cvs/old.pdf")).thenReturn(new byte[] {7});
+
+        CandidateCvService.CvDownloadPayload payload = cvService.loadCvResource(cvId, candidateId);
+
+        assertThat(payload.fileName()).isEqualTo("old.pdf");
+        assertThat(payload.data()).containsExactly(7);
+    }
+
+    @Test
+    void anotherCandidatesCv_isNotFound() {
+        UUID cvId = UUID.randomUUID();
+        UUID someoneElse = UUID.randomUUID();
+        CandidateCv cv = mock(CandidateCv.class);
+        when(cv.getCandidateId()).thenReturn(UUID.randomUUID());
+        when(cvRepository.findById(cvId)).thenReturn(Optional.of(cv));
+
+        assertThatThrownBy(() -> cvService.loadCvResource(cvId, someoneElse))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(storageService, never()).load(any());
+    }
 }

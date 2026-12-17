@@ -81,22 +81,6 @@ public class ApplicationStageEvent {
         // for JPA
     }
 
-    private ApplicationStageEvent(Application application, StageEventType eventType, UUID fromStageId,
-                                  ReviewStatus fromReviewStatus, UUID actorUserId, String reason,
-                                  Map<String, Object> metadata, Instant createdAt) {
-        this.tenantId = application.getTenantId();
-        this.applicationId = Objects.requireNonNull(application.getId(), "application must be saved first");
-        this.eventType = Objects.requireNonNull(eventType, "eventType");
-        this.fromStageId = fromStageId;
-        this.toStageId = application.getCurrentStageId();
-        this.fromReviewStatus = fromReviewStatus;
-        this.toReviewStatus = application.getReviewStatus();
-        this.actorUserId = actorUserId;
-        this.reason = reason == null ? null : reason.substring(0, Math.min(reason.length(), MAX_REASON));
-        this.metadata = metadata == null ? new LinkedHashMap<>() : new LinkedHashMap<>(metadata);
-        this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
-    }
-
     /**
      * Records what just happened to {@code application}, which already holds
      * its new stage and review status.
@@ -106,12 +90,23 @@ public class ApplicationStageEvent {
      * @param actorUserId      who did it; null for the system
      */
     @SuppressWarnings("java:S107") // one history line needs the whole before/after picture
-    public static ApplicationStageEvent record(Application application, StageEventType eventType,
-                                               UUID fromStageId, ReviewStatus fromReviewStatus,
-                                               UUID actorUserId, String reason,
-                                               Map<String, Object> metadata, Instant at) {
-        return new ApplicationStageEvent(application, eventType, fromStageId, fromReviewStatus,
-                actorUserId, reason, metadata, at);
+    public static ApplicationStageEvent of(Application application, StageEventType eventType,
+                                           UUID fromStageId, ReviewStatus fromReviewStatus,
+                                           UUID actorUserId, String reason,
+                                           Map<String, Object> metadata, Instant at) {
+        ApplicationStageEvent event = new ApplicationStageEvent();
+        event.tenantId = application.getTenantId();
+        event.applicationId = Objects.requireNonNull(application.getId(), "application must be saved first");
+        event.eventType = Objects.requireNonNull(eventType, "eventType");
+        event.fromStageId = fromStageId;
+        event.toStageId = application.getCurrentStageId();
+        event.fromReviewStatus = fromReviewStatus;
+        event.toReviewStatus = application.getReviewStatus();
+        event.actorUserId = actorUserId;
+        event.reason = reason == null ? null : reason.substring(0, Math.min(reason.length(), MAX_REASON));
+        event.metadata = metadata == null ? new LinkedHashMap<>() : new LinkedHashMap<>(metadata);
+        event.createdAt = Objects.requireNonNull(at, "createdAt");
+        return event;
     }
 
     public UUID getId() { return id; }
