@@ -3,8 +3,8 @@ package com.talentpipe.application.event;
 import java.util.UUID;
 
 /**
- * Domain event published when a candidate submits an application to a vacancy
- * with AI screening enabled.
+ * A candidate has just applied. Published inside the submitting transaction:
+ * the history is written in it, and screening starts once it has committed.
  */
-public record ApplicationSubmittedEvent(UUID applicationId, UUID tenantId) {
+public record ApplicationSubmittedEvent(UUID applicationId, UUID tenantId, UUID jobId) {
 }

@@ -1,0 +1,319 @@
+package com.talentpipe.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.talentpipe.application.dto.ApplicantReview;
+import com.talentpipe.application.entity.Application;
+import com.talentpipe.application.entity.ApplicationScore;
+import com.talentpipe.application.entity.ApplicationStageEvent;
+import com.talentpipe.application.entity.CriterionScore;
+import com.talentpipe.application.entity.ReviewStatus;
+import com.talentpipe.application.entity.ScreeningResult;
+import com.talentpipe.application.entity.StageEventType;
+import com.talentpipe.application.repository.ApplicationRepository;
+import com.talentpipe.application.repository.ApplicationScoreRepository;
+import com.talentpipe.application.repository.ApplicationStageEventRepository;
+import com.talentpipe.auth.entity.User;
+import com.talentpipe.auth.repository.UserRepository;
+import com.talentpipe.candidate.entity.Candidate;
+import com.talentpipe.candidate.entity.CandidateCv;
+import com.talentpipe.candidate.repository.CandidateCvRepository;
+import com.talentpipe.candidate.repository.CandidateRepository;
+import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.ConcurrentUpdateException;
+import com.talentpipe.common.exception.ResourceNotFoundException;
+import com.talentpipe.job.entity.JobScreeningCriteria;
+import com.talentpipe.job.entity.JobStage;
+import com.talentpipe.job.entity.JobVacancy;
+import com.talentpipe.job.entity.MatchingRequirement;
+import com.talentpipe.job.entity.VacancyStatus;
+import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
+import com.talentpipe.job.repository.JobStageRepository;
+import com.talentpipe.job.service.VacancyAccess;
+import com.talentpipe.job.service.VacancyViewer;
+import com.talentpipe.pipeline.entity.StageType;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/** One application as the recruiter's panel shows it, moving it to interview, and its CV. */
+class ApplicantReviewServiceTest {
+
+    private final ApplicationRepository applications = mock(ApplicationRepository.class);
+    private final VacancyAccess vacancyAccess = mock(VacancyAccess.class);
+    private final CandidateRepository candidates = mock(CandidateRepository.class);
+    private final ApplicationScoreRepository scores = mock(ApplicationScoreRepository.class);
+    private final JobScreeningCriteriaRepository criteria = mock(JobScreeningCriteriaRepository.class);
+    private final JobStageRepository stages = mock(JobStageRepository.class);
+    private final ApplicationStageEventRepository events = mock(ApplicationStageEventRepository.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final CandidateCvRepository cvs = mock(CandidateCvRepository.class);
+    private final CandidateCvService cvService = mock(CandidateCvService.class);
+    private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
+
+    private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
+            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc);
+
+    private final UUID tenantId = UUID.randomUUID();
+    private final UUID jobId = UUID.randomUUID();
+    private final UUID cvId = UUID.randomUUID();
+    private final UUID screeningStageId = UUID.randomUUID();
+    private final UUID interviewStageId = UUID.randomUUID();
+    private final VacancyViewer viewer = new VacancyViewer(tenantId, UUID.randomUUID(), true);
+
+    private Application application;
+    private JobVacancy vacancy;
+
+    @BeforeEach
+    void anApplicationTheViewerMaySee() {
+        application = new Application(jobId, UUID.randomUUID(), tenantId, cvId);
+        ReflectionTestUtils.setField(application, "id", UUID.randomUUID());
+        ReflectionTestUtils.setField(application, "createdAt", Instant.parse("2026-11-01T10:00:00Z"));
+        when(applications.findById(application.getId())).thenReturn(Optional.of(application));
+
+        vacancy = mock(JobVacancy.class);
+        when(vacancy.getId()).thenReturn(jobId);
+        when(vacancy.getTitle()).thenReturn("Backend Engineer");
+        when(vacancy.getStatus()).thenReturn(VacancyStatus.PUBLISHED);
+        when(vacancy.getAutoThreshold()).thenReturn(85);
+        when(vacancy.getManualThreshold()).thenReturn(65);
+        when(vacancyAccess.require(viewer, jobId)).thenReturn(vacancy);
+
+        Candidate person = mock(Candidate.class);
+        when(person.getFullName()).thenReturn("Ann Perera");
+        when(person.getEmail()).thenReturn("ann@example.com");
+        when(person.getContactNumber()).thenReturn("+94 77 000 0000");
+        when(person.getAddress()).thenReturn("Colombo");
+        when(candidates.findById(application.getCandidateId())).thenReturn(Optional.of(person));
+
+        JobStage screening = stage(screeningStageId, "Screening", StageType.SCREENING, 1);
+        JobStage interview = stage(interviewStageId, "Interview", StageType.INTERVIEW, 2);
+        when(stages.findAllByJobIdOrderByPositionAsc(jobId)).thenReturn(List.of(screening, interview));
+
+        CandidateCv cv = mock(CandidateCv.class);
+        when(cv.getFileName()).thenReturn("ann.pdf");
+        when(cv.getMimeType()).thenReturn("application/pdf");
+        when(cv.getFileSizeBytes()).thenReturn(1024L);
+        when(cvs.findById(cvId)).thenReturn(Optional.of(cv));
+
+        when(scores.findByApplicationId(application.getId())).thenReturn(Optional.empty());
+        when(events.findAllByApplicationIdOrderByCreatedAtAscIdAsc(application.getId())).thenReturn(List.of());
+        when(users.findAllById(any())).thenReturn(List.of());
+    }
+
+    private static JobStage stage(UUID id, String name, StageType type, int position) {
+        JobStage stage = mock(JobStage.class);
+        when(stage.getId()).thenReturn(id);
+        when(stage.getName()).thenReturn(name);
+        when(stage.getStageType()).thenReturn(type);
+        when(stage.getPosition()).thenReturn(position);
+        return stage;
+    }
+
+    // ------------------------------------------------------------------ review
+
+    @Test
+    void theReview_showsTheCandidate_theVacancy_itsStages_andTheCv() {
+        ApplicantReview review = service.review(viewer, application.getId());
+
+        assertThat(review.candidate()).isEqualTo(
+                new ApplicantReview.Candidate("Ann Perera", "ann@example.com", "+94 77 000 0000", "Colombo"));
+        assertThat(review.application().vacancy())
+                .isEqualTo(new ApplicantReview.Vacancy(jobId, "Backend Engineer", "PUBLISHED", false));
+        assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.PENDING_SCREENING);
+        assertThat(review.thresholds().auto()).isEqualTo(85);
+        assertThat(review.stages()).extracting(ApplicantReview.Stage::name).containsExactly("Screening", "Interview");
+        assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L));
+        assertThat(review.score()).isNull();
+        assertThat(review.history()).isEmpty();
+    }
+
+    @Test
+    void inBlindMode_theCandidateIsOnlyTheirArrivalNumber() {
+        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+        when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(3L);
+
+        ApplicantReview review = service.review(viewer, application.getId());
+
+        assertThat(review.candidate()).isEqualTo(new ApplicantReview.Candidate("Applicant #3", null, null, null));
+        assertThat(review.application().vacancy().blindMode()).isTrue();
+    }
+
+    @Test
+    void inBlindMode_withNoCountBack_theFirstLabelIsUsed() {
+        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+        when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(null);
+
+        assertThat(service.review(viewer, application.getId()).candidate().name()).isEqualTo("Applicant #1");
+    }
+
+    @Test
+    void anApplicationWithoutACv_hasNoCvOnTheReview() {
+        Application noCv = new Application(jobId, application.getCandidateId(), tenantId, null);
+        ReflectionTestUtils.setField(noCv, "id", UUID.randomUUID());
+        when(applications.findById(noCv.getId())).thenReturn(Optional.of(noCv));
+
+        assertThat(service.review(viewer, noCv.getId()).cv()).isNull();
+    }
+
+    @Test
+    void theScore_carriesEachCriterionWithItsWeight_whenTheVacancyStillWeighsIt() {
+        ScreeningResult result = new ScreeningResult(78, "Solid", List.of("Java"), List.of("Kafka"),
+                List.of(new CriterionScore("Java", 90, "Years of it"), new CriterionScore("Kafka", 40, "None")),
+                "model-1", "p1", false);
+        when(scores.findByApplicationId(application.getId())).thenReturn(Optional.of(
+                ApplicationScore.createScored(application.getId(), tenantId, result, Instant.now())));
+        JobScreeningCriteria java = mock(JobScreeningCriteria.class);
+        when(java.getName()).thenReturn(" java ");
+        when(java.getWeight()).thenReturn(new BigDecimal("0.6"));
+        when(java.getRequirement()).thenReturn(MatchingRequirement.MUST_HAVE);
+        when(criteria.findAllByJobIdOrderByPositionAscNameAsc(jobId)).thenReturn(List.of(java));
+
+        ApplicantReview.Score score = service.review(viewer, application.getId()).score();
+
+        assertThat(score.overallScore()).isEqualTo(78);
+        assertThat(score.criteria()).containsExactly(
+                new ApplicantReview.Criterion("Java", 90, "Years of it", 0.6, true),
+                new ApplicantReview.Criterion("Kafka", 40, "None", null, null));
+    }
+
+    @Test
+    void theHistory_namesStagesAndPeople_andShowsTheScoreOnAScreeningLine() {
+        UUID recruiterId = UUID.randomUUID();
+        UUID formerId = UUID.randomUUID();
+        application.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStageId);
+        ApplicationStageEvent screened = ApplicationStageEvent.of(application, StageEventType.AI_SCREENED, null,
+                ReviewStatus.PENDING_SCREENING, null, null, Map.of("score", 72), Instant.now());
+        application.advanceToInterview(interviewStageId, recruiterId, Instant.now());
+        ApplicationStageEvent advanced = ApplicationStageEvent.of(application, StageEventType.ADVANCED,
+                screeningStageId, ReviewStatus.MANUAL_REVIEW, recruiterId, null, Map.of(), Instant.now());
+        ApplicationStageEvent byFormer = ApplicationStageEvent.of(application, StageEventType.ADVANCED,
+                interviewStageId, ReviewStatus.ADVANCED_BY_RECRUITER, formerId, "note", Map.of(), Instant.now());
+        when(events.findAllByApplicationIdOrderByCreatedAtAscIdAsc(application.getId()))
+                .thenReturn(List.of(screened, advanced, byFormer));
+        User recruiter = mock(User.class);
+        when(recruiter.getId()).thenReturn(recruiterId);
+        when(recruiter.getFirstName()).thenReturn("Rita");
+        when(recruiter.getLastName()).thenReturn("Silva");
+        when(users.findAllById(Set.of(recruiterId, formerId))).thenReturn(List.of(recruiter));
+
+        List<ApplicantReview.HistoryEntry> history = service.review(viewer, application.getId()).history();
+
+        assertThat(history).extracting(ApplicantReview.HistoryEntry::score).containsExactly(72, null, null);
+        assertThat(history).extracting(ApplicantReview.HistoryEntry::actorName)
+                .containsExactly(null, "Rita Silva", "A former member");
+        assertThat(history.get(1).fromStage()).isEqualTo("Screening");
+        assertThat(history.get(1).toStage()).isEqualTo("Interview");
+        assertThat(history.get(0).fromStage()).isNull();
+    }
+
+    @Test
+    void anotherCompanysApplication_doesNotExist() {
+        VacancyViewer stranger = new VacancyViewer(UUID.randomUUID(), UUID.randomUUID(), true);
+        UUID applicationId = application.getId();
+
+        assertThatThrownBy(() -> service.review(stranger, applicationId))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void anApplicationOnAVacancyTheViewerDoesNotWorkOn_doesNotExist() {
+        when(vacancyAccess.require(viewer, jobId)).thenThrow(new ResourceNotFoundException("Job not found"));
+        UUID applicationId = application.getId();
+
+        assertThatThrownBy(() -> service.review(viewer, applicationId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Application not found");
+    }
+
+    @Test
+    void anApplicationWhoseCandidateIsGone_doesNotExist() {
+        when(candidates.findById(application.getCandidateId())).thenReturn(Optional.empty());
+        UUID applicationId = application.getId();
+
+        assertThatThrownBy(() -> service.review(viewer, applicationId))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    // -------------------------------------------------------- advance to interview
+
+    @Test
+    void anApplicantInManualReview_isSentToTheFirstInterviewStage_andItIsRecorded() {
+        application.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStageId);
+        UUID actor = UUID.randomUUID();
+
+        ApplicantReview review = service.advanceToInterview(viewer, actor, application.getId(), 0);
+
+        assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(review.currentStageId()).isEqualTo(interviewStageId);
+        verify(applications).saveAndFlush(application);
+        ArgumentCaptor<ApplicationStageEvent> line = ArgumentCaptor.forClass(ApplicationStageEvent.class);
+        verify(events).save(line.capture());
+        assertThat(line.getValue().getEventType()).isEqualTo(StageEventType.ADVANCED);
+        assertThat(line.getValue().getFromStageId()).isEqualTo(screeningStageId);
+        assertThat(line.getValue().getActorUserId()).isEqualTo(actor);
+    }
+
+    @Test
+    void anApplicantChangedSinceTheRecruiterLooked_isRefused() {
+        application.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStageId);
+        UUID applicationId = application.getId();
+        UUID actor = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.advanceToInterview(viewer, actor, applicationId, 7))
+                .isInstanceOf(ConcurrentUpdateException.class);
+        verify(applications, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void anApplicantNotInManualReview_cannotBeSentToInterview() {
+        UUID applicationId = application.getId();
+        UUID actor = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.advanceToInterview(viewer, actor, applicationId, 0))
+                .isInstanceOf(BusinessRuleException.class);
+        verify(events, never()).save(any());
+    }
+
+    // --------------------------------------------------------------------- cv
+
+    @Test
+    void theCv_isTheOneTheCandidateAppliedWith() {
+        CandidateCvService.CvDownloadPayload payload =
+                new CandidateCvService.CvDownloadPayload("ann.pdf", "application/pdf", new byte[] {1});
+        when(cvService.loadCvResource(cvId, application.getCandidateId())).thenReturn(payload);
+
+        assertThat(service.cv(viewer, application.getId())).isSameAs(payload);
+    }
+
+    @Test
+    void anApplicationWithoutACv_hasNoCvToServe() {
+        Application noCv = new Application(jobId, application.getCandidateId(), tenantId, null);
+        ReflectionTestUtils.setField(noCv, "id", UUID.randomUUID());
+        when(applications.findById(noCv.getId())).thenReturn(Optional.of(noCv));
+        UUID applicationId = noCv.getId();
+
+        assertThatThrownBy(() -> service.cv(viewer, applicationId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("This application has no CV");
+    }
+}

@@ -1,7 +1,6 @@
 package com.talentpipe.application.screening;
 
 import com.talentpipe.application.event.ApplicationRescoreRequestedEvent;
-import com.talentpipe.application.event.ApplicationSubmittedEvent;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,7 +10,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Dispatches post-commit async AI screening jobs onto {@link ScreeningAsyncConfig#AI_SCREENING_EXECUTOR}.
+ * Dispatches recruiter-requested rescores onto {@link ScreeningAsyncConfig#AI_SCREENING_EXECUTOR}
+ * once the request has committed. New applications are screened by {@link ScreeningDispatcher}.
  */
 @Component
 public class ScreeningEventListener {
@@ -22,12 +22,6 @@ public class ScreeningEventListener {
 
     public ScreeningEventListener(ApplicationScreeningOrchestrator orchestrator) {
         this.orchestrator = orchestrator;
-    }
-
-    @Async(ScreeningAsyncConfig.AI_SCREENING_EXECUTOR)
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void onSubmitted(ApplicationSubmittedEvent event) {
-        dispatch(event.applicationId(), false);
     }
 
     @Async(ScreeningAsyncConfig.AI_SCREENING_EXECUTOR)

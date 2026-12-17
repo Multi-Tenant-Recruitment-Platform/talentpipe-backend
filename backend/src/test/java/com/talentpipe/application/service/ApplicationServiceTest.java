@@ -107,7 +107,7 @@ class ApplicationServiceTest {
     }
 
     @Test
-    void submit_publishesSubmittedEventOnlyWhenAiScreeningEnabled() {
+    void submit_publishesSubmittedEventWhenAiScreeningEnabled() {
         when(candidateRepository.existsById(candidateId)).thenReturn(true);
         UUID tenantId = UUID.randomUUID();
         when(vacancyApplicationGate.requireOpen(jobId))
@@ -120,10 +120,10 @@ class ApplicationServiceTest {
     }
 
     @Test
-    void submit_skipsSubmittedEventWhenAiScreeningDisabled() {
+    void submit_publishesSubmittedEventWhenAiScreeningDisabled_soHistoryStartsAndManualReviewFollows() {
         submitted();
 
-        verify(events, never()).publishEvent(any(ApplicationSubmittedEvent.class));
+        verify(events).publishEvent(any(ApplicationSubmittedEvent.class));
     }
 
     /** Submits a valid application and returns it as it was saved. */
