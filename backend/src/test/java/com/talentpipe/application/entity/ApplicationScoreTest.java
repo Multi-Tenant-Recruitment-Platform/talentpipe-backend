@@ -104,6 +104,35 @@ class ApplicationScoreTest {
     }
 
     @Test
+    void aPendingScreening_startsWithNoScoreOrFailure() {
+        ApplicationScore score = ApplicationScore.createPending(applicationId, tenantId);
+
+        assertThat(score.getApplicationId()).isEqualTo(applicationId);
+        assertThat(score.getTenantId()).isEqualTo(tenantId);
+        assertThat(score.getStatus()).isEqualTo(ScreeningStatus.PENDING);
+        assertThat(score.getOverallScore()).isNull();
+        assertThat(score.getSummary()).isNull();
+        assertThat(score.getFailureReason()).isNull();
+        assertThat(score.getScoredAt()).isNull();
+        assertThat(score.getStrengths()).isEmpty();
+        assertThat(score.getGaps()).isEmpty();
+        assertThat(score.getCriterionScores()).isEmpty();
+    }
+
+    @Test
+    void markingPending_clearsPreviousScoredOutcome() {
+        ApplicationScore score = ApplicationScore.createScored(applicationId, tenantId, result(88), SCORED_AT);
+
+        score.markPending();
+
+        assertThat(score.getStatus()).isEqualTo(ScreeningStatus.PENDING);
+        assertThat(score.getOverallScore()).isNull();
+        assertThat(score.getSummary()).isNull();
+        assertThat(score.getModelVersion()).isNull();
+        assertThat(score.getScoredAt()).isNull();
+    }
+
+    @Test
     void aScoreAlwaysBelongsToAnApplicationAndACompany() {
         assertThatThrownBy(() -> ApplicationScore.createFailed(null, tenantId, "x"))
                 .isInstanceOf(NullPointerException.class).hasMessage("applicationId");

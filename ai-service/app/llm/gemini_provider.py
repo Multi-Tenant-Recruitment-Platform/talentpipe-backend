@@ -10,7 +10,7 @@ from app.models.screening_response import LlmRawEvaluation
 class GeminiProvider(LlmProvider):
     """Adapter wrapping google-genai async SDK with temperature 0.0 JSON schema output."""
 
-    def __init__(self, api_key: str, model_name: str = "gemini-2.5-flash"):
+    def __init__(self, api_key: str, model_name: str = "gemini-3.5-flash"):
         self._model_name = model_name
         # Defer client creation when key is empty so startup & unit tests do not crash.
         self._client = genai.Client(api_key=api_key) if api_key else None

@@ -1,5 +1,6 @@
 package com.talentpipe.demo;
 
+import com.talentpipe.job.dto.IdealMatchingRequest;
 import com.talentpipe.job.dto.JobVacancyRequest;
 import com.talentpipe.job.entity.EmploymentType;
 import com.talentpipe.job.entity.PayPeriod;
@@ -60,6 +61,7 @@ final class DemoVacancy {
     private List<String> screeningQuestions = List.of();
     private Boolean aiScreening;
     private Boolean candidateMatching;
+    private IdealMatchingRequest idealMatching;
 
     UUID recruiter;
     UUID hiringManager;
@@ -196,6 +198,11 @@ final class DemoVacancy {
         return this;
     }
 
+    DemoVacancy idealMatching(IdealMatchingRequest idealMatching) {
+        this.idealMatching = idealMatching;
+        return this;
+    }
+
     // -------------------------------------------------------------- the people
 
     DemoVacancy recruitedBy(UUID recruiter, UUID hiringManager) {
@@ -222,6 +229,6 @@ final class DemoVacancy {
                 recruiter, hiringManager, pipeline, screeningQuestions,
                 aiScreening, candidateMatching,
                 pipelineTemplateId, null, null, null,
-                VacancyStatus.DRAFT, null, null, tools, null);
+                VacancyStatus.DRAFT, null, null, tools, idealMatching);
     }
 }

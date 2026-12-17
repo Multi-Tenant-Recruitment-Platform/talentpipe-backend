@@ -92,7 +92,11 @@ public class IdealMatchingService {
      */
     @Transactional(readOnly = true)
     public ScreeningProfileResponse screeningProfile(VacancyViewer viewer, UUID vacancyId) {
-        JobVacancy vacancy = access.require(viewer, vacancyId);
+        return buildScreeningProfile(access.require(viewer, vacancyId));
+    }
+
+    /** Builds the screening hand-off projection from an already loaded vacancy. */
+    ScreeningProfileResponse buildScreeningProfile(JobVacancy vacancy) {
         VacancyContent content = vacancy.content();
         boolean enabled = vacancy.isIdealMatchingEnabled();
         List<JobScreeningCriteria> criteria = enabled ? stored(vacancy) : List.of();

@@ -11,9 +11,14 @@ import java.util.UUID;
  * <p>A DTO rather than the {@code JobVacancy} entity: entities never cross a
  * module boundary.</p>
  *
- * @param vacancyId the vacancy being applied to
- * @param tenantId  the company that owns it — the tenant the application belongs to
- * @param title     the advert's title, for confirmations and notifications
+ * @param vacancyId          the vacancy being applied to
+ * @param tenantId           the company that owns it — the tenant the application belongs to
+ * @param title              the advert's title, for confirmations and notifications
+ * @param aiScreeningEnabled whether incoming applications trigger automatic AI screening
  */
-public record VacancyApplicationTarget(UUID vacancyId, UUID tenantId, String title) {
+public record VacancyApplicationTarget(UUID vacancyId, UUID tenantId, String title, boolean aiScreeningEnabled) {
+
+    public VacancyApplicationTarget(UUID vacancyId, UUID tenantId, String title) {
+        this(vacancyId, tenantId, title, false);
+    }
 }

@@ -19,9 +19,13 @@ import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.validator.CandidateNicValidator;
 import com.talentpipe.common.util.SecureTokens;
 import com.talentpipe.job.dto.HiringTeamRequest;
+import com.talentpipe.job.dto.IdealMatchingRequest;
 import com.talentpipe.job.dto.InterviewPanelRequest;
 import com.talentpipe.job.dto.InterviewPanelResponse;
+import com.talentpipe.job.dto.MatchingCriterionRequest;
 import com.talentpipe.job.entity.EmploymentType;
+import com.talentpipe.job.entity.MatchingCategory;
+import com.talentpipe.job.entity.MatchingRequirement;
 import com.talentpipe.job.entity.PayPeriod;
 import com.talentpipe.job.entity.ShiftType;
 import com.talentpipe.job.entity.VacancyStatus;
@@ -124,6 +128,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final String DEGREE_IT = "BSc in Computer Science, Software Engineering or a related field";
     private static final String RIGHT_TO_WORK = "Do you have the right to work in Sri Lanka?";
     private static final String NOTICE = "What is your notice period?";
+    private static final String SKILL_JAVA = "Java";
+    private static final String SKILL_SPRING_BOOT = "Spring Boot";
 
     private final TenantService tenantService;
     private final TenantRoleService tenantRoleService;
@@ -136,6 +142,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final InterviewPanelService interviewPanelService;
     private final PipelineTemplateService pipelineTemplateService;
     private final ApplicationService applicationService;
+    private final DemoCandidateCvSeeder candidateCvSeeder;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -162,6 +169,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                           InterviewPanelService interviewPanelService,
                           PipelineTemplateService pipelineTemplateService,
                           ApplicationService applicationService,
+                          DemoCandidateCvSeeder candidateCvSeeder,
                           PasswordEncoder passwordEncoder,
                           JdbcTemplate jdbc,
                           PlatformTransactionManager transactionManager,
@@ -177,6 +185,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.interviewPanelService = interviewPanelService;
         this.pipelineTemplateService = pipelineTemplateService;
         this.applicationService = applicationService;
+        this.candidateCvSeeder = candidateCvSeeder;
         this.passwordEncoder = passwordEncoder;
         this.jdbc = jdbc;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -290,30 +299,52 @@ public class DemoDataSeeder implements ApplicationRunner {
         Posted backend = post(lumora, kasun, DemoVacancy.live("Senior Backend Engineer", 9)
                 .in(DEPT_ENGINEERING, LOC_COLOMBO_03).openings(2)
                 .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(28)
-                .about("Design and run the Java services behind our core banking platform, used by "
+                .about("Design and run the Java microservices behind our core banking platform, used by "
                                 + "1.2 million customers a day.",
                         """
                         You will join the Payments squad, one of six product teams building our cloud \
-                        banking platform. The squad owns the services that move money for retail \
-                        and business customers, and runs them in production.
+                        banking platform on Java 17, Spring Boot, PostgreSQL, and Kafka. The squad owns \
+                        low-latency REST APIs and transactional settlement pipelines that move money for \
+                        retail and business customers in production.
 
-                        We are looking for someone who enjoys turning a hard problem into a simple \
-                        design, reviews code generously and wants to grow the engineers around \
-                        them.
+                        We value clean domain modeling, strong SQL query tuning, thorough automated \
+                        testing, and generous code reviews that help grow engineers around you.
 
                         You will work two days a week from our Colombo 03 office.""")
                 .responsibilities(
-                        "Design, build and operate Spring Boot services on Kubernetes",
-                        "Lead technical design for new payment features",
-                        "Review code and mentor two to three engineers",
-                        "Take part in a fair on-call rotation for the services you own")
-                .skills(List.of("Java", "Spring Boot", "PostgreSQL", "REST APIs", "Microservices"),
+                        "Design, build and operate Java 17 and Spring Boot microservices on Kubernetes",
+                        "Model transactional PostgreSQL schemas, indexes, and high-throughput Kafka event flows",
+                        "Lead technical design for resilient payment REST APIs and idempotent webhooks",
+                        "Review code, uphold high test coverage, and mentor two to three engineers")
+                .skills(List.of(SKILL_JAVA, SKILL_SPRING_BOOT, "PostgreSQL", "REST APIs", "Microservices"),
                         List.of("Kafka", "Kubernetes", "AWS"))
                 .tools("Docker", "Git", "Jenkins")
-                .experience(5, DEGREE_IT)
+                .experience(5, "Bachelor’s degree")
+                .certifications("AWS Certified Developer – Associate", "Oracle Certified Professional: Java SE 17")
+                .otherRequirements("Hands-on experience debugging production JVMs and PostgreSQL slow queries.")
                 .pays(LKR, 450_000, 650_000L, PayPeriod.MONTHLY).benefits(perks).pipeline(PIPELINE_TECHNICAL)
                 .screening(RIGHT_TO_WORK, NOTICE, "Which Java version do you use in production today?")
                 .switches(true, true)
+                .idealMatching(new IdealMatchingRequest(
+                        true,
+                        List.of(
+                                new MatchingCriterionRequest(
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_JAVA, 30, MatchingRequirement.MUST_HAVE),
+                                new MatchingCriterionRequest(
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_SPRING_BOOT, 25,
+                                        MatchingRequirement.MUST_HAVE),
+                                new MatchingCriterionRequest(
+                                        MatchingCategory.TECHNICAL_SKILL, "PostgreSQL", 20,
+                                        MatchingRequirement.MUST_HAVE),
+                                new MatchingCriterionRequest(
+                                        MatchingCategory.TECHNICAL_SKILL, "Microservices", 15,
+                                        MatchingRequirement.PREFERRED),
+                                new MatchingCriterionRequest(
+                                        MatchingCategory.TECHNICAL_SKILL, "Kafka", 10,
+                                        MatchingRequirement.PREFERRED)),
+                        List.of("Computer Science", "Software Engineering"),
+                        List.of("AWS Certified Developer – Associate",
+                                "Oracle Certified Professional: Java SE 17")))
                 .recruitedBy(kasun, arjun).withTeamMembers(nimesha));
 
         Posted frontend = post(lumora, kasun, DemoVacancy.live("Frontend Engineer (React)", 6)
@@ -370,7 +401,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Write automated API and UI tests",
                         "Own the regression suite for two product areas",
                         "Work with developers to design testable features")
-                .skills(List.of("Selenium", "Java", "REST Assured", "Test design"),
+                .skills(List.of("Selenium", SKILL_JAVA, "REST Assured", "Test design"),
                         List.of("Cypress", "Performance testing"))
                 .experience(2, "Degree in Computing, Software Engineering or equivalent")
                 .certifications("ISTQB Foundation Level (preferred)")
@@ -408,7 +439,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Build and test features with your team",
                         "Take part in code reviews and stand-ups",
                         "Present your project at the end of the internship")
-                .skills(List.of("Java or JavaScript", "Data structures", "Git"), List.of("Spring Boot", "React"))
+                .skills(List.of("Java or JavaScript", "Data structures", "Git"), List.of(SKILL_SPRING_BOOT, "React"))
                 .experience(0, "Undergraduate in Computer Science or Software Engineering")
                 .pays(LKR, 60_000, 80_000L, PayPeriod.MONTHLY).benefits(List.of(BENEFIT_TRAINING, BENEFIT_MEALS))
                 .screening("When can you start, and for how long?")
@@ -814,7 +845,9 @@ public class DemoDataSeeder implements ApplicationRunner {
         Candidate candidate = new Candidate(email, passwordHash, fullName,
                 CandidateNicValidator.normalizeAndValidate(nic), address, phone, UserStatus.ACTIVE);
         candidate.setInTalentPool(inTalentPool);
-        return candidateRepository.save(candidate).getId();
+        UUID candidateId = candidateRepository.save(candidate).getId();
+        candidateCvSeeder.seedActiveCv(candidateId, fullName, email);
+        return candidateId;
     }
 
     /**
