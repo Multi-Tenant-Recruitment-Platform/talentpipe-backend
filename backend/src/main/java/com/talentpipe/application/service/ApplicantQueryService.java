@@ -13,7 +13,9 @@ import com.talentpipe.job.service.VacancyViewer;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,31 +48,66 @@ public class ApplicantQueryService {
     static final int MAX_PAGE_SIZE = 100;
     static final int MAX_QUERY_LENGTH = 100;
 
-    private static final String GROUP_ORDER = """
-            CASE r.review_status
-                WHEN 'AUTO_ADVANCED' THEN 0
-                WHEN 'ADVANCED_BY_RECRUITER' THEN 0
-                WHEN 'MANUAL_REVIEW' THEN 1
-                WHEN 'PENDING_SCREENING' THEN 2
-                WHEN 'REJECTED' THEN 3
-                ELSE 4
-            END""";
+    private static final String TENANT_ID = "tenantId";
+    private static final String JOB_ID = "jobId";
+
+    /*
+     * The SQL below is fixed text: the band, the search, the sort and its
+     * direction are all bind parameters, so nothing a caller sends is ever
+     * spliced into a statement. Each optional ORDER BY key is a CASE that is
+     * NULL for every row unless its sort is the one asked for, so only that
+     * key orders the page; the trailing created_at, id keys keep paging stable.
+     */
 
     /** Every application of the vacancy, numbered in the order they arrived (the blind-mode label). */
-    private static final String RANKED = """
+    private static final String RANKED_FROM_WHERE = """
             WITH ranked AS (
                 SELECT a.id, a.candidate_id, a.created_at, a.review_status, a.current_stage_id,
                        row_number() OVER (ORDER BY a.created_at, a.id) AS seq
                 FROM applications a
                 WHERE a.tenant_id = :tenantId AND a.job_id = :jobId
             )
-            """;
-
-    private static final String FROM = """
+            %s
             FROM ranked r
             JOIN candidates c ON c.id = r.candidate_id
             LEFT JOIN application_scores s ON s.application_id = r.id AND s.tenant_id = :tenantId
             LEFT JOIN job_stages st ON st.id = r.current_stage_id AND st.tenant_id = :tenantId
+            WHERE (:allBands OR r.review_status IN (:statuses))
+              AND (CAST(:q AS text) IS NULL
+                   OR lower(c.full_name) LIKE CAST(:q AS text) ESCAPE '\\'
+                   OR lower(c.email) LIKE CAST(:q AS text) ESCAPE '\\')
+            """;
+
+    private static final String COUNT_SQL = RANKED_FROM_WHERE.formatted("SELECT count(*)");
+
+    private static final String PAGE_SQL = RANKED_FROM_WHERE.formatted("""
+            SELECT r.id, r.seq, r.created_at, r.review_status,
+                   c.full_name, c.email,
+                   s.status AS score_status, s.overall_score,
+                   st.id AS stage_id, st.name AS stage_name, st.stage_type""") + """
+            ORDER BY
+                CASE WHEN :sort = 'DEFAULT' THEN
+                    CASE r.review_status
+                        WHEN 'AUTO_ADVANCED' THEN 0
+                        WHEN 'ADVANCED_BY_RECRUITER' THEN 0
+                        WHEN 'MANUAL_REVIEW' THEN 1
+                        WHEN 'PENDING_SCREENING' THEN 2
+                        WHEN 'REJECTED' THEN 3
+                        ELSE 4
+                    END
+                END ASC,
+                CASE WHEN :sort = 'DEFAULT' THEN s.overall_score END DESC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND :ascending THEN s.overall_score END ASC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN s.overall_score END DESC NULLS LAST,
+                CASE WHEN :sort = 'APPLIED_AT' AND :ascending THEN r.created_at END ASC,
+                CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.created_at END DESC,
+                CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.id END DESC,
+                CASE WHEN :sort = 'NAME' AND :ascending AND :blind THEN r.seq END ASC,
+                CASE WHEN :sort = 'NAME' AND NOT :ascending AND :blind THEN r.seq END DESC,
+                CASE WHEN :sort = 'NAME' AND :ascending AND NOT :blind THEN lower(c.full_name) END ASC,
+                CASE WHEN :sort = 'NAME' AND NOT :ascending AND NOT :blind THEN lower(c.full_name) END DESC,
+                r.created_at ASC, r.id ASC
+            LIMIT :limit OFFSET :offset
             """;
 
     private final VacancyAccess vacancyAccess;
@@ -101,14 +138,16 @@ public class ApplicantQueryService {
             };
         }
 
-        String condition() {
+        /** The review statuses this band lists; ALL lists every one. */
+        List<String> statuses() {
             return switch (this) {
-                case ALL -> "TRUE";
-                case AUTO_ADVANCED -> "r.review_status IN ('AUTO_ADVANCED', 'ADVANCED_BY_RECRUITER')";
-                case MANUAL_REVIEW -> "r.review_status = 'MANUAL_REVIEW'";
-                case PENDING -> "r.review_status = 'PENDING_SCREENING'";
-                case REJECTED -> "r.review_status = 'REJECTED'";
-                case WITHDRAWN -> "r.review_status = 'WITHDRAWN'";
+                case ALL -> Arrays.stream(ReviewStatus.values()).map(Enum::name).toList();
+                case AUTO_ADVANCED -> List.of(ReviewStatus.AUTO_ADVANCED.name(),
+                        ReviewStatus.ADVANCED_BY_RECRUITER.name());
+                case MANUAL_REVIEW -> List.of(ReviewStatus.MANUAL_REVIEW.name());
+                case PENDING -> List.of(ReviewStatus.PENDING_SCREENING.name());
+                case REJECTED -> List.of(ReviewStatus.REJECTED.name());
+                case WITHDRAWN -> List.of(ReviewStatus.WITHDRAWN.name());
             };
         }
     }
@@ -144,27 +183,22 @@ public class ApplicantQueryService {
         int safePage = Math.max(page, 0);
 
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("tenantId", viewer.tenantId())
-                .addValue("jobId", jobId);
-        StringBuilder where = new StringBuilder(" WHERE ").append(filter.condition());
-        // Searching by name or email would reveal who is behind a blind label.
-        String search = blind ? null : likePattern(q);
-        if (search != null) {
-            where.append(" AND (lower(c.full_name) LIKE :q ESCAPE '\\' OR lower(c.email) LIKE :q ESCAPE '\\')");
-            params.addValue("q", search);
-        }
+                .addValue(TENANT_ID, viewer.tenantId())
+                .addValue(JOB_ID, jobId)
+                .addValue("allBands", filter == Band.ALL)
+                .addValue("statuses", filter.statuses())
+                // Searching by name or email would reveal who is behind a blind label.
+                .addValue("q", blind ? null : likePattern(q), Types.VARCHAR);
 
-        Long total = jdbc.queryForObject(RANKED + "SELECT count(*) " + FROM + where, params, Long.class);
+        Long total = jdbc.queryForObject(COUNT_SQL, params, Long.class);
         long totalElements = total == null ? 0 : total;
 
-        params.addValue("limit", safeSize).addValue("offset", (long) safePage * safeSize);
-        List<ApplicantRow> rows = jdbc.query(RANKED + """
-                SELECT r.id, r.seq, r.created_at, r.review_status,
-                       c.full_name, c.email,
-                       s.status AS score_status, s.overall_score,
-                       st.id AS stage_id, st.name AS stage_name, st.stage_type
-                """ + FROM + where + " ORDER BY " + orderBy(sortBy, ascending, blind)
-                + " LIMIT :limit OFFSET :offset", params, (rs, i) -> row(rs, blind));
+        params.addValue("sort", sortBy.name())
+                .addValue("ascending", ascending)
+                .addValue("blind", blind)
+                .addValue("limit", safeSize)
+                .addValue("offset", (long) safePage * safeSize);
+        List<ApplicantRow> rows = jdbc.query(PAGE_SQL, params, (rs, i) -> row(rs, blind));
 
         ScreeningBands bands = ScreeningBands.of(vacancy);
         int totalPages = (int) ((totalElements + safeSize - 1) / safeSize);
@@ -193,7 +227,7 @@ public class ApplicantQueryService {
                        count(*) FILTER (WHERE review_status = 'WITHDRAWN') AS withdrawn
                 FROM applications
                 WHERE tenant_id = :tenantId AND job_id = :jobId
-                """, new MapSqlParameterSource().addValue("tenantId", tenantId).addValue("jobId", jobId));
+                """, scope(tenantId, jobId));
         return new ApplicantCounts(longOf(row, "all_count"), longOf(row, "advanced"), longOf(row, "by_recruiter"),
                 longOf(row, "manual"), longOf(row, "pending"), longOf(row, "rejected"), longOf(row, "withdrawn"));
     }
@@ -210,20 +244,9 @@ public class ApplicantQueryService {
                     (SELECT max(e.created_at) FROM application_stage_events e
                      JOIN applications a ON a.id = e.application_id
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId))
-                """, new MapSqlParameterSource().addValue("tenantId", tenantId).addValue("jobId", jobId),
+                """, scope(tenantId, jobId),
                 Timestamp.class);
         return at == null ? null : at.toInstant();
-    }
-
-    private static String orderBy(SortBy sortBy, boolean ascending, boolean blind) {
-        String dir = ascending ? "ASC" : "DESC";
-        return switch (sortBy) {
-            case DEFAULT -> GROUP_ORDER + ", s.overall_score DESC NULLS LAST, r.created_at ASC, r.id ASC";
-            case SCORE -> "s.overall_score " + dir + " NULLS LAST, r.created_at ASC, r.id ASC";
-            case APPLIED_AT -> "r.created_at " + dir + ", r.id " + dir;
-            // In blind mode the shown name is the arrival number, so that is what "name" sorts by.
-            case NAME -> (blind ? "r.seq " : "lower(c.full_name) ") + dir + ", r.id ASC";
-        };
     }
 
     /** Ascending unless asked otherwise — except score and applied date, newest and highest first. */
@@ -236,6 +259,10 @@ public class ApplicantQueryService {
             case "desc" -> false;
             default -> throw new InvalidRequestException("direction must be asc or desc");
         };
+    }
+
+    private static MapSqlParameterSource scope(UUID tenantId, UUID jobId) {
+        return new MapSqlParameterSource().addValue(TENANT_ID, tenantId).addValue(JOB_ID, jobId);
     }
 
     /** {@code %term%} with LIKE's own wildcards escaped, or null when there is nothing to search for. */

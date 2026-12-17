@@ -97,7 +97,44 @@ public class ApplicantReviewService {
     @Transactional(readOnly = true)
     public ApplicantReview review(VacancyViewer viewer, UUID applicationId) {
         Application application = require(viewer, applicationId);
+        return present(application, vacancyOf(viewer, application));
+    }
+
+    /**
+     * Sends an applicant waiting for manual review on to the vacancy's first
+     * interview stage, and records who did it.
+     *
+     * @param version the version the recruiter was looking at
+     * @throws ConcurrentUpdateException (409) when the application changed since
+     * @throws BusinessRuleException     (422) unless it is waiting for manual review
+     */
+    @Transactional
+    public ApplicantReview advanceToInterview(VacancyViewer viewer, UUID actorUserId, UUID applicationId,
+                                              long version) {
+        Application application = require(viewer, applicationId);
         JobVacancy vacancy = vacancyOf(viewer, application);
+        if (application.getVersion() != version) {
+            throw new ConcurrentUpdateException(
+                    "Someone else updated this applicant after you opened it. The latest version is now showing.");
+        }
+        if (application.getReviewStatus() != ReviewStatus.MANUAL_REVIEW) {
+            throw new BusinessRuleException("Only applicants waiting for manual review can be sent to interview.");
+        }
+        UUID fromStage = application.getCurrentStageId();
+        ReviewStatus fromReview = application.getReviewStatus();
+        UUID interviewStage = stages.findAllByJobIdOrderByPositionAsc(application.getJobId()).stream()
+                .filter(stage -> stage.getStageType() == StageType.INTERVIEW)
+                .map(JobStage::getId)
+                .findFirst().orElse(null);
+        Instant now = Instant.now();
+        application.advanceToInterview(interviewStage, actorUserId, now);
+        applications.saveAndFlush(application);
+        events.save(ApplicationStageEvent.of(application, StageEventType.ADVANCED, fromStage, fromReview,
+                actorUserId, null, Map.of(), now));
+        return present(application, vacancy);
+    }
+
+    private ApplicantReview present(Application application, JobVacancy vacancy) {
         boolean blind = vacancy.isBlindModeEnabled();
 
         Candidate person = candidates.findById(application.getCandidateId())
@@ -128,40 +165,6 @@ public class ApplicantReviewService {
                 application.getCvId() == null ? null : cvs.findById(application.getCvId())
                         .map(cv -> new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(), cv.getFileSizeBytes()))
                         .orElse(null));
-    }
-
-    /**
-     * Sends an applicant waiting for manual review on to the vacancy's first
-     * interview stage, and records who did it.
-     *
-     * @param version the version the recruiter was looking at
-     * @throws ConcurrentUpdateException (409) when the application changed since
-     * @throws BusinessRuleException     (422) unless it is waiting for manual review
-     */
-    @Transactional
-    public ApplicantReview advanceToInterview(VacancyViewer viewer, UUID actorUserId, UUID applicationId,
-                                              long version) {
-        Application application = require(viewer, applicationId);
-        vacancyOf(viewer, application);
-        if (application.getVersion() != version) {
-            throw new ConcurrentUpdateException(
-                    "Someone else updated this applicant after you opened it. The latest version is now showing.");
-        }
-        if (application.getReviewStatus() != ReviewStatus.MANUAL_REVIEW) {
-            throw new BusinessRuleException("Only applicants waiting for manual review can be sent to interview.");
-        }
-        UUID fromStage = application.getCurrentStageId();
-        ReviewStatus fromReview = application.getReviewStatus();
-        UUID interviewStage = stages.findAllByJobIdOrderByPositionAsc(application.getJobId()).stream()
-                .filter(stage -> stage.getStageType() == StageType.INTERVIEW)
-                .map(JobStage::getId)
-                .findFirst().orElse(null);
-        Instant now = Instant.now();
-        application.advanceToInterview(interviewStage, actorUserId, now);
-        applications.saveAndFlush(application);
-        events.save(ApplicationStageEvent.record(application, StageEventType.ADVANCED, fromStage, fromReview,
-                actorUserId, null, Map.of(), now));
-        return review(viewer, applicationId);
     }
 
     /** The CV the candidate applied with — never one uploaded since. */

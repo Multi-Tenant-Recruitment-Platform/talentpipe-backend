@@ -54,7 +54,8 @@ class StubApplicationScreenerTest {
 
     @Test
     void aVacancyWithNoSkills_cannotBeScreened() {
-        assertThatThrownBy(() -> screener.screen(input("Java", List.of())))
+        ScreeningInput noSkills = input("Java", List.of());
+        assertThatThrownBy(() -> screener.screen(noSkills))
                 .isInstanceOf(ScreeningUnavailableException.class);
     }
 

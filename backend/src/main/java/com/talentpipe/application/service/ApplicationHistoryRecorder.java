@@ -48,14 +48,14 @@ public class ApplicationHistoryRecorder {
         Application application = applications.findById(submitted.applicationId()).orElseThrow();
         firstStageOfType(submitted.jobId(), StageType.POST_APPLICATION)
                 .ifPresent(stage -> application.startAt(stage.getId()));
-        events.save(ApplicationStageEvent.record(application, StageEventType.SUBMITTED, null, null,
+        events.save(ApplicationStageEvent.of(application, StageEventType.SUBMITTED, null, null,
                 null, null, Map.of(), Instant.now()));
     }
 
     @EventListener
     public void onStatusChanged(ApplicationStatusChangedEvent changed) {
         Application application = applications.findById(changed.applicationId()).orElseThrow();
-        events.save(ApplicationStageEvent.record(application, typeOf(changed.newStatus()),
+        events.save(ApplicationStageEvent.of(application, typeOf(changed.newStatus()),
                 changed.fromStageId(), changed.fromReviewStatus(), changed.actorUserId(), null,
                 Map.of("status", changed.newStatus().name()), changed.at()));
     }
@@ -63,7 +63,7 @@ public class ApplicationHistoryRecorder {
     /** Records a screening's verdict, or why there is none, for {@code application}. */
     void recordScreening(Application application, StageEventType type, UUID fromStageId,
                          ReviewStatus fromReviewStatus, String reason, Map<String, Object> metadata) {
-        events.save(ApplicationStageEvent.record(application, type, fromStageId, fromReviewStatus,
+        events.save(ApplicationStageEvent.of(application, type, fromStageId, fromReviewStatus,
                 null, reason, metadata, Instant.now()));
     }
 
