@@ -37,7 +37,7 @@ public class Application extends BaseEntity {
     @Column(name = "withdrawn_at")
     private Instant withdrawnAt;
 
-    /** Where the recruiter's review stands (V29); see {@link ReviewStatus}. */
+    /** Where the recruiter's review stands (V30); see {@link ReviewStatus}. */
     @Enumerated(EnumType.STRING)
     @Column(name = "review_status", nullable = false, length = 30)
     private ReviewStatus reviewStatus = ReviewStatus.PENDING_SCREENING;

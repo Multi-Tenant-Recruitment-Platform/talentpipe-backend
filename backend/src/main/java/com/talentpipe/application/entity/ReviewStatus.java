@@ -1,7 +1,7 @@
 package com.talentpipe.application.entity;
 
 /**
- * Where an application stands in the recruiter's review (V29) — what the
+ * Where an application stands in the recruiter's review (V30) — what the
  * applicant dashboard filters, counts and ranks on.
  *
  * <p>Set from the screening outcome when an application is screened, and from

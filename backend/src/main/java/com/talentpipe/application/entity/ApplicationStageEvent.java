@@ -19,7 +19,7 @@ import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
 /**
- * One line of an application's history (V29): it was submitted, screened,
+ * One line of an application's history (V30): it was submitted, screened,
  * moved, shortlisted, rejected or withdrawn.
  *
  * <p>Written once, never changed. Every change to an application's review

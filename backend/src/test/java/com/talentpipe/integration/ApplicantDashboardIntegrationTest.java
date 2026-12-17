@@ -28,7 +28,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
 /**
- * The recruiter's applicant dashboard (V29): screening on submit, the ranked
+ * The recruiter's applicant dashboard (V30): screening on submit, the ranked
  * list, its counts, search, blind mode, tenant isolation and access scope;
  * the applicants area's vacancy overview; and one application in full, with
  * its CV. Screens with the stub scorer, which needs no AI service.

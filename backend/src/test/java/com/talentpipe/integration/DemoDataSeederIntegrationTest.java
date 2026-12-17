@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.talentpipe.ai.AiScreeningClient;
 import com.talentpipe.ai.dto.AiScreeningResponse;
+import com.talentpipe.application.screening.ScreeningConfig;
 import com.talentpipe.demo.DemoDataSeeder;
 import com.talentpipe.security.Permission;
 import java.nio.charset.StandardCharsets;
@@ -12,9 +13,12 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +28,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -43,6 +48,8 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
     @DynamicPropertySource
     static void configureUploads(DynamicPropertyRegistry registry) {
         registry.add("talentpipe.storage.upload-dir", () -> uploads.toString());
+        // Screen seeded submissions through the (faked) AI service; the suite default is 'off'.
+        registry.add("talentpipe.ai.screening-mode", () -> "remote");
     }
 
     @TestConfiguration
@@ -75,6 +82,20 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
 
     @Value("${talentpipe.demo.password}")
     private String demoPassword;
+
+    @Autowired
+    @Qualifier(ScreeningConfig.SCREENING_EXECUTOR)
+    private Executor screeningExecutor;
+
+    /** The startup seed is still being screened in the background; truncating under it deadlocks. */
+    @Override
+    @BeforeEach
+    void cleanDatabase() {
+        ThreadPoolTaskExecutor pool = (ThreadPoolTaskExecutor) screeningExecutor;
+        await().atMost(Duration.ofSeconds(30)).until(() ->
+                pool.getActiveCount() == 0 && pool.getThreadPoolExecutor().getQueue().isEmpty());
+        super.cleanDatabase();
+    }
 
     @Test
     void theDemo_loadsOnce_andEveryKindOfLoginWorks() {

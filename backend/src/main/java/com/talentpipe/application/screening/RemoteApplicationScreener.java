@@ -5,32 +5,48 @@ import com.talentpipe.ai.dto.AiScreeningRequest;
 import com.talentpipe.ai.dto.AiScreeningResponse;
 import com.talentpipe.application.entity.CriterionScore;
 import com.talentpipe.application.entity.ScreeningResult;
+import com.talentpipe.application.screening.CvTextResolver.CvResolutionResult;
+import com.talentpipe.application.screening.ScreeningContextLoader.ScreeningContext;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
-/** Screens through the AI service ({@code talentpipe.ai.screening-mode=remote}, the default). */
+/**
+ * Screens through the AI service ({@code talentpipe.ai.screening-mode=remote}, the default).
+ *
+ * <p>The request is built the same way as a recruiter's rescore: the formatted
+ * job description and normalized weights from {@link ScreeningContextLoader},
+ * and CV text from {@link CvTextResolver}, which extracts it on the spot when
+ * the upload-time extraction has not finished yet.</p>
+ */
 @Component
 @ConditionalOnProperty(name = "talentpipe.ai.screening-mode", havingValue = "remote", matchIfMissing = true)
 public class RemoteApplicationScreener implements ApplicationScreener {
 
+    private final ScreeningContextLoader contexts;
+    private final CvTextResolver cvTexts;
     private final AiScreeningClient client;
 
-    public RemoteApplicationScreener(AiScreeningClient client) {
+    public RemoteApplicationScreener(ScreeningContextLoader contexts, CvTextResolver cvTexts,
+                                     AiScreeningClient client) {
+        this.contexts = contexts;
+        this.cvTexts = cvTexts;
         this.client = client;
     }
 
     @Override
     public ScreeningResult screen(ScreeningInput input) {
-        if (!input.hasCvText()) {
-            throw new ScreeningUnavailableException("The CV's text is not available, so it could not be screened.");
+        ScreeningContext context = contexts.load(input.applicationId())
+                .orElseThrow(() -> new ScreeningUnavailableException(
+                        "The application or its vacancy is no longer available for screening."));
+        CvResolutionResult resolution = cvTexts.resolveText(context);
+        if (resolution instanceof CvResolutionResult.Unavailable unavailable) {
+            throw new ScreeningUnavailableException(unavailable.reason());
         }
-        AiScreeningRequest request = new AiScreeningRequest(input.cvText(), input.jobDescription(),
-                input.criteria().stream()
-                        .map(criterion -> new AiScreeningRequest.CriterionWeight(criterion.name(), criterion.weight()))
-                        .toList(),
-                input.blindMode(), false);
+        String cvText = ((CvResolutionResult.Ready) resolution).text();
+        AiScreeningRequest request = new AiScreeningRequest(cvText, context.job().jobDescription(),
+                context.job().criteriaWeights(), context.job().blindMode(), false);
         AiScreeningResponse response;
         try {
             response = client.screen(request);

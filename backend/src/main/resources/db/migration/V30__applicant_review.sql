@@ -1,5 +1,5 @@
 -- =============================================================================
--- V29: what the recruiter's applicant dashboard runs on.
+-- V30: what the recruiter's applicant dashboard runs on.
 --
 -- Three ideas are kept apart:
 --   * the screening OUTCOME  — the AI's verdict on one score, fixed once made
@@ -81,7 +81,7 @@ ALTER TABLE application_scores
         CHECK (jsonb_typeof(matched_skills) = 'array' AND jsonb_typeof(missing_skills) = 'array');
 
 -- The verdict and its thresholds are written together or not at all. A SCORED
--- row may lack them: rows scored before V29 never had thresholds to give.
+-- row may lack them: rows scored before V30 never had thresholds to give.
 ALTER TABLE application_scores
     ADD CONSTRAINT chk_application_scores_outcome_thresholds
         CHECK ((outcome IS NULL AND auto_threshold_used IS NULL AND manual_threshold_used IS NULL)

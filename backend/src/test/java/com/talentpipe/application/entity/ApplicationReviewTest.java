@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** The review status and stage an application carries (V29). */
+/** The review status and stage an application carries (V30). */
 class ApplicationReviewTest {
 
     private final UUID screeningStage = UUID.randomUUID();

@@ -63,6 +63,8 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
     @DynamicPropertySource
     static void configureUploads(DynamicPropertyRegistry registry) {
         registry.add("talentpipe.storage.upload-dir", () -> uploads.toString());
+        // Screen submissions through the (faked) AI service; the suite default is 'off'.
+        registry.add("talentpipe.ai.screening-mode", () -> "remote");
     }
 
     @Autowired

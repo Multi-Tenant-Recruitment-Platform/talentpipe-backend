@@ -1,6 +1,6 @@
 package com.talentpipe.application.entity;
 
-/** The verdict on one screening score (V29): which band of the vacancy's thresholds it fell in. */
+/** The verdict on one screening score (V30): which band of the vacancy's thresholds it fell in. */
 public enum ScreeningOutcome {
 
     /** At or above the auto-advance threshold. */

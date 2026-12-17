@@ -39,7 +39,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Screens one application and records the verdict (V29).
+ * Screens one application and records the verdict (V30).
  *
  * <p>Three steps, so no transaction is held open while the screener works:
  * gather what it needs, ask it (which may take seconds), then record the

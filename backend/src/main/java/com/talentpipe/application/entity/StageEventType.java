@@ -1,6 +1,6 @@
 package com.talentpipe.application.entity;
 
-/** What a line of an application's history records (V29). */
+/** What a line of an application's history records (V30). */
 public enum StageEventType {
     SUBMITTED,
     AI_SCREENED,

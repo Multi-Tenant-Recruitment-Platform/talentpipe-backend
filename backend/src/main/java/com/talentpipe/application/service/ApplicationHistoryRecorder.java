@@ -21,7 +21,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Writes an application's history as it happens (V29).
+ * Writes an application's history as it happens (V30).
  *
  * <p>Listens synchronously, so each line is written in the transaction that
  * made the change: the history and the application commit together or not at

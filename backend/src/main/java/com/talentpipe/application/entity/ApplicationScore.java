@@ -79,7 +79,7 @@ public class ApplicationScore extends BaseEntity {
     @Column(name = "scored_at")
     private Instant scoredAt;
 
-    /** The band the score fell in (V29); null for a failed screening, or one scored before V29. */
+    /** The band the score fell in (V30); null for a failed screening, or one scored before V30. */
     @Enumerated(EnumType.STRING)
     @Column(name = "outcome", length = 20)
     private ScreeningOutcome outcome;

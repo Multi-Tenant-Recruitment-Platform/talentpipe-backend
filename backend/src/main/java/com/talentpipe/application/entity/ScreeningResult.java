@@ -15,8 +15,8 @@ import java.util.List;
  * @param modelVersion    the model that produced it
  * @param promptVersion   the prompt that produced it
  * @param cached          whether it was reused from an identical earlier screening
- * @param matchedSkills   the vacancy's skills the CV shows (V29)
- * @param missingSkills   the vacancy's skills the CV does not show (V29)
+ * @param matchedSkills   the vacancy's skills the CV shows (V30)
+ * @param missingSkills   the vacancy's skills the CV does not show (V30)
  */
 @SuppressWarnings("java:S107") // a screening result is this many facts
 public record ScreeningResult(

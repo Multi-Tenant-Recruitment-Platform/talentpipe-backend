@@ -1,8 +1,8 @@
 -- =============================================================================
--- V30: auto-advanced applicants go straight on to interview.
+-- V31: auto-advanced applicants go straight on to interview.
 --
 -- From now on screening moves an auto-advanced applicant to the vacancy's
--- first INTERVIEW stage (V29 left them at SCREENING). This brings the ones
+-- first INTERVIEW stage (V30 left them at SCREENING). This brings the ones
 -- already screened into line. Only applicants still AUTO_ADVANCED, on a
 -- vacancy that has an interview stage, are moved; nothing else changes.
 -- =============================================================================
