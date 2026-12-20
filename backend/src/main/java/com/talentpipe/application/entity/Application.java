@@ -147,6 +147,36 @@ public class Application extends BaseEntity {
         this.decidedBy = actorUserId;
     }
 
+    /** Whether the application can still move: not rejected and not withdrawn. */
+    public boolean isInTheRunning() {
+        return reviewStatus != ReviewStatus.REJECTED && reviewStatus != ReviewStatus.WITHDRAWN;
+    }
+
+    /**
+     * A recruiter moves the applicant to another stage of the pipeline.
+     *
+     * <p>Moving someone past screening who was still waiting for it, or for
+     * manual review, is the recruiter advancing them: the candidate sees
+     * "Shortlisted", and a screening that finishes later leaves them where
+     * they are. Any other move changes the stage alone.</p>
+     *
+     * @param pastScreening whether the stage comes after screening (interview or onboarding)
+     * @throws IllegalStateException when the application was rejected or withdrawn
+     */
+    public void moveTo(UUID stageId, boolean pastScreening, UUID actorUserId, Instant at) {
+        if (!isInTheRunning()) {
+            throw new IllegalStateException("A rejected or withdrawn application cannot change stage");
+        }
+        this.currentStageId = stageId;
+        if (pastScreening && (reviewStatus == ReviewStatus.PENDING_SCREENING
+                || reviewStatus == ReviewStatus.MANUAL_REVIEW)) {
+            this.reviewStatus = ReviewStatus.ADVANCED_BY_RECRUITER;
+            this.status = ApplicationStatus.SHORTLISTED;
+            this.decidedAt = at;
+            this.decidedBy = actorUserId;
+        }
+    }
+
     /**
      * Records the verdict of a screening. A decision a person has already
      * taken stands; only an application still waiting is moved.
