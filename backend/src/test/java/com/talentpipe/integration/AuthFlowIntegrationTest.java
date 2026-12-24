@@ -3,8 +3,11 @@ package com.talentpipe.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.talentpipe.integration.TestEmailConfig.CapturingEmailService;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -170,6 +173,25 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
         ResponseEntity<Map> replay = rest.postForEntity("/api/v1/auth/refresh",
                 jsonEntity(Map.of("refreshToken", originalRefreshToken), null), Map.class);
         assertThat(replay.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    /** A stolen token raced against its owner's, or two tabs at once: only one may get a session. */
+    @Test
+    void theSameRefreshTokenBroughtManyTimesAtOnce_worksOnce() {
+        String subdomain = uniqueSubdomain();
+        register(subdomain, "grace@acme.io", "s3cret-password");
+        String vLink = emailCapture.lastVerificationLink();
+        rest.postForEntity("/api/v1/auth/verify-email",
+                jsonEntity(Map.of("token", vLink.substring(vLink.indexOf("token=") + 6)), null), String.class);
+        Object refreshToken = login(subdomain, "grace@acme.io", "s3cret-password").get("refreshToken");
+
+        List<Integer> answers = Stream.generate(() -> CompletableFuture.supplyAsync(() ->
+                        rest.postForEntity("/api/v1/auth/refresh", jsonEntity(Map.of("refreshToken", refreshToken), null),
+                                Map.class).getStatusCode().value()))
+                .limit(8).toList().stream().map(CompletableFuture::join).toList();
+
+        assertThat(answers).filteredOn(status -> status == 200).hasSize(1);
+        assertThat(answers).filteredOn(status -> status == 401).hasSize(7);
     }
 
     @Test

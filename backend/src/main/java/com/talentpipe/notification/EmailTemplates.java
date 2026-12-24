@@ -69,7 +69,7 @@ final class EmailTemplates {
     }
 
     /**
-     * A candidate's application was rejected after screening. Names the vacancy
+     * A candidate's application was rejected, by screening or a recruiter. Names the vacancy
      * (escaped like every other interpolated value) and deliberately never
      * mentions the AI score or how the decision was reached.
      */
@@ -84,7 +84,8 @@ final class EmailTemplates {
                         + "<p>After reviewing your application, we have decided not to move forward with it at "
                         + "this time.</p>"
                         + "<p>We appreciate the time you took to apply and wish you all the best in your "
-                        + "search.</p>");
+                        + "search.</p>"
+                        + button(event.link(), "View my applications"));
         return new EmailMessage(event.recipient(), "Update on your application", html);
     }
 

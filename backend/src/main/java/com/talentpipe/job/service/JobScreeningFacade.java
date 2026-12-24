@@ -44,7 +44,7 @@ public class JobScreeningFacade {
     @Transactional(readOnly = true)
     public VacancyScreeningView requireReadableForApplications(VacancyViewer viewer, UUID jobId) {
         JobVacancy vacancy = vacancyAccess.require(viewer, jobId);
-        boolean blindModeActive = isBlindModeEffective(vacancy, viewer.tenantId());
+        boolean blindModeActive = isBlindModeActive(vacancy);
         return new VacancyScreeningView(
                 vacancy.getId(),
                 blindModeActive,
@@ -59,10 +59,10 @@ public class JobScreeningFacade {
     @Transactional(readOnly = true)
     public Optional<ScreeningJobContext> loadScreeningContext(UUID jobId, UUID tenantId) {
         return vacancyRepository.findByIdAndTenantId(jobId, tenantId)
-                .map(vacancy -> toScreeningJobContext(vacancy, tenantId));
+                .map(this::toScreeningJobContext);
     }
 
-    private ScreeningJobContext toScreeningJobContext(JobVacancy vacancy, UUID tenantId) {
+    private ScreeningJobContext toScreeningJobContext(JobVacancy vacancy) {
         ScreeningProfileResponse profile = idealMatchingService.buildScreeningProfile(vacancy);
         String formattedDescription = JobDescriptionFormatter.format(profile, vacancy.content());
         List<CriterionWeight> weights = profile.enabled()
@@ -70,7 +70,7 @@ public class JobScreeningFacade {
                         .map(weight -> new CriterionWeight(weight.name(), weight.weight()))
                         .toList()
                 : List.of();
-        boolean blindMode = profile.blindMode() || tenantService.getSettings(tenantId).blindScreeningEnabled();
+        boolean blindMode = profile.blindMode() || isBlindModeActive(vacancy);
         return new ScreeningJobContext(vacancy.getId(), formattedDescription, weights, blindMode);
     }
 
@@ -82,7 +82,7 @@ public class JobScreeningFacade {
         return vacancyBlindModeEnabled || tenantService.getSettings(tenantId).blindScreeningEnabled();
     }
 
-    private boolean isBlindModeEffective(JobVacancy vacancy, UUID tenantId) {
-        return effectiveBlindMode(tenantId, vacancy.isBlindModeEnabled());
+    private boolean isBlindModeActive(JobVacancy vacancy) {
+        return effectiveBlindMode(vacancy.getTenantId(), vacancy.isBlindModeEnabled());
     }
 }

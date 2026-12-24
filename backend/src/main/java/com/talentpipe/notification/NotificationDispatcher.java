@@ -63,8 +63,8 @@ public class NotificationDispatcher {
             // Correlation id ties this failure to the operations record without
             // ever logging the link, which carries a live single-use token.
             String correlationId = UUID.randomUUID().toString();
-            log.error("Email delivery FAILED [correlationId={}] type={} notificationId={} recipient={}",
-                    correlationId, event.type(), notificationId, event.recipient(), ex);
+            log.error("Email delivery FAILED [correlationId={}] type={} notificationId={} userId={}",
+                    correlationId, event.type(), notificationId, event.userId(), ex);
             if (notificationId != null) {
                 recorder.markFailed(notificationId, "[" + correlationId + "] " + ex.getMessage());
             }

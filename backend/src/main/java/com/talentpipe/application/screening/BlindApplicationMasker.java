@@ -13,7 +13,10 @@ import java.util.regex.Pattern;
 /**
  * Applies human-reviewer blind-mode anonymization on recruiter application
  * responses, hiding candidate identity, contact patterns, and university/school
- * identifiers until the application reaches the Onboard stage.
+ * identifiers until the application reaches the Onboard stage (BR-9).
+ *
+ * <p>Free text is masked by pattern, so an unusual school or a nickname can
+ * slip through.</p>
  */
 public final class BlindApplicationMasker {
 
@@ -31,15 +34,17 @@ public final class BlindApplicationMasker {
             Pattern.compile("(?:https?://|www\\.)\\S+|\\b(?:linkedin\\.com|github\\.com)/\\S+",
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern INTL_PHONE_PATTERN =
-            Pattern.compile("\\+\\d{1,3}[\\s.-]?\\(?\\d{2,4}\\)?[\\s.-]?\\d{3,4}[\\s.-]?\\d{4}");
+            Pattern.compile("\\+\\d{1,3}[\\s.-]?(?:\\(0\\)[\\s.-]?)?\\(?\\d{2,4}\\)?[\\s.-]?\\d{3,4}[\\s.-]?\\d{4}");
     private static final Pattern LOCAL_PHONE_PATTERN =
             Pattern.compile("(?:0\\d{2}|\\(\\d{3}\\))[\\s.-]?\\d{3}[\\s.-]?\\d{4}");
     private static final Pattern NIC_PATTERN =
             Pattern.compile("\\b(?:\\d{9}[vVxX]|(?:19|20)\\d{10})\\b");
+    /** One word of a name. A full stop only belongs to it in "St." or an initial; elsewhere it ends the sentence. */
+    private static final String NAME_WORD = "(?:(?:St|[A-Z])\\.|[A-Z][A-Za-z&'-]*)";
     private static final Pattern UNIVERSITY_OF_PATTERN =
-            Pattern.compile("\\bUniversity\\s+of\\s+[A-Z][A-Za-z&.'-]*(?:\\s+[A-Z][A-Za-z&.'-]*){0,4}");
+            Pattern.compile("\\b(?i:University\\s+of)\\s+" + NAME_WORD + "(?:[ \\t]+" + NAME_WORD + "){0,4}");
     private static final Pattern INSTITUTION_SUFFIX_PATTERN =
-            Pattern.compile("\\b(?:[A-Z][A-Za-z&.'-]*\\s+){1,4}(?:University|Institute\\s+of\\s+Technology|Polytechnic|College|Academy)\\b");
+            Pattern.compile("\\b(?:" + NAME_WORD + "[ \\t]+){1,4}(?i:University|Institute\\s+of\\s+Technology|Polytechnic|College|Academy)\\b");
     private static final Pattern KNOWN_INSTITUTION_ACRONYM =
             Pattern.compile("\\b(?:SLIIT|IIT|NSBM|NIBM|UCSC|UOM|UOK|UOP|OUSL|APIIT|KDU|ICBT|ACBT|CINEC|SLTC|MIT)\\b");
 
@@ -113,7 +118,8 @@ public final class BlindApplicationMasker {
                 .toList();
     }
 
-    private static String scrubText(String text, String fullName, String email) {
+    /** Free text with the candidate's name, contact details and schools masked. */
+    public static String scrubText(String text, String fullName, String email) {
         if (text == null || text.isBlank()) {
             return text;
         }

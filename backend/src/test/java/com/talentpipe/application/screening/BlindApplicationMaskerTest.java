@@ -14,6 +14,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class BlindApplicationMaskerTest {
 
@@ -152,5 +154,17 @@ class BlindApplicationMaskerTest {
                         false,
                         null,
                         Instant.parse("2026-11-27T08:01:00Z")));
+    }
+
+    /** Hiding a university must not hide the skills written next to it. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "BSc from University of Moratuwa. Seven years building Java | BSc from [REDACTED_INSTITUTION]. Seven years building Java",
+        "Skills: Kafka. Docker. Stanford University graduate         | Skills: Kafka. Docker. [REDACTED_INSTITUTION] graduate",
+        "MA from University of St. Andrews in 2019                   | MA from [REDACTED_INSTITUTION] in 2019",
+        "St. John's College, Colombo                                 | [REDACTED_INSTITUTION], Colombo"
+    })
+    void scrubText_stopsAtTheEndOfTheSentence(String text, String expected) {
+        assertThat(BlindApplicationMasker.scrubText(text, "Kasun Perera", null)).isEqualTo(expected);
     }
 }

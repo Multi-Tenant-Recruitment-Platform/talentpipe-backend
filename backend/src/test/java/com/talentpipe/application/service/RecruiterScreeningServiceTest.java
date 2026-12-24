@@ -116,7 +116,7 @@ class RecruiterScreeningServiceTest {
         assertThat(first.screening().recommendationBand()).isEqualTo(RecommendationBand.AUTO_SHORTLIST);
         assertThat(first.screening().summary()).doesNotContain("University of Moratuwa");
 
-        // Shortlisted at interview is still hidden: only reaching Onboard reveals identity.
+        // Shortlisted at interview is still hidden: only reaching Onboard reveals identity (BR-9).
         ScoredApplicationResponse second = result.content().get(1);
         assertThat(second.applicant().name()).startsWith("Anonymous Applicant #");
         assertThat(second.applicant().email()).isNull();

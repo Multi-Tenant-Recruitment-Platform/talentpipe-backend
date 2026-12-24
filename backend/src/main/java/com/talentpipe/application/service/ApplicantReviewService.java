@@ -13,6 +13,7 @@ import com.talentpipe.application.entity.StageEventType;
 import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.application.repository.ApplicationStageEventRepository;
+import com.talentpipe.application.screening.BlindApplicationMasker;
 import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
@@ -43,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -64,6 +66,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ApplicantReviewService {
 
     private static final String NOT_FOUND = "Application not found";
+    private static final String HIDDEN_CV_NAME = "CV";
 
     private final ApplicationRepository applications;
     private final VacancyAccess vacancyAccess;
@@ -148,14 +151,9 @@ public class ApplicantReviewService {
 
     private ApplicantReview present(Application application, JobVacancy vacancy) {
         List<JobStage> pipeline = stages.findAllByJobIdOrderByPositionAsc(vacancy.getId());
-        StageType currentStageType = pipeline.stream()
-                .filter(stage -> stage.getId().equals(application.getCurrentStageId()))
-                .map(JobStage::getStageType)
-                .findFirst()
-                .orElse(null);
         boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(),
                 vacancy.isBlindModeEnabled());
-        boolean hidden = BlindMode.hidesIdentity(blind, currentStageType);
+        boolean hidden = BlindMode.hidesIdentity(blind, stageTypeOf(application, pipeline));
 
         Candidate person = candidates.findById(application.getCandidateId())
                 .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
@@ -175,14 +173,20 @@ public class ApplicantReviewService {
                         application.getVersion(),
                         new ApplicantReview.Vacancy(vacancy.getId(), vacancy.getTitle(), vacancy.getStatus().name(),
                                 blind)),
-                scores.findByApplicationId(application.getId()).map(score -> score(score, vacancy)).orElse(null),
+                scores.findByApplicationId(application.getId())
+                        .map(score -> score(score, vacancy, hidden ? person : null)).orElse(null),
                 new ApplicantPage.Thresholds(bands.auto(), bands.manual(), bands.fromPipeline()),
                 pipeline.stream().map(stage -> new ApplicantReview.Stage(stage.getId(), stage.getName(),
                         stage.getStageType().name(), stage.getPosition())).toList(),
                 application.getCurrentStageId(),
                 history(application, stageNames),
                 application.getCvId() == null ? null : cvs.findById(application.getCvId())
-                        .map(cv -> new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(), cv.getFileSizeBytes()))
+                        .map(cv -> hidden
+                                ? new ApplicantReview.Cv(HIDDEN_CV_NAME, cv.getMimeType(), cv.getFileSizeBytes(),
+                                        BlindApplicationMasker.scrubText(cv.getExtractedText(),
+                                                person.getFullName(), person.getEmail()))
+                                : new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(),
+                                        cv.getFileSizeBytes(), null))
                         .orElse(null));
     }
 
@@ -201,7 +205,13 @@ public class ApplicantReviewService {
     @Transactional(readOnly = true)
     public CandidateCvService.CvDownloadPayload cv(VacancyViewer viewer, UUID applicationId) {
         Application application = require(viewer, applicationId);
-        vacancyOf(viewer, application);
+        JobVacancy vacancy = vacancyOf(viewer, application);
+        boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(), vacancy.isBlindModeEnabled());
+        if (BlindMode.hidesIdentity(blind, stageTypeOf(application,
+                stages.findAllByJobIdOrderByPositionAsc(vacancy.getId())))) {
+            throw new BusinessRuleException("This vacancy hides who its applicants are until they reach Onboard, "
+                    + "so the original CV can't be opened yet.");
+        }
         if (application.getCvId() == null) {
             throw new ResourceNotFoundException("This application has no CV");
         }
@@ -225,6 +235,15 @@ public class ApplicantReviewService {
         }
     }
 
+    /** The type of the stage the application is in; null when it is in none of the vacancy's stages. */
+    private static StageType stageTypeOf(Application application, List<JobStage> pipeline) {
+        return pipeline.stream()
+                .filter(stage -> stage.getId().equals(application.getCurrentStageId()))
+                .map(JobStage::getStageType)
+                .findFirst()
+                .orElse(null);
+    }
+
     /** The same "Applicant #n" the list shows: its place in the order the vacancy's applications arrived. */
     private String blindLabel(Application application) {
         Long seq = jdbc.queryForObject("""
@@ -239,7 +258,10 @@ public class ApplicantReviewService {
         return BlindMode.applicantLabel(seq == null ? 1 : seq);
     }
 
-    private ApplicantReview.Score score(ApplicationScore score, JobVacancy vacancy) {
+    /** @param hidden the candidate whose identity the AI's words must not give away; null when shown */
+    private ApplicantReview.Score score(ApplicationScore score, JobVacancy vacancy, Candidate hidden) {
+        UnaryOperator<String> shown = hidden == null ? UnaryOperator.identity()
+                : text -> BlindApplicationMasker.scrubText(text, hidden.getFullName(), hidden.getEmail());
         Map<String, JobScreeningCriteria> weighted = new HashMap<>();
         for (JobScreeningCriteria criterion : criteria.findAllByJobIdOrderByPositionAscNameAsc(vacancy.getId())) {
             weighted.put(key(criterion.getName()), criterion);
@@ -247,15 +269,16 @@ public class ApplicantReviewService {
         List<ApplicantReview.Criterion> perCriterion = score.getCriterionScores().stream()
                 .map((CriterionScore c) -> {
                     JobScreeningCriteria match = weighted.get(key(c.name()));
-                    return new ApplicantReview.Criterion(c.name(), c.score(), c.rationale(),
+                    return new ApplicantReview.Criterion(c.name(), c.score(), shown.apply(c.rationale()),
                             match == null || match.getWeight() == null ? null : match.getWeight().doubleValue(),
                             match == null ? null : match.getRequirement() == MatchingRequirement.MUST_HAVE);
                 })
                 .toList();
         return new ApplicantReview.Score(score.getStatus().name(), score.getOverallScore(),
                 score.getOutcome() == null ? null : score.getOutcome().name(),
-                score.getAutoThresholdUsed(), score.getManualThresholdUsed(), score.getSummary(),
-                score.getStrengths(), score.getGaps(), score.getMatchedSkills(), score.getMissingSkills(),
+                score.getAutoThresholdUsed(), score.getManualThresholdUsed(), shown.apply(score.getSummary()),
+                score.getStrengths().stream().map(shown).toList(), score.getGaps().stream().map(shown).toList(),
+                score.getMatchedSkills(), score.getMissingSkills(),
                 perCriterion, score.getModelVersion(), score.getScoredAt(), score.getFailureReason());
     }
 

@@ -28,7 +28,7 @@ public class ScreeningAsyncConfig {
         executor.setThreadNamePrefix("ai-screen-");
         // Drop into log rather than blocking web request threads via CallerRunsPolicy.
         executor.setRejectedExecutionHandler((task, pool) ->
-                log.warn("AI screening queue is full — application remains PENDING for manual rescore"));
+                log.warn("AI screening queue is full — the rescore waits for the screening recovery"));
         executor.initialize();
         return executor;
     }

@@ -207,6 +207,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
     @Test
     void theOlderStatusChange_keepsItsResponse_andNowWritesTheDecisionIntoTheHistory() {
+        // Straight to manual review, so the outcome does not hang on a demo score.
+        jdbc.update("UPDATE job_vacancies SET ai_screening_enabled = false WHERE id = ?::uuid", vacancyId);
         Object applicationId = apply(newCandidate("Nimal Perera"));
         awaitScreened(applicationId);
 
@@ -320,9 +322,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         String candidate = newCandidate("Nimal Perera");
         assertThat(uploadCv(candidate, "nimal-v1.pdf", "first").getStatusCode()).isEqualTo(HttpStatus.OK);
         Object applicationId = apply(candidate);
-        // Removed first, as CvExtractionFlowIntegrationTest does: replacing an active CV in one
-        // save currently fails on uq_candidate_active_cv (a separate, pre-existing issue).
-        assertThat(removeCv(candidate).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(uploadCv(candidate, "nimal-v2.pdf", "second").getStatusCode()).isEqualTo(HttpStatus.OK);
 
         ResponseEntity<byte[]> cv = rest.exchange("/api/v1/applications/" + applicationId + "/cv?disposition=inline",
@@ -462,13 +461,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 return fileName;
             }
         }, pdf));
-        return saveProfile(candidateToken, form);
-    }
-
-    /** Removes the candidate's active CV through the profile form. */
-    private ResponseEntity<String> removeCv(String candidateToken) {
-        MultiValueMap<String, Object> form = profileForm(candidateToken);
-        form.add("removeCv", "true");
         return saveProfile(candidateToken, form);
     }
 

@@ -37,7 +37,8 @@ spring:
       # Hard limit applied by Spring before any controller code runs.
       # Per-category limits (logo ≤2 MB, cover ≤4 MB) are enforced in TenantMediaService.
       max-file-size: 5MB
-      max-request-size: 5MB
+      # Room for the form around the file, and for a profile saved with a photo and a CV.
+      max-request-size: 11MB
 
   lifecycle:
     # Bounded by the container's stop timeout (ECS: 30 s between SIGTERM and

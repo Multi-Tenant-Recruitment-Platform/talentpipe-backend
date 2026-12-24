@@ -9,6 +9,7 @@ import com.talentpipe.ai.ExtractedCvResult;
 import com.talentpipe.ai.dto.AiScreeningRequest;
 import com.talentpipe.ai.dto.AiScreeningResponse;
 import com.talentpipe.ai.dto.AiScreeningResponse.CriterionScore;
+import com.talentpipe.application.screening.LostScreeningRecovery;
 import com.talentpipe.integration.ScreeningWorkflowIntegrationTest.MockAiConfig.FakeAiClient;
 import com.talentpipe.integration.ScreeningWorkflowIntegrationTest.MockAiConfig.FakeExtractor;
 import java.nio.charset.StandardCharsets;
@@ -72,6 +73,9 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
 
     @Autowired
     private FakeAiClient aiClient;
+
+    @Autowired
+    private LostScreeningRecovery recovery;
 
     @BeforeEach
     void resetAiFakes() {
@@ -329,7 +333,83 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         });
     }
 
+    @Test
+    void aScoreBelowTheManualThreshold_rejects_andEmailsTheCandidate_whoCanNoLongerWithdraw() {
+        Workspace acme = newWorkspace("Acme");
+        Object jobId = createScreened(acme, "Rejecting Role", false);
+        String candidate = registerCandidateWithCv("Low Scorer", "low@mail.test", "low-cv");
+        aiClient.answers(req -> scoreResponse(20, false));
+
+        String appId = apply(candidate, jobId);
+
+        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(emailCapture.messages())
+                .filteredOn(mail -> mail.to().equals("low@mail.test")).singleElement()
+                .satisfies(mail -> assertThat(mail.html()).contains("Rejecting Role").contains("/applications")));
+        assertThat(call(HttpMethod.GET, "/api/v1/applications/" + appId, candidate, null).getBody())
+                .containsEntry("status", "REJECTED");
+        assertThat(status(HttpMethod.DELETE, "/api/v1/applications/" + appId, candidate))
+                .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    /** The switch can also be the company's own, with the vacancy's left off (BR-9). */
+    @Test
+    void companyWideBlindMode_hidesTheCandidateOnEveryReviewScreen() {
+        Workspace acme = newWorkspace("Acme");
+        assertThat(call(HttpMethod.PATCH, "/api/v1/tenant/settings", acme.adminToken(),
+                Map.of("blindScreeningEnabled", true)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        Object jobId = createScreened(acme, "Blind Role", false);
+        String appId = apply(registerCandidateWithCv("Kasun Perera", "kasun.co@mail.test", "Kasun-Perera"), jobId);
+        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(
+                (Map<String, Object>) listApplications(acme.adminToken(), jobId, "").get(0).get("screening"))
+                .containsEntry("status", "SCORED"));
+
+        for (String path : List.of("/api/v1/applications/" + appId + "/review",
+                "/api/v1/jobs/" + jobId + "/applicants", "/api/v1/jobs/" + jobId + "/applications")) {
+            ResponseEntity<Map<String, Object>> screen = call(HttpMethod.GET, path, acme.adminToken(), null);
+            assertThat(screen.getStatusCode()).as(path).isEqualTo(HttpStatus.OK);
+            assertThat(String.valueOf(screen.getBody())).as(path)
+                    .doesNotContainIgnoringCase("Kasun").doesNotContainIgnoringCase("Moratuwa");
+        }
+        assertThat(String.valueOf(call(HttpMethod.GET, "/api/v1/applications/" + appId + "/review",
+                acme.adminToken(), null).getBody())).contains("Seven years building Java");
+        assertThat(status(HttpMethod.GET, "/api/v1/applications/" + appId + "/cv", acme.adminToken()))
+                .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    /** What a restart leaves behind: an application still waiting, with nobody working on it. */
+    @Test
+    void aLostScreening_isPickedUpAgain_butAFreshOneIsLeftToItsWorker() {
+        Workspace acme = newWorkspace("Acme");
+        Object jobId = createScreened(acme, "Recovered Role", false);
+        String appId = apply(registerCandidateWithCv("Lost User", "lost@mail.test", "lost-cv"), jobId);
+        await().atMost(Duration.ofSeconds(8)).until(() -> reviewStatus(appId).equals("AUTO_ADVANCED"));
+        jdbc.update("DELETE FROM application_scores WHERE application_id = ?::uuid", appId);
+        jdbc.update("UPDATE applications SET review_status = 'PENDING_SCREENING', status = 'APPLIED', "
+                + "updated_at = now() WHERE id = ?::uuid", appId);
+
+        recovery.recover();
+        assertThat(reviewStatus(appId)).isEqualTo("PENDING_SCREENING");
+
+        jdbc.update("UPDATE applications SET updated_at = now() - interval '1 hour' WHERE id = ?::uuid", appId);
+        recovery.recover();
+        assertThat(reviewStatus(appId)).isEqualTo("AUTO_ADVANCED");
+        assertThat(aiClient.requests()).hasSize(2);
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private Object createScreened(Workspace workspace, String title, boolean blindMode) {
+        Map<String, Object> body = completeVacancy(title);
+        body.put("status", "PUBLISHED");
+        body.put("aiScreeningEnabled", true);
+        body.put("pipelineTemplateId", createTemplate(workspace, false, blindMode));
+        return create(workspace.adminToken(), body).get("id");
+    }
+
+    private String reviewStatus(String applicationId) {
+        return jdbc.queryForObject("SELECT review_status FROM applications WHERE id = ?::uuid",
+                String.class, applicationId);
+    }
 
     private Object createTemplate(Workspace acme, boolean idealMatching, boolean blindMode) {
         return call(HttpMethod.POST, "/api/v1/pipeline-templates", acme.adminToken(), Map.of(

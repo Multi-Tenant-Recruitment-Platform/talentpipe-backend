@@ -13,10 +13,8 @@ import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.application.screening.ApplicationScreener;
 import com.talentpipe.application.screening.ScreeningInput;
 import com.talentpipe.application.screening.ScreeningUnavailableException;
-import com.talentpipe.candidate.dto.ApplicantSummary;
 import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
-import com.talentpipe.candidate.service.CandidateScreeningFacade;
 import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
@@ -24,8 +22,6 @@ import com.talentpipe.job.entity.MatchingRequirement;
 import com.talentpipe.job.entity.VacancyContent;
 import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import com.talentpipe.job.repository.JobVacancyRepository;
-import com.talentpipe.notification.entity.NotificationType;
-import com.talentpipe.notification.event.NotificationRequestedEvent;
 import com.talentpipe.pipeline.entity.StageType;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -38,7 +34,6 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -83,19 +78,18 @@ public class ApplicationScreeningService {
     private final JobScreeningCriteriaRepository criteria;
     private final ApplicationHistoryRecorder history;
     private final ObjectProvider<ApplicationScreener> screeners;
+    private final RejectionNotifier rejections;
     private final TransactionTemplate transactions;
     private final StageScorecards scorecards;
-    private final ApplicationEventPublisher events;
-    private final CandidateScreeningFacade candidateScreening;
 
     @SuppressWarnings("java:S107") // screening touches each of these once
     public ApplicationScreeningService(ApplicationRepository applications, ApplicationScoreRepository scores,
                                        JobVacancyRepository vacancies, CandidateCvRepository cvs,
                                        JobScreeningCriteriaRepository criteria, ApplicationHistoryRecorder history,
                                        ObjectProvider<ApplicationScreener> screeners,
+                                       RejectionNotifier rejections,
                                        PlatformTransactionManager transactionManager,
-                                       StageScorecards scorecards, ApplicationEventPublisher events,
-                                       CandidateScreeningFacade candidateScreening) {
+                                       StageScorecards scorecards) {
         this.applications = applications;
         this.scores = scores;
         this.vacancies = vacancies;
@@ -103,10 +97,9 @@ public class ApplicationScreeningService {
         this.criteria = criteria;
         this.history = history;
         this.screeners = screeners;
+        this.rejections = rejections;
         this.transactions = new TransactionTemplate(transactionManager);
         this.scorecards = scorecards;
-        this.events = events;
-        this.candidateScreening = candidateScreening;
     }
 
     /** What happened, for callers that report on it (the dev backfill, tests). */
@@ -196,6 +189,20 @@ public class ApplicationScreeningService {
 
     // ---------------------------------------------------------------- record
 
+    /**
+     * Records a score obtained outside {@link #screen}, such as a recruiter's
+     * rescore, exactly as a first screening is: judged against the vacancy's
+     * thresholds and written to the history. A decision already taken stands.
+     */
+    public Result recordResult(UUID applicationId, ScreeningResult result) {
+        return withRetry(() -> recordScored(applicationId, result));
+    }
+
+    /** Records that a screening produced no score. The reason is shown to recruiters. */
+    public Result recordFailure(UUID applicationId, String reason) {
+        return withRetry(() -> recordFailed(applicationId, reason));
+    }
+
     private Result recordScored(UUID applicationId, ScreeningResult result) {
         return transactions.execute(status -> {
             Application application = applications.findById(applicationId).orElseThrow();
@@ -245,7 +252,7 @@ public class ApplicationScreeningService {
             // Only a real transition into rejection sends mail, so a re-score or a
             // recruiter's decision can never produce a second rejection email.
             if (applied && outcome == ScreeningOutcome.AUTO_REJECTED) {
-                publishRejection(application, vacancy);
+                rejections.notifyRejected(application, vacancy.getTitle());
             }
             return Result.SCORED;
         });
@@ -293,31 +300,6 @@ public class ApplicationScreeningService {
     private static boolean isWithdrawn(Application application) {
         return application.getStatus() == ApplicationStatus.WITHDRAWN
                 || application.getReviewStatus() == ReviewStatus.WITHDRAWN;
-    }
-
-    /**
-     * Queues the single rejection email for a candidate. Published inside the
-     * recording transaction so {@code NotificationDispatcher} sends it only
-     * after the rejection has committed; the candidate factory keeps tenant
-     * and user null, so no candidate personal details reach the notifications
-     * table. The job title travels with the event only so the template can
-     * name the vacancy (escaped there).
-     */
-    private void publishRejection(Application application, JobVacancy vacancy) {
-        ApplicantSummary candidate = candidateScreening
-                .findApplicantSummaries(List.of(application.getCandidateId()))
-                .get(application.getCandidateId());
-        if (candidate == null || candidate.email() == null || candidate.email().isBlank()) {
-            log.warn("Rejected application {} has no candidate email; no rejection email was queued",
-                    application.getId());
-            return;
-        }
-        events.publishEvent(NotificationRequestedEvent.forCandidate(
-                NotificationType.APPLICATION_REJECTED,
-                candidate.email(),
-                "",
-                candidate.fullName(),
-                vacancy.getTitle()));
     }
 
     /** The vacancy's first stage of {@code type}, falling back to screening; null without a pipeline. */

@@ -1,7 +1,9 @@
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
 
+from app.config import Settings
 from app.exceptions import LlmEvaluationError, LlmResponseParseError
 from app.models.screening_response import CriterionScore, ScreeningResponse
 
@@ -93,3 +95,27 @@ async def test_screen_returns_502_when_retries_exhausted(
     assert response.status_code == 502
     assert response.json()["detail"]["error"] == "SCORING_FAILED"
     assert mock_screening_service.screen.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_screen_gives_up_within_the_configured_time(
+    client,
+    mock_screening_service,
+    monkeypatch,
+):
+    """The backend stops waiting after 30 s, so a hung model call must end before that."""
+
+    async def hang(_request):
+        await asyncio.sleep(30)
+
+    mock_screening_service.screen.side_effect = hang
+    monkeypatch.setattr(
+        "app.api.screening_router.get_settings",
+        lambda: Settings(llm_timeout_seconds=0.05),
+        raising=False,
+    )
+
+    response = await asyncio.wait_for(client.post("/api/v1/screen", json=VALID_PAYLOAD), timeout=2)
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["error"] == "SCORING_FAILED"

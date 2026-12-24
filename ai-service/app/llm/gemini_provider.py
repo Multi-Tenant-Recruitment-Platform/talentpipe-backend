@@ -1,3 +1,4 @@
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -26,7 +27,7 @@ class GeminiProvider(LlmProvider):
             )
         except genai_errors.APIError as exc:
             raise LlmEvaluationError(f"Gemini API error ({exc.code}): {exc.message}") from exc
-        except (TimeoutError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, TimeoutError, OSError, ValueError) as exc:
             raise LlmEvaluationError(f"Gemini transport/response failure: {exc}") from exc
 
         if not response.text:

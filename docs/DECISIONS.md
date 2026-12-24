@@ -613,6 +613,50 @@ deployed from GitHub Actions. Details are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
+## ADR-17 — What screening and blind mode mean for the candidate
+
+**Date:** 2026-12-24 · **Status:** Accepted
+
+### Context
+
+The recruiter's side of an application (`review_status`) and the candidate's
+side (`status`) could disagree. A candidate the AI rejected still read
+"Applied" and was never told. Blind mode hid the name but still served the
+original CV. A screening that was waiting when the application restarted was
+never done.
+
+### Decision
+
+- A screening verdict sets both sides. Below the manual threshold the
+  application is `REJECTED` and the candidate is emailed (BR-3); between the
+  thresholds it is `IN_REVIEW`. An auto-advanced applicant keeps the status
+  they had until a recruiter shortlists them or moves them on. A recruiter can
+  overrule a rejection. `RejectionNotifier` sends every rejection email,
+  whether the AI or a recruiter decided.
+- Shortlisting by status moves an applicant to the first interview round, so
+  it needs that round's scorecard (`422 SCORECARD_REQUIRED`), like every other
+  move into an interview.
+- Blind mode is on when the vacancy **or** the company switches it on, and
+  hides identity until Onboard (BR-9), not until shortlisting. The original CV
+  is refused; reviewers read its text with name, contact details and
+  university masked. `JobScreeningFacade.effectiveBlindMode` decides whether
+  blind mode is on, and `BlindMode.hidesIdentity` whether it still hides an
+  applicant at their current stage.
+- Every few minutes `LostScreeningRecovery` picks up applications that have
+  been waiting for a screening too long. It locks the rows it takes, so
+  several instances can run it.
+
+### Consequences
+
+- Masking finds patterns: it can miss a nickname, an unusual school or a
+  postal address.
+- Rejection emails follow ADR-5: they are sent, but not stored as
+  notifications.
+- Applicants the AI rejected before this change are not emailed and keep the
+  status they had.
+
+---
+
 ## Standing conventions (not individually numbered)
 
 - **Deferred-work marker:** `// TODO(sprint2): ...` — grep for it at sprint
