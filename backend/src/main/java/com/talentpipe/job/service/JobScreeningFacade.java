@@ -74,7 +74,15 @@ public class JobScreeningFacade {
         return new ScreeningJobContext(vacancy.getId(), formattedDescription, weights, blindMode);
     }
 
+    /**
+     * Effective blind mode for an authorized vacancy: either the vacancy's own
+     * setting or the company-wide blind screening switch turns it on.
+     */
+    public boolean effectiveBlindMode(UUID tenantId, boolean vacancyBlindModeEnabled) {
+        return vacancyBlindModeEnabled || tenantService.getSettings(tenantId).blindScreeningEnabled();
+    }
+
     private boolean isBlindModeEffective(JobVacancy vacancy, UUID tenantId) {
-        return vacancy.isBlindModeEnabled() || tenantService.getSettings(tenantId).blindScreeningEnabled();
+        return effectiveBlindMode(tenantId, vacancy.isBlindModeEnabled());
     }
 }

@@ -161,7 +161,7 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     @Test
-    void blindMode_masksIdentityAndInstitutionUntilShortlisted_andUnmasksAfterShortlist() {
+    void blindMode_masksIdentityUntilOnboard_andReturnsHeldForScorecard() {
         Workspace acme = newWorkspace("Acme");
         Object blindTemplate = createTemplate(acme, false, true);
         Map<String, Object> body = completeVacancy("Blind Engineer");
@@ -171,7 +171,7 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         Object jobId = create(acme.adminToken(), body).get("id");
 
         String candidate = registerCandidateWithCv("Kasun Perera", "kasun.blind@mail.test", "blind-cv");
-        apply(candidate, jobId);
+        String appId = apply(candidate, jobId);
 
         await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
             List<Map<String, Object>> items = listApplications(acme.adminToken(), jobId, "");
@@ -179,25 +179,67 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
             assertThat((Map<String, Object>) items.get(0).get("screening")).containsEntry("status", "SCORED");
         });
 
-        Map<String, Object> beforeShortlist = listApplications(acme.adminToken(), jobId, "").get(0);
-        Map<String, Object> maskedApplicant = (Map<String, Object>) beforeShortlist.get("applicant");
-        Map<String, Object> maskedScreening = (Map<String, Object>) beforeShortlist.get("screening");
-        assertThat((String) maskedApplicant.get("name")).startsWith("Anonymous Applicant #");
-        assertThat(maskedApplicant.get("email")).isNull();
-        assertThat((String) maskedScreening.get("summary"))
-                .doesNotContain("University of Moratuwa")
-                .doesNotContain("Kasun Perera")
-                .contains("BSc in Computer Science");
+        // Held in screening: the interview round has no scorecard yet, and history exposes the hold.
+        Map<String, Object> review = review(acme.adminToken(), appId);
+        assertThat(screeningHistory(review)).containsEntry("heldForScorecard", true);
+        assertMaskedReview(review);
+        assertMaskedScreeningRow(listApplications(acme.adminToken(), jobId, "").get(0));
+        assertMaskedApplicantRow(applicantsPage(acme.adminToken(), jobId).get(0));
 
-        String appId = (String) beforeShortlist.get("id");
-        ResponseEntity<Map<String, Object>> shortlisted = call(
-                HttpMethod.PATCH, "/api/v1/applications/" + appId + "/status",
-                acme.adminToken(), Map.of("status", "SHORTLISTED"));
-        assertThat(shortlisted.getStatusCode()).isEqualTo(HttpStatus.OK);
+        // Moving the held 80+ applicant to interview records the recruiter's decision.
+        List<Map<String, Object>> stages = stagesOf(acme.adminToken(), jobId).getBody();
+        Object interviewStage = stageOf(stages, "INTERVIEW");
+        assertThat(saveScorecard(acme.adminToken(), jobId, interviewStage, "Problem solving").getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        ResponseEntity<Map<String, Object>> movedToInterview = call(HttpMethod.PATCH,
+                "/api/v1/applications/" + appId + "/stage", acme.adminToken(),
+                Map.of("stageId", interviewStage, "version", applicationVersion(appId)));
+        assertThat(movedToInterview.getStatusCode()).as("move: %s", movedToInterview.getBody())
+                .isEqualTo(HttpStatus.OK);
+        Map<String, Object> interviewApplication =
+                (Map<String, Object>) movedToInterview.getBody().get("application");
+        assertThat(interviewApplication).containsEntry("reviewStatus", "ADVANCED_BY_RECRUITER")
+                .containsEntry("status", "SHORTLISTED");
+        assertThat(interviewApplication.get("decidedAt")).isNotNull();
 
-        Map<String, Object> afterShortlist = listApplications(acme.adminToken(), jobId, "").get(0);
-        assertThat((Map<String, Object>) afterShortlist.get("applicant"))
+        // Shortlisted at interview is still hidden in every recruiter view.
+        assertMaskedReview(review(acme.adminToken(), appId));
+        assertMaskedScreeningRow(listApplications(acme.adminToken(), jobId, "").get(0));
+        assertMaskedApplicantRow(applicantsPage(acme.adminToken(), jobId).get(0));
+    }
+
+    @Test
+    void blindMode_revealsIdentityAtOnboardInReviewAndLists() {
+        Workspace acme = newWorkspace("Acme");
+        Object blindTemplate = createTemplate(acme, false, true);
+        Map<String, Object> body = completeVacancy("Blind Engineer");
+        body.put("status", "PUBLISHED");
+        body.put("aiScreeningEnabled", true);
+        body.put("pipelineTemplateId", blindTemplate);
+        Object jobId = create(acme.adminToken(), body).get("id");
+
+        String candidate = registerCandidateWithCv("Kasun Perera", "kasun.blind@mail.test", "blind-cv");
+        String appId = apply(candidate, jobId);
+        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(
+                (Map<String, Object>) listApplications(acme.adminToken(), jobId, "").get(0).get("screening"))
+                .containsEntry("status", "SCORED"));
+
+        List<Map<String, Object>> stages = stagesOf(acme.adminToken(), jobId).getBody();
+        Object onboardStage = stageOf(stages, "ONBOARD");
+        ResponseEntity<Map<String, Object>> moved = call(HttpMethod.PATCH,
+                "/api/v1/applications/" + appId + "/stage", acme.adminToken(),
+                Map.of("stageId", onboardStage, "version", applicationVersion(appId)));
+        assertThat(moved.getStatusCode()).as("move: %s", moved.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat((Map<String, Object>) review(acme.adminToken(), appId).get("candidate"))
                 .containsEntry("name", "Kasun Perera")
+                .containsEntry("email", "kasun.blind@mail.test")
+                .containsEntry("phone", "+94 77 123 4567")
+                .containsEntry("location", "Colombo");
+        assertThat((Map<String, Object>) listApplications(acme.adminToken(), jobId, "").get(0).get("applicant"))
+                .containsEntry("name", "Kasun Perera")
+                .containsEntry("email", "kasun.blind@mail.test");
+        assertThat(applicantsPage(acme.adminToken(), jobId).get(0))
+                .containsEntry("candidateName", "Kasun Perera")
                 .containsEntry("email", "kasun.blind@mail.test");
     }
 
@@ -360,6 +402,60 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET, path, token, null);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         return (List<Map<String, Object>>) response.getBody().get("content");
+    }
+
+    private Map<String, Object> review(String token, String applicationId) {
+        ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET,
+                "/api/v1/applications/" + applicationId + "/review", token, null);
+        assertThat(response.getStatusCode()).as("review: %s", response.getBody()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private static Map<String, Object> screeningHistory(Map<String, Object> review) {
+        List<Map<String, Object>> history = (List<Map<String, Object>>) review.get("history");
+        return history.stream().filter(line -> "AI_SCREENED".equals(line.get("type"))).findFirst().orElseThrow();
+    }
+
+    private static void assertMaskedReview(Map<String, Object> review) {
+        Map<String, Object> candidate = (Map<String, Object>) review.get("candidate");
+        assertThat((String) candidate.get("name")).startsWith("Applicant #");
+        assertThat(candidate.get("email")).isNull();
+        assertThat(candidate.get("phone")).isNull();
+        assertThat(candidate.get("location")).isNull();
+    }
+
+    private static void assertMaskedScreeningRow(Map<String, Object> row) {
+        Map<String, Object> applicant = (Map<String, Object>) row.get("applicant");
+        Map<String, Object> screening = (Map<String, Object>) row.get("screening");
+        assertThat((String) applicant.get("name")).startsWith("Anonymous Applicant #");
+        assertThat(applicant.get("email")).isNull();
+        assertThat((String) screening.get("summary"))
+                .doesNotContain("University of Moratuwa")
+                .doesNotContain("Kasun Perera")
+                .contains("BSc in Computer Science");
+    }
+
+    private static void assertMaskedApplicantRow(Map<String, Object> row) {
+        assertThat((String) row.get("candidateName")).startsWith("Applicant #");
+        assertThat(row.get("email")).isNull();
+    }
+
+    private List<Map<String, Object>> applicantsPage(String token, Object jobId) {
+        ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET,
+                "/api/v1/jobs/" + jobId + "/applicants", token, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return (List<Map<String, Object>>) response.getBody().get("content");
+    }
+
+    private static Object stageOf(List<Map<String, Object>> stages, String type) {
+        return stages.stream().filter(stage -> type.equals(stage.get("stageType")))
+                .findFirst().orElseThrow().get("id");
+    }
+
+    private long applicationVersion(String applicationId) {
+        Long version = jdbc.queryForObject("SELECT version FROM applications WHERE id = ?::uuid",
+                Long.class, applicationId);
+        return version == null ? 0L : version;
     }
 
     private static AiScreeningResponse scoreResponse(int overallScore, boolean cached) {

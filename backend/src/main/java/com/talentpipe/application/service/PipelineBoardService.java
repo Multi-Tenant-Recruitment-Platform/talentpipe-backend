@@ -4,6 +4,7 @@ import com.talentpipe.application.dto.ApplicantPage;
 import com.talentpipe.application.dto.PipelineBoard;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
+import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.repository.JobStageRepository;
@@ -150,14 +151,17 @@ public class PipelineBoardService {
         UUID stageId = rs.getObject("current_stage_id", UUID.class);
         String stageType = rs.getString("stage_type");
         String fullName = rs.getString("full_name");
-        boolean revealName = !view.blindModeActive() || StageType.ONBOARD.name().equals(stageType);
-        String candidateName = revealName ? fullName : "Applicant #" + rs.getLong("seq");
+        String candidateName = BlindMode.hidesIdentity(view.blindModeActive(), stageType)
+                ? BlindMode.applicantLabel(rs.getLong("seq"))
+                : fullName;
         Integer score = (Integer) rs.getObject("overall_score");
         String scoreStatus = rs.getString("score_status");
         Timestamp appliedAt = rs.getTimestamp("created_at");
         Timestamp enteredAt = rs.getTimestamp("stage_entered_at");
-        Instant stageEnteredAt = enteredAt != null ? enteredAt.toInstant()
-                : stageId == null ? null : appliedAt.toInstant();
+        Instant stageEnteredAt = enteredAt == null ? null : enteredAt.toInstant();
+        if (stageEnteredAt == null && stageId != null) {
+            stageEnteredAt = appliedAt.toInstant();
+        }
         return new PipelineBoard.Card(
                 rs.getObject("id", UUID.class),
                 candidateName,

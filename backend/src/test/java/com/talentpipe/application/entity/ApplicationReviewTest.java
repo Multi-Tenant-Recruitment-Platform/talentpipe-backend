@@ -69,6 +69,21 @@ class ApplicationReviewTest {
     }
 
     @Test
+    void movingAHeldAutoAdvancedApplicantPastScreening_recordsTheRecruiterDecision() {
+        Application held = application();
+        held.applyScreening(ReviewStatus.AUTO_ADVANCED, null);
+        UUID recruiter = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        held.moveTo(screeningStage, true, recruiter, now);
+
+        assertThat(held.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(held.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+        assertThat(held.getDecidedAt()).isEqualTo(now);
+        assertThat(held.getDecidedBy()).isEqualTo(recruiter);
+    }
+
+    @Test
     void screening_keepsTheCandidateFacingStatusInStepWithItsVerdict() {
         Application advanced = application();
         advanced.applyScreening(ReviewStatus.AUTO_ADVANCED, null);

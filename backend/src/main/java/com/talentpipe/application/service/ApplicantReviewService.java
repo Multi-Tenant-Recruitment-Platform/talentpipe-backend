@@ -13,6 +13,7 @@ import com.talentpipe.application.entity.StageEventType;
 import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.application.repository.ApplicationStageEventRepository;
+import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
 import com.talentpipe.candidate.entity.Candidate;
@@ -28,6 +29,7 @@ import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.entity.MatchingRequirement;
 import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import com.talentpipe.job.repository.JobStageRepository;
+import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
 import com.talentpipe.pipeline.entity.StageType;
@@ -75,6 +77,7 @@ public class ApplicantReviewService {
     private final CandidateCvService cvService;
     private final NamedParameterJdbcTemplate jdbc;
     private final StageScorecards scorecards;
+    private final JobScreeningFacade screeningFacade;
 
     @SuppressWarnings("java:S107") // the panel draws on each of these once
     public ApplicantReviewService(ApplicationRepository applications, VacancyAccess vacancyAccess,
@@ -82,7 +85,8 @@ public class ApplicantReviewService {
                                   JobScreeningCriteriaRepository criteria, JobStageRepository stages,
                                   ApplicationStageEventRepository events, UserRepository users,
                                   CandidateCvRepository cvs, CandidateCvService cvService,
-                                  NamedParameterJdbcTemplate jdbc, StageScorecards scorecards) {
+                                  NamedParameterJdbcTemplate jdbc, StageScorecards scorecards,
+                                  JobScreeningFacade screeningFacade) {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
         this.candidates = candidates;
@@ -95,6 +99,7 @@ public class ApplicantReviewService {
         this.cvService = cvService;
         this.jdbc = jdbc;
         this.scorecards = scorecards;
+        this.screeningFacade = screeningFacade;
     }
 
     @Transactional(readOnly = true)
@@ -142,16 +147,23 @@ public class ApplicantReviewService {
     }
 
     private ApplicantReview present(Application application, JobVacancy vacancy) {
-        boolean blind = vacancy.isBlindModeEnabled();
+        List<JobStage> pipeline = stages.findAllByJobIdOrderByPositionAsc(vacancy.getId());
+        StageType currentStageType = pipeline.stream()
+                .filter(stage -> stage.getId().equals(application.getCurrentStageId()))
+                .map(JobStage::getStageType)
+                .findFirst()
+                .orElse(null);
+        boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(),
+                vacancy.isBlindModeEnabled());
+        boolean hidden = BlindMode.hidesIdentity(blind, currentStageType);
 
         Candidate person = candidates.findById(application.getCandidateId())
                 .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
-        ApplicantReview.Candidate candidate = blind
+        ApplicantReview.Candidate candidate = hidden
                 ? new ApplicantReview.Candidate(blindLabel(application), null, null, null)
                 : new ApplicantReview.Candidate(person.getFullName(), person.getEmail(), person.getContactNumber(),
                         person.getAddress());
 
-        List<JobStage> pipeline = stages.findAllByJobIdOrderByPositionAsc(vacancy.getId());
         Map<UUID, String> stageNames = new HashMap<>();
         pipeline.forEach(stage -> stageNames.put(stage.getId(), stage.getName()));
 
@@ -224,7 +236,7 @@ public class ApplicantReviewService {
                 .addValue("jobId", application.getJobId())
                 .addValue("createdAt", Timestamp.from(application.getCreatedAt()))
                 .addValue("id", application.getId()), Long.class);
-        return "Applicant #" + (seq == null ? 1 : seq);
+        return BlindMode.applicantLabel(seq == null ? 1 : seq);
     }
 
     private ApplicantReview.Score score(ApplicationScore score, JobVacancy vacancy) {
@@ -266,6 +278,7 @@ public class ApplicantReviewService {
                 line.getActorUserId() == null ? null : actors.getOrDefault(line.getActorUserId(), "A former member"),
                 line.getReason(),
                 line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null,
+                Boolean.TRUE.equals(line.getMetadata().get("heldForScorecard")),
                 originOf(line)))
                 .toList();
     }

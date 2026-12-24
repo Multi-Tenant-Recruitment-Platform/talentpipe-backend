@@ -21,8 +21,12 @@ import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.job.dto.VacancyScreeningView;
+import com.talentpipe.job.entity.JobStage;
+import com.talentpipe.job.repository.JobStageRepository;
 import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyViewer;
+import com.talentpipe.pipeline.entity.StageType;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -51,17 +55,20 @@ public class RecruiterScreeningService {
     private final ApplicationScoreRepository scoreRepository;
     private final JobScreeningFacade jobScreeningFacade;
     private final CandidateScreeningFacade candidateScreeningFacade;
+    private final JobStageRepository stages;
     private final ApplicationEventPublisher events;
 
     public RecruiterScreeningService(ApplicationRepository applicationRepository,
                                    ApplicationScoreRepository scoreRepository,
                                    JobScreeningFacade jobScreeningFacade,
                                    CandidateScreeningFacade candidateScreeningFacade,
+                                   JobStageRepository stages,
                                    ApplicationEventPublisher events) {
         this.applicationRepository = applicationRepository;
         this.scoreRepository = scoreRepository;
         this.jobScreeningFacade = jobScreeningFacade;
         this.candidateScreeningFacade = candidateScreeningFacade;
+        this.stages = stages;
         this.events = events;
     }
 
@@ -89,6 +96,10 @@ public class RecruiterScreeningService {
 
         List<UUID> applicationIds = page.getContent().stream().map(Application::getId).toList();
         Set<UUID> candidateIds = page.getContent().stream().map(Application::getCandidateId).collect(Collectors.toSet());
+        Map<UUID, StageType> stageTypes = vacancy.blindModeActive()
+                ? stages.findAllByJobIdOrderByPositionAsc(jobId).stream()
+                        .collect(Collectors.toMap(JobStage::getId, JobStage::getStageType))
+                : Collections.emptyMap();
 
         Map<UUID, ApplicationScore> scoresByApp = scoreRepository.findAllByApplicationIdIn(applicationIds).stream()
                 .collect(Collectors.toMap(ApplicationScore::getApplicationId, Function.identity()));
@@ -98,7 +109,8 @@ public class RecruiterScreeningService {
                 application,
                 vacancy,
                 scoresByApp.get(application.getId()),
-                applicantsById.get(application.getCandidateId())));
+                applicantsById.get(application.getCandidateId()),
+                stageTypes.get(application.getCurrentStageId())));
         return PageResponse.from(mapped);
     }
 
@@ -150,7 +162,8 @@ public class RecruiterScreeningService {
     private ScoredApplicationResponse toScoredResponse(Application application,
                                                        VacancyScreeningView vacancy,
                                                        ApplicationScore score,
-                                                       ApplicantSummary summary) {
+                                                       ApplicantSummary summary,
+                                                       StageType currentStageType) {
         ApplicantView applicant = summary == null
                 ? new ApplicantView(application.getCandidateId(), "Unknown Applicant", null)
                 : new ApplicantView(summary.id(), summary.fullName(), summary.email());
@@ -162,7 +175,7 @@ public class RecruiterScreeningService {
                 application.getCreatedAt(),
                 applicant,
                 detail);
-        return BlindApplicationMasker.present(raw, vacancy.blindModeActive());
+        return BlindApplicationMasker.present(raw, vacancy.blindModeActive(), currentStageType);
     }
 
     private static ScreeningDetail toScreeningDetail(ApplicationScore score, VacancyScreeningView vacancy) {

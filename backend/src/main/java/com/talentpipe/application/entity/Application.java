@@ -147,7 +147,9 @@ public class Application extends BaseEntity {
         this.decidedBy = actorUserId;
     }
 
-    /** Whether the application can still move: not rejected and not withdrawn. */
+    /**
+     * Whether the application can still move: not rejected and not withdrawn.
+     */
     public boolean isInTheRunning() {
         return reviewStatus != ReviewStatus.REJECTED && reviewStatus != ReviewStatus.WITHDRAWN;
     }
@@ -155,10 +157,11 @@ public class Application extends BaseEntity {
     /**
      * A recruiter moves the applicant to another stage of the pipeline.
      *
-     * <p>Moving someone past screening who was still waiting for it, or for
-     * manual review, is the recruiter advancing them: the candidate sees
-     * "Shortlisted", and a screening that finishes later leaves them where
-     * they are. Any other move changes the stage alone.</p>
+     * <p>Moving someone past screening from pending screening, manual review or
+     * an AI auto-advance held for a missing scorecard is the recruiter
+     * advancing them: the candidate sees "Shortlisted", the decision records
+     * who took it and when, and a screening that finishes later leaves them
+     * where they are. Any other move changes the stage alone.</p>
      *
      * @param pastScreening whether the stage comes after screening (interview or onboarding)
      * @throws IllegalStateException when the application was rejected or withdrawn
@@ -169,7 +172,8 @@ public class Application extends BaseEntity {
         }
         this.currentStageId = stageId;
         if (pastScreening && (reviewStatus == ReviewStatus.PENDING_SCREENING
-                || reviewStatus == ReviewStatus.MANUAL_REVIEW)) {
+                || reviewStatus == ReviewStatus.MANUAL_REVIEW
+                || reviewStatus == ReviewStatus.AUTO_ADVANCED)) {
             this.reviewStatus = ReviewStatus.ADVANCED_BY_RECRUITER;
             this.status = ApplicationStatus.SHORTLISTED;
             this.decidedAt = at;
