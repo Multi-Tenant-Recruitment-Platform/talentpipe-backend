@@ -67,4 +67,20 @@ class ApplicationReviewTest {
         assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
         assertThat(application.getDecidedAt()).isNull();
     }
+
+    @Test
+    void screening_keepsTheCandidateFacingStatusInStepWithItsVerdict() {
+        Application advanced = application();
+        advanced.applyScreening(ReviewStatus.AUTO_ADVANCED, null);
+        assertThat(advanced.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
+        assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
+
+        Application manual = application();
+        manual.applyScreening(ReviewStatus.MANUAL_REVIEW, null);
+        assertThat(manual.getStatus()).isEqualTo(ApplicationStatus.IN_REVIEW);
+
+        Application rejected = application();
+        rejected.applyScreening(ReviewStatus.REJECTED, null);
+        assertThat(rejected.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+    }
 }

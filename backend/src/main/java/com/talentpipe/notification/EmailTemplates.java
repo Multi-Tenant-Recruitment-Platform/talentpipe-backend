@@ -21,6 +21,7 @@ final class EmailTemplates {
             case PASSWORD_RESET -> passwordReset(event);
             case INVITATION -> invitation(event);
             case APPLICATION_WITHDRAWN -> applicationWithdrawn(event);
+            case APPLICATION_REJECTED -> applicationRejected(event);
         };
     }
 
@@ -65,6 +66,26 @@ final class EmailTemplates {
                         + "<p>A candidate has withdrawn an application from your hiring workspace.</p>"
                         + "<p>Open TalentPipe to review the updated application status.</p>");
         return new EmailMessage(event.recipient(), "Candidate application withdrawn", html);
+    }
+
+    /**
+     * A candidate's application was rejected after screening. Names the vacancy
+     * (escaped like every other interpolated value) and deliberately never
+     * mentions the AI score or how the decision was reached.
+     */
+    private static EmailMessage applicationRejected(NotificationRequestedEvent event) {
+        String title = event.jobTitle() == null || event.jobTitle().isBlank()
+                ? "the role you applied for"
+                : "the <strong>" + escape(event.jobTitle().trim()) + "</strong> role";
+        String html = layout(
+                "Update on your application",
+                greeting(event.recipientName())
+                        + "<p>Thank you for your interest in " + title + ".</p>"
+                        + "<p>After reviewing your application, we have decided not to move forward with it at "
+                        + "this time.</p>"
+                        + "<p>We appreciate the time you took to apply and wish you all the best in your "
+                        + "search.</p>");
+        return new EmailMessage(event.recipient(), "Update on your application", html);
     }
 
     // ------------------------------------------------------------------ util

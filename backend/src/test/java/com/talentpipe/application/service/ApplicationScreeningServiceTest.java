@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationScore;
+import com.talentpipe.application.entity.ApplicationStatus;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningResult;
 import com.talentpipe.application.entity.ScreeningStatus;
@@ -22,8 +23,10 @@ import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.application.screening.ApplicationScreener;
 import com.talentpipe.application.screening.ScreeningInput;
 import com.talentpipe.application.screening.ScreeningUnavailableException;
+import com.talentpipe.candidate.dto.ApplicantSummary;
 import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
+import com.talentpipe.candidate.service.CandidateScreeningFacade;
 import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
@@ -31,16 +34,22 @@ import com.talentpipe.job.entity.MatchingRequirement;
 import com.talentpipe.job.entity.VacancyContent;
 import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import com.talentpipe.job.repository.JobVacancyRepository;
+import com.talentpipe.notification.entity.NotificationType;
+import com.talentpipe.notification.event.NotificationRequestedEvent;
 import com.talentpipe.pipeline.entity.StageType;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -58,8 +67,13 @@ class ApplicationScreeningServiceTest {
     private final ObjectProvider<ApplicationScreener> screeners = mock(ObjectProvider.class);
     private final ApplicationScreener screener = mock(ApplicationScreener.class);
 
+    private final StageScorecards scorecards = mock(StageScorecards.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final CandidateScreeningFacade candidateScreening = mock(CandidateScreeningFacade.class);
+
     private final ApplicationScreeningService service = new ApplicationScreeningService(applications, scores,
-            vacancies, cvs, criteria, history, screeners, mock(PlatformTransactionManager.class));
+            vacancies, cvs, criteria, history, screeners, mock(PlatformTransactionManager.class), scorecards, events,
+            candidateScreening);
 
     private final UUID jobId = UUID.randomUUID();
     private final UUID cvId = UUID.randomUUID();
@@ -94,9 +108,12 @@ class ApplicationScreeningServiceTest {
 
         when(screeners.getIfAvailable()).thenReturn(screener);
         when(scores.findByApplicationId(application.getId())).thenReturn(Optional.empty());
+        when(candidateScreening.findApplicantSummaries(any())).thenReturn(Map.of());
         JobStage interview = stage(interviewStage);
         JobStage screening = stage(screeningStage);
         when(history.firstStageOfType(jobId, StageType.INTERVIEW)).thenReturn(Optional.of(interview));
+        // The vacancy's first interview round has its scorecard, unless a test says otherwise.
+        when(scorecards.isDefinedFor(interview)).thenReturn(true);
         when(history.firstStageOfType(jobId, StageType.SCREENING)).thenReturn(Optional.of(screening));
     }
 
@@ -184,7 +201,26 @@ class ApplicationScreeningServiceTest {
                 .containsEntry("score", 92)
                 .containsEntry("outcome", "AUTO_ADVANCED")
                 .containsEntry("thresholdsFromPipeline", false)
-                .containsEntry("modelVersion", "model-1");
+                .containsEntry("modelVersion", "model-1")
+                .doesNotContainKey("heldForScorecard");
+    }
+
+    @Test
+    void aHighScore_isHeldInScreening_whileTheInterviewRoundHasNoScorecard() {
+        when(scorecards.isDefinedFor(any())).thenReturn(false);
+        when(screener.screen(any())).thenReturn(scored(92));
+
+        assertThat(service.screen(id())).isEqualTo(ApplicationScreeningService.Result.SCORED);
+
+        // Still marked advanced, so a recruiter sees who passed; but nobody enters the round yet.
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
+        assertThat(application.getCurrentStageId()).isEqualTo(screeningStage);
+        ArgumentCaptor<Map<String, Object>> metadata = ArgumentCaptor.forClass(Map.class);
+        verify(history).recordScreening(eq(application), eq(StageEventType.AI_SCREENED), isNull(),
+                eq(ReviewStatus.PENDING_SCREENING), isNull(), metadata.capture());
+        assertThat(metadata.getValue())
+                .containsEntry("outcome", "AUTO_ADVANCED")
+                .containsEntry("heldForScorecard", true);
     }
 
     @Test
@@ -328,6 +364,101 @@ class ApplicationScreeningServiceTest {
 
         verify(scores).save(existing);
         assertThat(existing.getFailureReason()).isEqualTo("Still no text.");
+    }
+
+    // ------------------------------------------------------------- thresholds
+
+    @ParameterizedTest(name = "score {0} -> {1}")
+    @CsvSource({
+            "69, REJECTED",
+            "70, MANUAL_REVIEW",
+            "79, MANUAL_REVIEW",
+            "80, AUTO_ADVANCED"
+    })
+    void scoresAtTheThresholdBoundaries_takeTheRightDecision(int score, ReviewStatus expected) {
+        when(screener.screen(any())).thenReturn(scored(score));
+
+        assertThat(service.screen(id())).isEqualTo(ApplicationScreeningService.Result.SCORED);
+
+        assertThat(application.getReviewStatus()).isEqualTo(expected);
+        assertThat(application.getCurrentStageId()).isEqualTo(
+                expected == ReviewStatus.AUTO_ADVANCED ? interviewStage : screeningStage);
+    }
+
+    @Test
+    void aRejectedCandidate_isQueuedOneEmailNamingTheJobButNotTheScore() {
+        when(vacancy.getTitle()).thenReturn("<b>Backend</b> & Co");
+        when(candidateScreening.findApplicantSummaries(List.of(application.getCandidateId())))
+                .thenReturn(Map.of(application.getCandidateId(),
+                        new ApplicantSummary(application.getCandidateId(), "Kasun Perera", "kasun@mail.test")));
+        when(screener.screen(any())).thenReturn(scored(69));
+
+        service.screen(id());
+
+        ArgumentCaptor<NotificationRequestedEvent> sent = ArgumentCaptor.forClass(NotificationRequestedEvent.class);
+        verify(events).publishEvent(sent.capture());
+        NotificationRequestedEvent event = sent.getValue();
+        assertThat(event.type()).isEqualTo(NotificationType.APPLICATION_REJECTED);
+        assertThat(event.recipient()).isEqualTo("kasun@mail.test");
+        assertThat(event.recipientName()).isEqualTo("Kasun Perera");
+        assertThat(event.jobTitle()).isEqualTo("<b>Backend</b> & Co");
+        assertThat(event.tenantId()).isNull();
+        assertThat(event.userId()).isNull();
+        assertThat(event.isRecordable()).isFalse();
+    }
+
+    @Test
+    void anApplicantWhoIsNotRejected_getsNoRejectionEmail() {
+        when(screener.screen(any())).thenReturn(scored(70));
+        service.screen(id());
+
+        when(screener.screen(any())).thenReturn(scored(80));
+        service.screen(id());
+
+        verify(events, never()).publishEvent(any(NotificationRequestedEvent.class));
+    }
+
+    @Test
+    void aWithdrawnApplication_isNeverChangedOrEmailed() {
+        application.changeStatus(ApplicationStatus.WITHDRAWN, null, Instant.now());
+
+        assertThat(service.screen(id())).isEqualTo(ApplicationScreeningService.Result.SKIPPED);
+
+        verify(screener, never()).screen(any());
+        verify(scores, never()).save(any());
+        verify(history, never()).recordScreening(any(), any(), any(), any(), any(), anyMap());
+        verify(events, never()).publishEvent(any(NotificationRequestedEvent.class));
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.WITHDRAWN);
+    }
+
+    @Test
+    void aWithdrawalDuringScreening_leavesTheApplicationUntouchedAndUnmailed() {
+        // The application was active when prepared; it is withdrawn before the result is recorded.
+        when(screener.screen(any())).thenAnswer(call -> {
+            application.changeStatus(ApplicationStatus.WITHDRAWN, null, Instant.now());
+            return scored(40);
+        });
+
+        assertThat(service.screen(id())).isEqualTo(ApplicationScreeningService.Result.SKIPPED);
+
+        verify(scores, never()).save(any());
+        verify(history, never()).recordScreening(any(), any(), any(), any(), any(), anyMap());
+        verify(events, never()).publishEvent(any(NotificationRequestedEvent.class));
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.WITHDRAWN);
+    }
+
+    @Test
+    void aSecondScreeningOfARejectedApplication_doesNotSendAnotherEmail() {
+        when(vacancy.getTitle()).thenReturn("Backend Engineer");
+        when(candidateScreening.findApplicantSummaries(List.of(application.getCandidateId())))
+                .thenReturn(Map.of(application.getCandidateId(),
+                        new ApplicantSummary(application.getCandidateId(), "Kasun Perera", "kasun@mail.test")));
+        when(screener.screen(any())).thenReturn(scored(50));
+
+        service.screen(id());
+        service.screen(id());
+
+        verify(events, times(1)).publishEvent(any(NotificationRequestedEvent.class));
     }
 
     // ------------------------------------------------------------- collisions

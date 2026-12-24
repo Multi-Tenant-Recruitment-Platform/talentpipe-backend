@@ -25,7 +25,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  */
 class ApplicantBulkMoveIntegrationTest extends AbstractJobIntegrationTest {
 
-    /** Scorecards cannot be defined yet, so each test says whether the interview has one. */
+    /** Stubbed, so each test says whether the interview has a scorecard. */
     @MockitoBean
     private StageScorecards scorecards;
 

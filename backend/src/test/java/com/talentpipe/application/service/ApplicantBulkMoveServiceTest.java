@@ -158,11 +158,6 @@ class ApplicantBulkMoveServiceTest {
         verifyNoInteractions(stages, events);
     }
 
-    @Test
-    void untilScorecardsCanBeDefined_noStageHasOne() {
-        assertThat(new StageScorecards().isDefinedFor(interview)).isFalse();
-    }
-
     // ---------------------------------------------------------------- helpers
 
     private BulkMoveResponse move(JobStage to, Application... selected) {
