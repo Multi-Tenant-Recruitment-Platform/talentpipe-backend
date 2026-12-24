@@ -25,6 +25,8 @@
     <description>TalentPipe — Multi-Tenant Recruitment Intelligence Platform (backend)</description>
 
     <properties>
+        <!-- Spring Boot manages 1.20.6, which Docker 29 refuses: every integration test would be skipped. -->
+        <testcontainers.version>1.21.4</testcontainers.version>
         <java.version>17</java.version>
         <jjwt.version>0.12.6</jjwt.version>
         <aws.sdk.version>2.26.12</aws.sdk.version>
