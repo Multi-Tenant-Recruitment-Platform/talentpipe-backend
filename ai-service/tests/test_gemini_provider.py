@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from google.genai import errors as genai_errors
 
@@ -71,4 +72,19 @@ async def test_evaluate_empty_response_raises_llm_evaluation_error():
     )
 
     with pytest.raises(LlmEvaluationError, match="empty"):
+        await provider.evaluate("sys", "user")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow")])
+async def test_evaluate_wraps_network_failures_so_they_are_retried(failure):
+    provider = GeminiProvider(api_key="test-key", model_name="gemini-2.5-flash")
+    provider._client = SimpleNamespace(
+        aio=SimpleNamespace(
+            models=SimpleNamespace(generate_content=AsyncMock(side_effect=failure)),
+            aclose=AsyncMock(),
+        )
+    )
+
+    with pytest.raises(LlmEvaluationError, match="transport"):
         await provider.evaluate("sys", "user")

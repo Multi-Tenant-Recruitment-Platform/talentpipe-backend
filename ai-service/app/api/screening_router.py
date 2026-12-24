@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.config import get_settings
 from app.dependencies import get_screening_service
 from app.exceptions import LlmEvaluationError, LlmResponseParseError
 from app.models.screening_request import ScreeningRequest
@@ -22,23 +23,31 @@ async def screen_candidate(
     request: ScreeningRequest,
     service: Annotated[AiScreeningService, Depends(get_screening_service)],
 ) -> ScreeningResponse:
-    """Evaluate a candidate CV, retrying transient LLM or parse errors before 502."""
-    last_error: Exception | None = None
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        try:
-            return await service.screen(request)
-        except (LlmEvaluationError, LlmResponseParseError) as exc:
-            last_error = exc
-            logger.warning(
-                "Screening attempt %d/%d failed (%s)",
-                attempt,
-                MAX_ATTEMPTS,
-                type(exc).__name__,
-            )
-            if attempt < MAX_ATTEMPTS:
-                await asyncio.sleep(_RETRY_BACKOFF_SECONDS * attempt)
+    """Evaluate a candidate CV, retrying transient LLM or parse errors before 502.
 
-    logger.error("All %d screening attempts failed", MAX_ATTEMPTS, exc_info=last_error)
+    All attempts together stay within `llm_timeout_seconds`, so that the caller
+    gets an answer before it stops waiting (30 s in the backend).
+    """
+    last_error: Exception | None = None
+    try:
+        async with asyncio.timeout(get_settings().llm_timeout_seconds):
+            for attempt in range(1, MAX_ATTEMPTS + 1):
+                try:
+                    return await service.screen(request)
+                except (LlmEvaluationError, LlmResponseParseError) as exc:
+                    last_error = exc
+                    logger.warning(
+                        "Screening attempt %d/%d failed (%s)",
+                        attempt,
+                        MAX_ATTEMPTS,
+                        type(exc).__name__,
+                    )
+                    if attempt < MAX_ATTEMPTS:
+                        await asyncio.sleep(_RETRY_BACKOFF_SECONDS * attempt)
+    except TimeoutError as exc:
+        last_error = exc
+
+    logger.error("Screening failed within its attempts or time limit", exc_info=last_error)
     raise HTTPException(
         status_code=502,
         detail={"error": "SCORING_FAILED", "message": "LLM evaluation failed after retries."},
