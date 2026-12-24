@@ -69,10 +69,11 @@ public record ApplicantReview(
      *
      * @param actorName who did it; null for the system
      * @param score     the score, on a screening line
+     * @param origin    whether the line came from the system, AI screening, or a recruiter
      */
     public record HistoryEntry(String type, Instant at, String fromStage, String toStage,
                                ReviewStatus fromReviewStatus, ReviewStatus toReviewStatus,
-                               String actorName, String reason, Integer score) {
+                               String actorName, String reason, Integer score, HistoryOrigin origin) {
     }
 
     public record Cv(String fileName, String mimeType, long sizeBytes) {

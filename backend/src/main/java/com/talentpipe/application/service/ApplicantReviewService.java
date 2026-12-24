@@ -2,6 +2,7 @@ package com.talentpipe.application.service;
 
 import com.talentpipe.application.dto.ApplicantPage;
 import com.talentpipe.application.dto.ApplicantReview;
+import com.talentpipe.application.dto.HistoryOrigin;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationScore;
 import com.talentpipe.application.entity.ApplicationStageEvent;
@@ -173,6 +174,17 @@ public class ApplicantReviewService {
                         .orElse(null));
     }
 
+    /** The application's stage history in time order, each line marked System, Automatic or Manual. */
+    @Transactional(readOnly = true)
+    public List<ApplicantReview.HistoryEntry> history(VacancyViewer viewer, UUID applicationId) {
+        Application application = require(viewer, applicationId);
+        JobVacancy vacancy = vacancyOf(viewer, application);
+        Map<UUID, String> stageNames = new HashMap<>();
+        stages.findAllByJobIdOrderByPositionAsc(vacancy.getId())
+                .forEach(stage -> stageNames.put(stage.getId(), stage.getName()));
+        return history(application, stageNames);
+    }
+
     /** The CV the candidate applied with — never one uploaded since. */
     @Transactional(readOnly = true)
     public CandidateCvService.CvDownloadPayload cv(VacancyViewer viewer, UUID applicationId) {
@@ -253,8 +265,22 @@ public class ApplicantReviewService {
                 line.getToReviewStatus(),
                 line.getActorUserId() == null ? null : actors.getOrDefault(line.getActorUserId(), "A former member"),
                 line.getReason(),
-                line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null))
+                line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null,
+                originOf(line)))
                 .toList();
+    }
+
+    /**
+     * System = platform/candidate events with no company actor; Automatic = AI
+     * screening; Manual = a company member acted (actor user id present).
+     */
+    private static HistoryOrigin originOf(ApplicationStageEvent line) {
+        if (line.getEventType() == StageEventType.AI_SCREENED
+                || line.getEventType() == StageEventType.SCREENING_FAILED
+                || line.getEventType() == StageEventType.SCREENING_SKIPPED) {
+            return HistoryOrigin.AUTOMATIC;
+        }
+        return line.getActorUserId() == null ? HistoryOrigin.SYSTEM : HistoryOrigin.MANUAL;
     }
 
     private static Integer scoreIn(Map<String, Object> metadata) {

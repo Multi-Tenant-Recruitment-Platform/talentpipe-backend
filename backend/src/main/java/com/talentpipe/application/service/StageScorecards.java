@@ -1,9 +1,13 @@
 package com.talentpipe.application.service;
 
 import com.talentpipe.common.exception.ScorecardRequiredException;
+import com.talentpipe.job.entity.InterviewScorecard;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.repository.InterviewScorecardRepository;
 import com.talentpipe.pipeline.entity.StageType;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,6 +35,13 @@ public class StageScorecards {
         return interviewStage != null
                 && interviewStage.getStageType() == StageType.INTERVIEW
                 && scorecards.existsByJobStageId(interviewStage.getId());
+    }
+
+    /** The interview stages of {@code jobId} that already have a scorecard. */
+    public Set<UUID> definedStageIds(UUID jobId) {
+        return scorecards.findAllByJobId(jobId).stream()
+                .map(InterviewScorecard::getJobStageId)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /**
