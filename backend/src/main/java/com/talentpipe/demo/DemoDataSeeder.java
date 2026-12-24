@@ -23,6 +23,7 @@ import com.talentpipe.job.dto.IdealMatchingRequest;
 import com.talentpipe.job.dto.InterviewPanelRequest;
 import com.talentpipe.job.dto.InterviewPanelResponse;
 import com.talentpipe.job.dto.MatchingCriterionRequest;
+import com.talentpipe.job.dto.ScorecardRequest;
 import com.talentpipe.job.entity.EmploymentType;
 import com.talentpipe.job.entity.MatchingCategory;
 import com.talentpipe.job.entity.MatchingRequirement;
@@ -32,6 +33,7 @@ import com.talentpipe.job.entity.VacancyStatus;
 import com.talentpipe.job.entity.WeekDay;
 import com.talentpipe.job.entity.WorkplaceType;
 import com.talentpipe.job.service.InterviewPanelService;
+import com.talentpipe.job.service.InterviewScorecardService;
 import com.talentpipe.job.service.JobVacancyService;
 import com.talentpipe.job.service.VacancyHiringTeamService;
 import com.talentpipe.job.service.VacancyViewer;
@@ -140,6 +142,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final JobVacancyService vacancyService;
     private final VacancyHiringTeamService hiringTeamService;
     private final InterviewPanelService interviewPanelService;
+    private final InterviewScorecardService scorecardService;
     private final PipelineTemplateService pipelineTemplateService;
     private final ApplicationService applicationService;
     private final DemoCandidateCvSeeder candidateCvSeeder;
@@ -167,6 +170,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                           JobVacancyService vacancyService,
                           VacancyHiringTeamService hiringTeamService,
                           InterviewPanelService interviewPanelService,
+                          InterviewScorecardService scorecardService,
                           PipelineTemplateService pipelineTemplateService,
                           ApplicationService applicationService,
                           DemoCandidateCvSeeder candidateCvSeeder,
@@ -183,6 +187,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.vacancyService = vacancyService;
         this.hiringTeamService = hiringTeamService;
         this.interviewPanelService = interviewPanelService;
+        this.scorecardService = scorecardService;
         this.pipelineTemplateService = pipelineTemplateService;
         this.applicationService = applicationService;
         this.candidateCvSeeder = candidateCvSeeder;
@@ -864,6 +869,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         if (advert.finalStatus != VacancyStatus.DRAFT) {
             // Publishing needs every interview round staffed.
             staffInterviewRounds(viewer, id, advert, actor);
+            defineScorecards(viewer, id);
             vacancyService.publish(viewer, id);
         }
         Posted vacancy = new Posted(id, company.tenantId, viewer, advert.finalStatus, advert.daysAgo);
@@ -890,6 +896,16 @@ public class DemoDataSeeder implements ApplicationRunner {
         if (!panels.isEmpty()) {
             interviewPanelService.replace(viewer, vacancyId, panels);
         }
+    }
+
+    /** Nobody can be shortlisted into an interview round before its scorecard is defined. */
+    private void defineScorecards(VacancyViewer viewer, UUID vacancyId) {
+        ScorecardRequest scorecard = new ScorecardRequest(List.of(
+                new ScorecardRequest.Criterion("Role knowledge", "Depth in the skills the vacancy asks for.", null),
+                new ScorecardRequest.Criterion("Problem solving", "How they break down an unfamiliar problem.", null),
+                new ScorecardRequest.Criterion("Communication", "Clear, structured answers.", null)));
+        scorecardService.list(viewer, vacancyId)
+                .forEach(round -> scorecardService.replace(viewer, vacancyId, round.stageId(), scorecard));
     }
 
     private void apply(UUID candidateId, Posted vacancy, ApplicationStatus status, int daysAfterPublishing) {

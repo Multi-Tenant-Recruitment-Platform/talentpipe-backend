@@ -23,12 +23,25 @@ class EmailTemplatesTest {
     }
 
     @Test
-    void aRejection_namesTheJob_escaped() {
-        EmailMessage message = EmailTemplates.render(NotificationRequestedEvent.forCandidate(
-                NotificationType.APPLICATION_REJECTED, "ann@example.com", "https://example.test/applications",
-                "Ann", "QA <Lead>"));
+    void rejectionEmail_namesTheJobEscaped_linksToTheApplications_andNeverShowsTheScore() {
+        NotificationRequestedEvent event = NotificationRequestedEvent.forCandidate(
+                NotificationType.APPLICATION_REJECTED,
+                "kasun@example.com",
+                "https://example.test/applications",
+                "Kasun Perera",
+                "<script>alert('x')</script> Engineer & Co");
 
-        assertThat(message.subject()).isEqualTo("An update on your application");
-        assertThat(message.html()).contains("QA &lt;Lead&gt;").contains("https://example.test/applications");
+        EmailMessage message = EmailTemplates.render(event);
+
+        assertThat(message.to()).isEqualTo("kasun@example.com");
+        assertThat(message.subject()).isEqualTo("Update on your application");
+        assertThat(message.html())
+                .contains("Kasun Perera")
+                .contains("Engineer &amp; Co")
+                .contains("https://example.test/applications")
+                .doesNotContain("<script>")
+                .doesNotContain("69")
+                .doesNotContain("score")
+                .doesNotContain("AI");
     }
 }

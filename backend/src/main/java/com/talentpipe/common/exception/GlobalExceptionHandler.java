@@ -4,6 +4,7 @@ import com.talentpipe.common.exception.ErrorResponse.FieldErrorDetail;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -245,6 +246,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleBusinessRule(BusinessRuleException ex,
                                                             HttpServletRequest request) {
         return envelope(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
+    /** An interview stage without a scorecard; {@code details} names the stage, so the client can link to it. */
+    @ExceptionHandler(ScorecardRequiredException.class)
+    public ResponseEntity<ErrorResponse> handleScorecardRequired(ScorecardRequiredException ex,
+                                                                 HttpServletRequest request) {
+        HttpStatus status = HttpStatus.UNPROCESSABLE_ENTITY;
+        return ResponseEntity.status(status)
+                .body(ErrorResponse.of(status, ErrorCode.SCORECARD_REQUIRED, ex.getMessage(), request.getRequestURI())
+                        .withDetails(Map.of("stageId", ex.getStageId())));
     }
 
     // ------------------------------------------------------------------ 500

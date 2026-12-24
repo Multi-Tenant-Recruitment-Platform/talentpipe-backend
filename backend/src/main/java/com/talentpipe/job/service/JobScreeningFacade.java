@@ -74,10 +74,15 @@ public class JobScreeningFacade {
         return new ScreeningJobContext(vacancy.getId(), formattedDescription, weights, blindMode);
     }
 
-    /** Whether applicants' identities are hidden: the vacancy or the whole company asked for it. */
-    @Transactional(readOnly = true)
-    public boolean isBlindModeActive(JobVacancy vacancy) {
-        return vacancy.isBlindModeEnabled()
-                || tenantService.getSettings(vacancy.getTenantId()).blindScreeningEnabled();
+    /**
+     * Effective blind mode for an authorized vacancy: either the vacancy's own
+     * setting or the company-wide blind screening switch turns it on.
+     */
+    public boolean effectiveBlindMode(UUID tenantId, boolean vacancyBlindModeEnabled) {
+        return vacancyBlindModeEnabled || tenantService.getSettings(tenantId).blindScreeningEnabled();
+    }
+
+    private boolean isBlindModeActive(JobVacancy vacancy) {
+        return effectiveBlindMode(vacancy.getTenantId(), vacancy.isBlindModeEnabled());
     }
 }

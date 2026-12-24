@@ -69,6 +69,8 @@ public enum ErrorCode {
     UNSUPPORTED_MEDIA_TYPE,
     /** A syntactically valid request refused by a business rule. */
     BUSINESS_RULE,
+    /** The interview stage has no scorecard yet; {@code details.stageId} says which stage. */
+    SCORECARD_REQUIRED,
     RATE_LIMITED,
     INTERNAL_ERROR;
 
