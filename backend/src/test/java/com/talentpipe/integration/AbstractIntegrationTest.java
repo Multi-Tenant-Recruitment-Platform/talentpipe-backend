@@ -54,7 +54,10 @@ public abstract class AbstractIntegrationTest {
      */
     @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
-            DockerImageName.parse("pgvector/pgvector:pg15").asCompatibleSubstituteFor("postgres"));
+            DockerImageName.parse("pgvector/pgvector:pg15").asCompatibleSubstituteFor("postgres"))
+            // Many cached Spring contexts each open their own connection pool during the full
+            // suite; the default 100 connections is not enough for all of them together.
+            .withCommand("postgres", "-c", "max_connections=500");
 
     static {
         POSTGRES.start();
