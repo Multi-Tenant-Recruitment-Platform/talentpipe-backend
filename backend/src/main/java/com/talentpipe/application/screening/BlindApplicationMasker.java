@@ -4,6 +4,7 @@ import com.talentpipe.application.dto.ScoredApplicationResponse;
 import com.talentpipe.application.dto.ScoredApplicationResponse.ApplicantView;
 import com.talentpipe.application.dto.ScoredApplicationResponse.ScreeningDetail;
 import com.talentpipe.application.entity.CriterionScore;
+import com.talentpipe.pipeline.entity.StageType;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -12,8 +13,7 @@ import java.util.regex.Pattern;
 /**
  * Applies human-reviewer blind-mode anonymization on recruiter application
  * responses, hiding candidate identity, contact patterns, and university/school
- * identifiers. They stay hidden until Onboard (BR-9), a stage no application
- * reaches yet, so nothing here reveals them.
+ * identifiers until the application reaches the Onboard stage (BR-9).
  *
  * <p>Free text is masked by pattern, so an unusual school or a nickname can
  * slip through.</p>
@@ -49,10 +49,12 @@ public final class BlindApplicationMasker {
             Pattern.compile("\\b(?:SLIIT|IIT|NSBM|NIBM|UCSC|UOM|UOK|UOP|OUSL|APIIT|KDU|ICBT|ACBT|CINEC|SLTC|MIT)\\b");
 
     /**
-     * Masks identity, contact, and school details when blind mode applies.
+     * Masks identity, contact, and school details when blind mode applies and the
+     * application has not yet reached the Onboard stage.
      */
-    public static ScoredApplicationResponse present(ScoredApplicationResponse response, boolean blindModeActive) {
-        if (!blindModeActive) {
+    public static ScoredApplicationResponse present(ScoredApplicationResponse response, boolean blindModeActive,
+                                                    StageType currentStageType) {
+        if (!BlindMode.hidesIdentity(blindModeActive, currentStageType)) {
             return response;
         }
         String rawName = response.applicant().name();

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -25,6 +26,7 @@ import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.DuplicateResourceException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
+import com.talentpipe.common.exception.ScorecardRequiredException;
 import com.talentpipe.job.dto.VacancyApplicationTarget;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.repository.JobVacancyRepository;
@@ -61,6 +63,7 @@ class ApplicationServiceTest {
     @Mock private ApplicationEventPublisher events;
     @Mock private ApplicationHistoryRecorder history;
     @Mock private RejectionNotifier rejections;
+    @Mock private StageScorecards scorecards;
 
     private ApplicationService service;
     private UUID candidateId;
@@ -71,7 +74,7 @@ class ApplicationServiceTest {
     void setUp() {
         service = new ApplicationService(applicationRepository, candidateRepository, candidateCvService,
                 vacancyApplicationGate, vacancyRepository, vacancyAccess, userRepository, events,
-                history, rejections);
+                history, rejections, scorecards);
         candidateId = UUID.randomUUID();
         jobId = UUID.randomUUID();
         memberId = UUID.randomUUID();
@@ -370,6 +373,40 @@ class ApplicationServiceTest {
 
         assertThat(application.getCurrentStageId()).isEqualTo(interviewStage);
         verify(rejections, never()).notifyRejected(any(), any());
+    }
+
+    /** The rule every other move into an interview round follows (V32). */
+    @Test
+    void shortlisting_isRefusedWhileTheInterviewHasNoScorecard() {
+        Application application = stored(ApplicationStatus.APPLIED);
+        JobStage interview = mock(JobStage.class);
+        when(history.firstStageOfType(jobId, StageType.INTERVIEW)).thenReturn(Optional.of(interview));
+        doThrow(new ScorecardRequiredException(UUID.randomUUID()))
+                .when(scorecards).requireDefinedBeforeEntering(interview);
+        ApplicantViewer viewer = seesAll();
+        UpdateApplicationStatusRequest shortlist = new UpdateApplicationStatusRequest(ApplicationStatus.SHORTLISTED);
+
+        assertThatThrownBy(() -> service.updateStatus(viewer, jobId, shortlist))
+                .isInstanceOf(ScorecardRequiredException.class);
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
+        verify(applicationRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StageType.class, names = {"INTERVIEW", "ONBOARD"})
+    void shortlistingSomeoneAlreadyPastScreening_leavesThemWhereTheyAre(StageType type) {
+        Application application = stored(ApplicationStatus.IN_REVIEW);
+        UUID laterStage = UUID.randomUUID();
+        application.moveToInterviewStage(laterStage);
+        when(applicationRepository.save(application)).thenReturn(application);
+        JobStage current = mock(JobStage.class);
+        when(current.getStageType()).thenReturn(type);
+        when(history.currentStageOf(application)).thenReturn(Optional.of(current));
+
+        service.updateStatus(seesAll(), jobId, new UpdateApplicationStatusRequest(ApplicationStatus.SHORTLISTED));
+
+        assertThat(application.getCurrentStageId()).isEqualTo(laterStage);
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
     }
 
     @Test

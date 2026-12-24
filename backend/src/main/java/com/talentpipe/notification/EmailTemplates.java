@@ -68,17 +68,25 @@ final class EmailTemplates {
         return new EmailMessage(event.recipient(), "Candidate application withdrawn", html);
     }
 
+    /**
+     * A candidate's application was rejected, by screening or a recruiter. Names the vacancy
+     * (escaped like every other interpolated value) and deliberately never
+     * mentions the AI score or how the decision was reached.
+     */
     private static EmailMessage applicationRejected(NotificationRequestedEvent event) {
-        String job = event.about() == null || event.about().isBlank()
-                ? "the job" : "<strong>" + escape(event.about()) + "</strong>";
+        String title = event.jobTitle() == null || event.jobTitle().isBlank()
+                ? "the role you applied for"
+                : "the <strong>" + escape(event.jobTitle().trim()) + "</strong> role";
         String html = layout(
-                "An update on your application",
+                "Update on your application",
                 greeting(event.recipientName())
-                        + "<p>Thank you for applying for " + job + ". After reviewing your application, the "
-                        + "hiring team has decided not to take it further.</p>"
-                        + "<p>We wish you every success in your search.</p>"
+                        + "<p>Thank you for your interest in " + title + ".</p>"
+                        + "<p>After reviewing your application, we have decided not to move forward with it at "
+                        + "this time.</p>"
+                        + "<p>We appreciate the time you took to apply and wish you all the best in your "
+                        + "search.</p>"
                         + button(event.link(), "View my applications"));
-        return new EmailMessage(event.recipient(), "An update on your application", html);
+        return new EmailMessage(event.recipient(), "Update on your application", html);
     }
 
     // ------------------------------------------------------------------ util

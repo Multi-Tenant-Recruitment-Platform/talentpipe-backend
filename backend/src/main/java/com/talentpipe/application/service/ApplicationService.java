@@ -52,6 +52,7 @@ public class ApplicationService {
     private final ApplicationEventPublisher events;
     private final ApplicationHistoryRecorder history;
     private final RejectionNotifier rejections;
+    private final StageScorecards scorecards;
 
     public ApplicationService(ApplicationRepository applicationRepository,
                               CandidateRepository candidateRepository,
@@ -62,7 +63,8 @@ public class ApplicationService {
                               UserRepository userRepository,
                               ApplicationEventPublisher events,
                               ApplicationHistoryRecorder history,
-                              RejectionNotifier rejections) {
+                              RejectionNotifier rejections,
+                              StageScorecards scorecards) {
         this.applicationRepository = applicationRepository;
         this.candidateRepository = candidateRepository;
         this.candidateCvService = candidateCvService;
@@ -73,6 +75,7 @@ public class ApplicationService {
         this.events = events;
         this.history = history;
         this.rejections = rejections;
+        this.scorecards = scorecards;
     }
 
     /** Applies with the CV on the candidate's profile, if there is one. */
@@ -160,6 +163,9 @@ public class ApplicationService {
      * may see, or the answer is 404, as for another company's applicant. The
      * viewer is recorded in the application's history as the one who made the change.
      * Asking for the status it already has changes nothing; a rejection tells the candidate.
+     *
+     * @throws com.talentpipe.common.exception.ScorecardRequiredException (422 {@code SCORECARD_REQUIRED})
+     *         shortlisting someone into an interview round that has no scorecard yet
      */
     @Transactional
     public ApplicationResponse updateStatus(ApplicantViewer viewer, UUID applicationId,
@@ -189,8 +195,7 @@ public class ApplicationService {
         }
         UUID fromStageId = application.getCurrentStageId();
         if (request.status() == ApplicationStatus.SHORTLISTED) {
-            history.firstStageOfType(application.getJobId(), StageType.INTERVIEW)
-                    .map(JobStage::getId).ifPresent(application::moveToInterviewStage);
+            moveToFirstInterview(application);
         }
         changeStatus(application, request.status(), viewer.userId(), fromStageId);
         Application saved = applicationRepository.save(application);
@@ -198,6 +203,25 @@ public class ApplicationService {
             rejections.notifyRejected(saved, jobTitle);
         }
         return toResponse(saved, jobTitle);
+    }
+
+    /**
+     * Shortlisting sends an applicant on to the first interview round, under the
+     * same scorecard rule as every other move into one. Someone already at an
+     * interview or beyond stays where they are.
+     */
+    private void moveToFirstInterview(Application application) {
+        boolean pastScreening = history.currentStageOf(application)
+                .map(JobStage::getStageType)
+                .filter(type -> type == StageType.INTERVIEW || type == StageType.ONBOARD)
+                .isPresent();
+        if (pastScreening) {
+            return;
+        }
+        history.firstStageOfType(application.getJobId(), StageType.INTERVIEW).ifPresent(interview -> {
+            scorecards.requireDefinedBeforeEntering(interview);
+            application.moveToInterviewStage(interview.getId());
+        });
     }
 
     private static String label(ApplicationStatus status) {

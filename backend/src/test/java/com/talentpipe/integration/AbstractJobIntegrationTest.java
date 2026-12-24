@@ -3,6 +3,7 @@ package com.talentpipe.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +115,34 @@ abstract class AbstractJobIntegrationTest extends AbstractWorkspaceIntegrationTe
     /** {@code GET /jobs/{id}/stages}: the stages the vacancy runs on, first to last. */
     protected ResponseEntity<List<Map<String, Object>>> stagesOf(String token, Object vacancyId) {
         return callForList("/api/v1/jobs/" + vacancyId + "/stages", token);
+    }
+
+    /** {@code GET /jobs/{id}/scorecards}: each interview round and whether its scorecard is defined. */
+    protected ResponseEntity<List<Map<String, Object>>> scorecardsOf(String token, Object vacancyId) {
+        return callForList("/api/v1/jobs/" + vacancyId + "/scorecards", token);
+    }
+
+    /** {@code PUT /jobs/{id}/stages/{stageId}/scorecard} with criteria of these names, whatever it answers. */
+    protected ResponseEntity<Map<String, Object>> saveScorecard(String token, Object vacancyId, Object stageId,
+                                                               String... names) {
+        List<Map<String, Object>> criteria = Arrays.stream(names)
+                .map(name -> Map.<String, Object>of("name", name))
+                .toList();
+        return call(HttpMethod.PUT, "/api/v1/jobs/" + vacancyId + "/stages/" + stageId + "/scorecard", token,
+                Map.of("criteria", criteria));
+    }
+
+    /**
+     * Gives every interview round of the vacancy a scorecard, so candidates
+     * may move into them (S8: no round takes anyone before its scorecard is
+     * defined). For tests about something else.
+     */
+    protected void defineEveryScorecard(String token, Object vacancyId) {
+        for (Map<String, Object> round : scorecardsOf(token, vacancyId).getBody()) {
+            ResponseEntity<Map<String, Object>> saved =
+                    saveScorecard(token, vacancyId, round.get("stageId"), "Problem solving", "Communication");
+            assertThat(saved.getStatusCode()).as("scorecard: %s", saved.getBody()).isEqualTo(HttpStatus.OK);
+        }
     }
 
     /** Creates a complete vacancy already PUBLISHED. */

@@ -628,14 +628,20 @@ never done.
 ### Decision
 
 - A screening verdict sets both sides. Below the manual threshold the
-  application is `REJECTED` and the candidate is emailed (BR-3); at or above
-  the auto threshold it is `SHORTLISTED`. A recruiter can overrule a
-  rejection.
+  application is `REJECTED` and the candidate is emailed (BR-3); between the
+  thresholds it is `IN_REVIEW`. An auto-advanced applicant keeps the status
+  they had until a recruiter shortlists them or moves them on. A recruiter can
+  overrule a rejection. `RejectionNotifier` sends every rejection email,
+  whether the AI or a recruiter decided.
+- Shortlisting by status moves an applicant to the first interview round, so
+  it needs that round's scorecard (`422 SCORECARD_REQUIRED`), like every other
+  move into an interview.
 - Blind mode is on when the vacancy **or** the company switches it on, and
   hides identity until Onboard (BR-9), not until shortlisting. The original CV
   is refused; reviewers read its text with name, contact details and
-  university masked. `JobScreeningFacade.isBlindModeActive` is the one place
-  that decides.
+  university masked. `JobScreeningFacade.effectiveBlindMode` decides whether
+  blind mode is on, and `BlindMode.hidesIdentity` whether it still hides an
+  applicant at their current stage.
 - Every few minutes `LostScreeningRecovery` picks up applications that have
   been waiting for a screening too long. It locks the rows it takes, so
   several instances can run it.

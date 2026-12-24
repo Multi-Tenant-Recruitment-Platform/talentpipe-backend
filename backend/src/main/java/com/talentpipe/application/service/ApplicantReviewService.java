@@ -2,6 +2,7 @@ package com.talentpipe.application.service;
 
 import com.talentpipe.application.dto.ApplicantPage;
 import com.talentpipe.application.dto.ApplicantReview;
+import com.talentpipe.application.dto.HistoryOrigin;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationScore;
 import com.talentpipe.application.entity.ApplicationStageEvent;
@@ -13,6 +14,7 @@ import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.application.repository.ApplicationStageEventRepository;
 import com.talentpipe.application.screening.BlindApplicationMasker;
+import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
 import com.talentpipe.candidate.entity.Candidate;
@@ -77,7 +79,8 @@ public class ApplicantReviewService {
     private final CandidateCvRepository cvs;
     private final CandidateCvService cvService;
     private final NamedParameterJdbcTemplate jdbc;
-    private final JobScreeningFacade screening;
+    private final StageScorecards scorecards;
+    private final JobScreeningFacade screeningFacade;
 
     @SuppressWarnings("java:S107") // the panel draws on each of these once
     public ApplicantReviewService(ApplicationRepository applications, VacancyAccess vacancyAccess,
@@ -85,7 +88,8 @@ public class ApplicantReviewService {
                                   JobScreeningCriteriaRepository criteria, JobStageRepository stages,
                                   ApplicationStageEventRepository events, UserRepository users,
                                   CandidateCvRepository cvs, CandidateCvService cvService,
-                                  NamedParameterJdbcTemplate jdbc, JobScreeningFacade screening) {
+                                  NamedParameterJdbcTemplate jdbc, StageScorecards scorecards,
+                                  JobScreeningFacade screeningFacade) {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
         this.candidates = candidates;
@@ -97,7 +101,8 @@ public class ApplicantReviewService {
         this.cvs = cvs;
         this.cvService = cvService;
         this.jdbc = jdbc;
-        this.screening = screening;
+        this.scorecards = scorecards;
+        this.screeningFacade = screeningFacade;
     }
 
     @Transactional(readOnly = true)
@@ -113,6 +118,8 @@ public class ApplicantReviewService {
      * @param version the version the recruiter was looking at
      * @throws ConcurrentUpdateException (409) when the application changed since
      * @throws BusinessRuleException     (422) unless it is waiting for manual review
+     * @throws com.talentpipe.common.exception.ScorecardRequiredException (422 {@code SCORECARD_REQUIRED})
+     *         the first interview round has no scorecard yet
      */
     @Transactional
     public ApplicantReview advanceToInterview(VacancyViewer viewer, UUID actorUserId, UUID applicationId,
@@ -128,10 +135,12 @@ public class ApplicantReviewService {
         }
         UUID fromStage = application.getCurrentStageId();
         ReviewStatus fromReview = application.getReviewStatus();
-        UUID interviewStage = stages.findAllByJobIdOrderByPositionAsc(application.getJobId()).stream()
+        JobStage firstInterview = stages.findAllByJobIdOrderByPositionAsc(application.getJobId()).stream()
                 .filter(stage -> stage.getStageType() == StageType.INTERVIEW)
-                .map(JobStage::getId)
                 .findFirst().orElse(null);
+        // Nobody enters an interview round before its scorecard is defined.
+        scorecards.requireDefinedBeforeEntering(firstInterview);
+        UUID interviewStage = firstInterview == null ? null : firstInterview.getId();
         Instant now = Instant.now();
         application.advanceToInterview(interviewStage, actorUserId, now);
         applications.saveAndFlush(application);
@@ -141,16 +150,18 @@ public class ApplicantReviewService {
     }
 
     private ApplicantReview present(Application application, JobVacancy vacancy) {
-        boolean blind = screening.isBlindModeActive(vacancy);
+        List<JobStage> pipeline = stages.findAllByJobIdOrderByPositionAsc(vacancy.getId());
+        boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(),
+                vacancy.isBlindModeEnabled());
+        boolean hidden = BlindMode.hidesIdentity(blind, stageTypeOf(application, pipeline));
 
         Candidate person = candidates.findById(application.getCandidateId())
                 .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
-        ApplicantReview.Candidate candidate = blind
+        ApplicantReview.Candidate candidate = hidden
                 ? new ApplicantReview.Candidate(blindLabel(application), null, null, null)
                 : new ApplicantReview.Candidate(person.getFullName(), person.getEmail(), person.getContactNumber(),
                         person.getAddress());
 
-        List<JobStage> pipeline = stages.findAllByJobIdOrderByPositionAsc(vacancy.getId());
         Map<UUID, String> stageNames = new HashMap<>();
         pipeline.forEach(stage -> stageNames.put(stage.getId(), stage.getName()));
 
@@ -162,14 +173,15 @@ public class ApplicantReviewService {
                         application.getVersion(),
                         new ApplicantReview.Vacancy(vacancy.getId(), vacancy.getTitle(), vacancy.getStatus().name(),
                                 blind)),
-                scores.findByApplicationId(application.getId()).map(score -> score(score, vacancy, blind ? person : null)).orElse(null),
+                scores.findByApplicationId(application.getId())
+                        .map(score -> score(score, vacancy, hidden ? person : null)).orElse(null),
                 new ApplicantPage.Thresholds(bands.auto(), bands.manual(), bands.fromPipeline()),
                 pipeline.stream().map(stage -> new ApplicantReview.Stage(stage.getId(), stage.getName(),
                         stage.getStageType().name(), stage.getPosition())).toList(),
                 application.getCurrentStageId(),
                 history(application, stageNames),
                 application.getCvId() == null ? null : cvs.findById(application.getCvId())
-                        .map(cv -> blind
+                        .map(cv -> hidden
                                 ? new ApplicantReview.Cv(HIDDEN_CV_NAME, cv.getMimeType(), cv.getFileSizeBytes(),
                                         BlindApplicationMasker.scrubText(cv.getExtractedText(),
                                                 person.getFullName(), person.getEmail()))
@@ -178,13 +190,27 @@ public class ApplicantReviewService {
                         .orElse(null));
     }
 
+    /** The application's stage history in time order, each line marked System, Automatic or Manual. */
+    @Transactional(readOnly = true)
+    public List<ApplicantReview.HistoryEntry> history(VacancyViewer viewer, UUID applicationId) {
+        Application application = require(viewer, applicationId);
+        JobVacancy vacancy = vacancyOf(viewer, application);
+        Map<UUID, String> stageNames = new HashMap<>();
+        stages.findAllByJobIdOrderByPositionAsc(vacancy.getId())
+                .forEach(stage -> stageNames.put(stage.getId(), stage.getName()));
+        return history(application, stageNames);
+    }
+
     /** The CV the candidate applied with — never one uploaded since. */
     @Transactional(readOnly = true)
     public CandidateCvService.CvDownloadPayload cv(VacancyViewer viewer, UUID applicationId) {
         Application application = require(viewer, applicationId);
-        if (screening.isBlindModeActive(vacancyOf(viewer, application))) {
-            throw new BusinessRuleException(
-                    "This vacancy hides who its applicants are, so the original CV can't be opened.");
+        JobVacancy vacancy = vacancyOf(viewer, application);
+        boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(), vacancy.isBlindModeEnabled());
+        if (BlindMode.hidesIdentity(blind, stageTypeOf(application,
+                stages.findAllByJobIdOrderByPositionAsc(vacancy.getId())))) {
+            throw new BusinessRuleException("This vacancy hides who its applicants are until they reach Onboard, "
+                    + "so the original CV can't be opened yet.");
         }
         if (application.getCvId() == null) {
             throw new ResourceNotFoundException("This application has no CV");
@@ -209,6 +235,15 @@ public class ApplicantReviewService {
         }
     }
 
+    /** The type of the stage the application is in; null when it is in none of the vacancy's stages. */
+    private static StageType stageTypeOf(Application application, List<JobStage> pipeline) {
+        return pipeline.stream()
+                .filter(stage -> stage.getId().equals(application.getCurrentStageId()))
+                .map(JobStage::getStageType)
+                .findFirst()
+                .orElse(null);
+    }
+
     /** The same "Applicant #n" the list shows: its place in the order the vacancy's applications arrived. */
     private String blindLabel(Application application) {
         Long seq = jdbc.queryForObject("""
@@ -220,7 +255,7 @@ public class ApplicantReviewService {
                 .addValue("jobId", application.getJobId())
                 .addValue("createdAt", Timestamp.from(application.getCreatedAt()))
                 .addValue("id", application.getId()), Long.class);
-        return "Applicant #" + (seq == null ? 1 : seq);
+        return BlindMode.applicantLabel(seq == null ? 1 : seq);
     }
 
     /** @param hidden the candidate whose identity the AI's words must not give away; null when shown */
@@ -265,8 +300,23 @@ public class ApplicantReviewService {
                 line.getToReviewStatus(),
                 line.getActorUserId() == null ? null : actors.getOrDefault(line.getActorUserId(), "A former member"),
                 line.getReason(),
-                line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null))
+                line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null,
+                Boolean.TRUE.equals(line.getMetadata().get("heldForScorecard")),
+                originOf(line)))
                 .toList();
+    }
+
+    /**
+     * System = platform/candidate events with no company actor; Automatic = AI
+     * screening; Manual = a company member acted (actor user id present).
+     */
+    private static HistoryOrigin originOf(ApplicationStageEvent line) {
+        if (line.getEventType() == StageEventType.AI_SCREENED
+                || line.getEventType() == StageEventType.SCREENING_FAILED
+                || line.getEventType() == StageEventType.SCREENING_SKIPPED) {
+            return HistoryOrigin.AUTOMATIC;
+        }
+        return line.getActorUserId() == null ? HistoryOrigin.SYSTEM : HistoryOrigin.MANUAL;
     }
 
     private static Integer scoreIn(Map<String, Object> metadata) {

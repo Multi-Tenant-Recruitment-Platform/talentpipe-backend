@@ -39,11 +39,12 @@ class ApplicationReviewTest {
 
         Application advanced = application();
         advanced.applyScreening(ReviewStatus.AUTO_ADVANCED, screeningStage);
-        assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+        // Only a person shortlists: the AI's advance leaves what the candidate sees alone.
+        assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
 
         Application waiting = application();
         waiting.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStage);
-        assertThat(waiting.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
+        assertThat(waiting.getStatus()).isEqualTo(ApplicationStatus.IN_REVIEW);
     }
 
     @Test
@@ -94,4 +95,20 @@ class ApplicationReviewTest {
         assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
         assertThat(application.getDecidedAt()).isNull();
     }
+
+    @Test
+    void movingAHeldAutoAdvancedApplicantPastScreening_recordsTheRecruiterDecision() {
+        Application held = application();
+        held.applyScreening(ReviewStatus.AUTO_ADVANCED, null);
+        UUID recruiter = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        held.moveTo(screeningStage, true, recruiter, now);
+
+        assertThat(held.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(held.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+        assertThat(held.getDecidedAt()).isEqualTo(now);
+        assertThat(held.getDecidedBy()).isEqualTo(recruiter);
+    }
+
 }

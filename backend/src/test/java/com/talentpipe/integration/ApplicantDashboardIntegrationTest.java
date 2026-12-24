@@ -55,6 +55,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         company = newWorkspace("Lumora Labs");
         vacancyId = createPublished(company.adminToken(), "Backend Engineer").get("id");
         jdbc.update("UPDATE job_vacancies SET ai_screening_enabled = true WHERE id = ?::uuid", vacancyId);
+        // Its interview rounds can take candidates; InterviewScorecardIntegrationTest covers the ones that can't.
+        defineEveryScorecard(company.adminToken(), vacancyId);
     }
 
     // -------------------------------------------------------------- screening

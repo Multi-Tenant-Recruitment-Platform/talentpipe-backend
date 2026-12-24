@@ -93,6 +93,17 @@ class JobScreeningFacadeTest {
         verifyNoInteractions(tenantService);
     }
 
+    /** Effective blind mode: the vacancy flag combined with the company setting. */
+    @Test
+    void effectiveBlindMode_isOnWhenEitherTheVacancyOrTheCompanyTurnsItOn() {
+        UUID companyId = UUID.randomUUID();
+        when(tenantService.getSettings(companyId))
+                .thenReturn(new TenantSettingsResponse(true, false, false, Instant.now()));
+
+        assertThat(facade.effectiveBlindMode(companyId, false)).isTrue();
+        assertThat(facade.effectiveBlindMode(companyId, true)).isTrue();
+    }
+
     @Test
     void loadScreeningContext_returnsEmptyWhenVacancyMissing() {
         when(vacancyRepository.findByIdAndTenantId(jobId, tenantId)).thenReturn(Optional.empty());

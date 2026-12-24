@@ -25,7 +25,7 @@ import java.util.UUID;
  * @param recipient  destination address
  * @param link       the action URL (carries a single-use token — never logged)
  * @param recipientName display name used in the greeting
- * @param about      what the mail is about, such as the job title; null when its template needs none
+ * @param jobTitle   vacancy title for application-outcome mail; null for other types
  */
 public record NotificationRequestedEvent(
         NotificationType type,
@@ -34,7 +34,15 @@ public record NotificationRequestedEvent(
         String recipient,
         String link,
         String recipientName,
-        String about) {
+        String jobTitle) {
+
+    /**
+     * Compatibility constructor for notifications that carry no job context.
+     */
+    public NotificationRequestedEvent(NotificationType type, UUID tenantId, UUID userId,
+                                      String recipient, String link, String recipientName) {
+        this(type, tenantId, userId, recipient, link, recipientName, null);
+    }
 
     /** Mail to a company user — persisted in the tenant-scoped notifications table. */
     public static NotificationRequestedEvent forUser(NotificationType type, UUID tenantId, UUID userId,
@@ -45,13 +53,13 @@ public record NotificationRequestedEvent(
     /** Mail to a candidate — delivered, but not recorded in the tenant-scoped table. */
     public static NotificationRequestedEvent forCandidate(NotificationType type, String recipient,
                                                           String link, String recipientName) {
-        return forCandidate(type, recipient, link, recipientName, null);
+        return new NotificationRequestedEvent(type, null, null, recipient, link, recipientName, null);
     }
 
-    /** Mail to a candidate about one thing, such as the job they applied to. */
+    /** Candidate mail that names the vacancy it concerns (currently application rejection). */
     public static NotificationRequestedEvent forCandidate(NotificationType type, String recipient,
-                                                          String link, String recipientName, String about) {
-        return new NotificationRequestedEvent(type, null, null, recipient, link, recipientName, about);
+                                                          String link, String recipientName, String jobTitle) {
+        return new NotificationRequestedEvent(type, null, null, recipient, link, recipientName, jobTitle);
     }
 
     /**

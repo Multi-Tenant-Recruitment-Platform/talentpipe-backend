@@ -6,10 +6,10 @@ import com.talentpipe.application.dto.ApplicantRow;
 import com.talentpipe.application.dto.ApplicantSummary;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
+import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.common.exception.InvalidRequestException;
-import com.talentpipe.job.entity.JobVacancy;
+import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.service.JobScreeningFacade;
-import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -111,15 +111,12 @@ public class ApplicantQueryService {
             LIMIT :limit OFFSET :offset
             """;
 
-    private final VacancyAccess vacancyAccess;
+    private final JobScreeningFacade screeningFacade;
     private final NamedParameterJdbcTemplate jdbc;
-    private final JobScreeningFacade screening;
 
-    public ApplicantQueryService(VacancyAccess vacancyAccess, NamedParameterJdbcTemplate jdbc,
-                                 JobScreeningFacade screening) {
-        this.vacancyAccess = vacancyAccess;
+    public ApplicantQueryService(JobScreeningFacade screeningFacade, NamedParameterJdbcTemplate jdbc) {
+        this.screeningFacade = screeningFacade;
         this.jdbc = jdbc;
-        this.screening = screening;
     }
 
     /** Which applicants to list. */
@@ -178,11 +175,11 @@ public class ApplicantQueryService {
     @SuppressWarnings("java:S107") // one parameter per query-string option
     public ApplicantPage list(VacancyViewer viewer, UUID jobId, String band, String q, String sort,
                               String direction, int page, int size) {
-        JobVacancy vacancy = vacancyAccess.require(viewer, jobId);
+        VacancyScreeningView vacancy = screeningFacade.requireReadableForApplications(viewer, jobId);
         Band filter = Band.parse(band);
         SortBy sortBy = SortBy.parse(sort);
         boolean ascending = parseDirection(direction, sortBy);
-        boolean blind = screening.isBlindModeActive(vacancy);
+        boolean blind = vacancy.blindModeActive();
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
 
@@ -204,17 +201,15 @@ public class ApplicantQueryService {
                 .addValue("offset", (long) safePage * safeSize);
         List<ApplicantRow> rows = jdbc.query(PAGE_SQL, params, (rs, i) -> row(rs, blind));
 
-        ScreeningBands bands = ScreeningBands.of(vacancy);
         int totalPages = (int) ((totalElements + safeSize - 1) / safeSize);
         return new ApplicantPage(rows, safePage, safeSize, totalElements, totalPages,
-                counts(viewer.tenantId(), jobId),
-                new ApplicantPage.Thresholds(bands.auto(), bands.manual(), bands.fromPipeline()),
-                blind, lastChangedAt(viewer.tenantId(), jobId));
+                counts(viewer.tenantId(), jobId), thresholds(vacancy), blind,
+                lastChangedAt(viewer.tenantId(), jobId));
     }
 
     @Transactional(readOnly = true)
     public ApplicantSummary summary(VacancyViewer viewer, UUID jobId) {
-        vacancyAccess.require(viewer, jobId);
+        screeningFacade.requireReadableForApplications(viewer, jobId);
         return new ApplicantSummary(counts(viewer.tenantId(), jobId), lastChangedAt(viewer.tenantId(), jobId));
     }
 
@@ -281,16 +276,24 @@ public class ApplicantQueryService {
         return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
     }
 
+    private static ApplicantPage.Thresholds thresholds(VacancyScreeningView vacancy) {
+        if (vacancy.autoThreshold() != null && vacancy.manualThreshold() != null) {
+            return new ApplicantPage.Thresholds(vacancy.autoThreshold(), vacancy.manualThreshold(), true);
+        }
+        return new ApplicantPage.Thresholds(ScreeningBands.DEFAULT_AUTO, ScreeningBands.DEFAULT_MANUAL, false);
+    }
+
     private static ApplicantRow row(ResultSet rs, boolean blind) throws SQLException {
         UUID stageId = rs.getObject("stage_id", UUID.class);
         ApplicantRow.StageRef stage = stageId == null ? null
                 : new ApplicantRow.StageRef(stageId, rs.getString("stage_name"), rs.getString("stage_type"));
         Integer score = (Integer) rs.getObject("overall_score");
         String scoreStatus = rs.getString("score_status");
+        boolean hidden = BlindMode.hidesIdentity(blind, rs.getString("stage_type"));
         return new ApplicantRow(
                 rs.getObject("id", UUID.class),
-                blind ? "Applicant #" + rs.getLong("seq") : rs.getString("full_name"),
-                blind ? null : rs.getString("email"),
+                hidden ? BlindMode.applicantLabel(rs.getLong("seq")) : rs.getString("full_name"),
+                hidden ? null : rs.getString("email"),
                 rs.getTimestamp("created_at").toInstant(),
                 score,
                 scoreStatus == null ? "PENDING" : scoreStatus,

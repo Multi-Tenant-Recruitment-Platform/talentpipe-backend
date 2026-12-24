@@ -73,6 +73,13 @@ public class ApplicationHistoryRecorder {
         return pipeline.stream().filter(stage -> stage.getStageType() == type).findFirst();
     }
 
+    /** The stage {@code application} is in now, if it is in one of its vacancy's stages. */
+    Optional<JobStage> currentStageOf(Application application) {
+        return stages.findAllByJobIdOrderByPositionAsc(application.getJobId()).stream()
+                .filter(stage -> stage.getId().equals(application.getCurrentStageId()))
+                .findFirst();
+    }
+
     private static StageEventType typeOf(ApplicationStatus status) {
         return switch (status) {
             case REJECTED -> StageEventType.REJECTED;
