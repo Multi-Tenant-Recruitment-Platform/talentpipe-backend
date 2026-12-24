@@ -70,10 +70,11 @@ class ApplicantBulkMoveServiceTest {
         assertThat(result.alreadyInStageIds()).isEmpty();
         assertThat(List.of(manual, auto)).extracting(Application::getCurrentStageId)
                 .containsOnly(interview.getId());
-        assertThat(manual.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
-        assertThat(manual.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
-        assertThat(manual.getDecidedBy()).isEqualTo(actor);
-        assertThat(auto.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
+        assertThat(List.of(manual, auto)).allSatisfy(advanced -> {
+            assertThat(advanced.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+            assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+            assertThat(advanced.getDecidedBy()).isEqualTo(actor);
+        });
 
         List<ApplicationStageEvent> history = savedHistory();
         assertThat(history).extracting(ApplicationStageEvent::getApplicationId)

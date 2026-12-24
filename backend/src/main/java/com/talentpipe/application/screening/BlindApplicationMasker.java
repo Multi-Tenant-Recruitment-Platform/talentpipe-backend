@@ -3,8 +3,8 @@ package com.talentpipe.application.screening;
 import com.talentpipe.application.dto.ScoredApplicationResponse;
 import com.talentpipe.application.dto.ScoredApplicationResponse.ApplicantView;
 import com.talentpipe.application.dto.ScoredApplicationResponse.ScreeningDetail;
-import com.talentpipe.application.entity.ApplicationStatus;
 import com.talentpipe.application.entity.CriterionScore;
+import com.talentpipe.pipeline.entity.StageType;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 /**
  * Applies human-reviewer blind-mode anonymization on recruiter application
  * responses, hiding candidate identity, contact patterns, and university/school
- * identifiers until the application is shortlisted.
+ * identifiers until the application reaches the Onboard stage.
  */
 public final class BlindApplicationMasker {
 
@@ -45,10 +45,11 @@ public final class BlindApplicationMasker {
 
     /**
      * Masks identity, contact, and school details when blind mode applies and the
-     * application has not yet reached {@code SHORTLISTED}.
+     * application has not yet reached the Onboard stage.
      */
-    public static ScoredApplicationResponse present(ScoredApplicationResponse response, boolean blindModeActive) {
-        if (!blindModeActive || response.status() == ApplicationStatus.SHORTLISTED) {
+    public static ScoredApplicationResponse present(ScoredApplicationResponse response, boolean blindModeActive,
+                                                    StageType currentStageType) {
+        if (!BlindMode.hidesIdentity(blindModeActive, currentStageType)) {
             return response;
         }
         String rawName = response.applicant().name();

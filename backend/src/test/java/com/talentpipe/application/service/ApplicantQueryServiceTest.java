@@ -14,8 +14,8 @@ import com.talentpipe.application.dto.ApplicantRow;
 import com.talentpipe.application.dto.ApplicantSummary;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.common.exception.InvalidRequestException;
-import com.talentpipe.job.entity.JobVacancy;
-import com.talentpipe.job.service.VacancyAccess;
+import com.talentpipe.job.dto.VacancyScreeningView;
+import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyViewer;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -35,22 +35,19 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 /** The applicant list: its query-string parsing, its bind parameters, and how a row is shown. */
 class ApplicantQueryServiceTest {
 
-    private final VacancyAccess vacancyAccess = mock(VacancyAccess.class);
+    private final JobScreeningFacade screeningFacade = mock(JobScreeningFacade.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-    private final ApplicantQueryService service = new ApplicantQueryService(vacancyAccess, jdbc);
+    private final ApplicantQueryService service = new ApplicantQueryService(screeningFacade, jdbc);
 
     private final UUID jobId = UUID.randomUUID();
     private final VacancyViewer viewer = new VacancyViewer(UUID.randomUUID(), UUID.randomUUID(), true);
     private final Instant changed = Instant.parse("2026-12-01T09:00:00Z");
-    private JobVacancy vacancy;
     private ResultSet rs;
 
     @BeforeEach
     void aVacancyTheViewerMaySee() throws SQLException {
-        vacancy = mock(JobVacancy.class);
-        when(vacancy.getAutoThreshold()).thenReturn(null);
-        when(vacancy.getManualThreshold()).thenReturn(null);
-        when(vacancyAccess.require(viewer, jobId)).thenReturn(vacancy);
+        when(screeningFacade.requireReadableForApplications(viewer, jobId))
+                .thenReturn(new VacancyScreeningView(jobId, false, null, null));
 
         Map<String, Object> counts = new HashMap<>();
         counts.put("all_count", 5L);
@@ -135,8 +132,19 @@ class ApplicantQueryServiceTest {
     }
 
     @Test
+    void thresholds_comeFromTheVacancyWhenItHasThem() {
+        when(screeningFacade.requireReadableForApplications(viewer, jobId))
+                .thenReturn(new VacancyScreeningView(jobId, false, 85, 65));
+
+        ApplicantPage page = service.list(viewer, jobId, null, null, null, null, 0, 20);
+
+        assertThat(page.thresholds()).isEqualTo(new ApplicantPage.Thresholds(85, 65, true));
+    }
+
+    @Test
     void inBlindMode_theSearchIsIgnored_andRowsShowOnlyTheArrivalNumber() throws SQLException {
-        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+        when(screeningFacade.requireReadableForApplications(viewer, jobId))
+                .thenReturn(new VacancyScreeningView(jobId, true, null, null));
         UUID stageId = UUID.randomUUID();
         when(rs.getObject("stage_id", UUID.class)).thenReturn(stageId);
         when(rs.getString("stage_name")).thenReturn("Interview");
@@ -157,6 +165,22 @@ class ApplicantQueryServiceTest {
     }
 
     @Test
+    void inBlindMode_anOnboardApplicantRevealsTheirIdentity() throws SQLException {
+        when(screeningFacade.requireReadableForApplications(viewer, jobId))
+                .thenReturn(new VacancyScreeningView(jobId, true, null, null));
+        UUID stageId = UUID.randomUUID();
+        when(rs.getObject("stage_id", UUID.class)).thenReturn(stageId);
+        when(rs.getString("stage_name")).thenReturn("Onboard");
+        when(rs.getString("stage_type")).thenReturn("ONBOARD");
+
+        ApplicantRow row = service.list(viewer, jobId, null, null, null, null, 0, 20).content().get(0);
+
+        assertThat(row.candidateName()).isEqualTo("Ann Perera");
+        assertThat(row.email()).isEqualTo("ann@example.com");
+        assertThat(row.currentStage()).isEqualTo(new ApplicantRow.StageRef(stageId, "Onboard", "ONBOARD"));
+    }
+
+    @Test
     void withNoCountBack_thePageIsEmpty() {
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(null);
 
@@ -170,7 +194,7 @@ class ApplicantQueryServiceTest {
 
         ApplicantSummary summary = service.summary(viewer, jobId);
 
-        verify(vacancyAccess).require(viewer, jobId);
+        verify(screeningFacade).requireReadableForApplications(viewer, jobId);
         assertThat(summary.counts().all()).isEqualTo(5);
         assertThat(summary.lastChangedAt()).isNull();
     }

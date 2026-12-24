@@ -67,12 +67,16 @@ public record ApplicantReview(
     /**
      * One line of the application's history.
      *
-     * @param actorName who did it; null for the system
-     * @param score     the score, on a screening line
+     * @param actorName         who did it; null for the system
+     * @param score             the score, on a screening line
+     * @param heldForScorecard  true when AI auto-advance was held in screening
+     *                          because the interview round had no scorecard yet
+     * @param origin            whether the line came from the system, AI screening, or a recruiter
      */
     public record HistoryEntry(String type, Instant at, String fromStage, String toStage,
                                ReviewStatus fromReviewStatus, ReviewStatus toReviewStatus,
-                               String actorName, String reason, Integer score) {
+                               String actorName, String reason, Integer score, boolean heldForScorecard,
+                               HistoryOrigin origin) {
     }
 
     public record Cv(String fileName, String mimeType, long sizeBytes) {

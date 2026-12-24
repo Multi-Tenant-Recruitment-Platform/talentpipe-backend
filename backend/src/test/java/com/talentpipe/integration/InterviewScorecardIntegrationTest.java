@@ -58,7 +58,7 @@ class InterviewScorecardIntegrationTest extends AbstractJobIntegrationTest {
 
         ResponseEntity<Map<String, Object>> sent = sendToInterview(applicationId);
         assertThat(sent.getStatusCode()).as("advance: %s", sent.getBody()).isEqualTo(HttpStatus.OK);
-        assertThat(sent.getBody().get("currentStageId")).isEqualTo(firstRound);
+        assertThat(sent.getBody()).containsEntry("currentStageId", firstRound);
     }
 
     @Test
@@ -133,8 +133,9 @@ class InterviewScorecardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         assertThat(refused.getBody()).containsEntry("message", "Scorecards can only be added to interview stages.");
         Object screeningId = screening.get("id");
+        UUID tenantId = acme.tenantId();
         assertThatThrownBy(() -> jdbc.update("INSERT INTO interview_scorecards (tenant_id, job_id, job_stage_id) "
-                + "VALUES (?, ?::uuid, ?::uuid)", acme.tenantId(), vacancyId, screeningId))
+                + "VALUES (?, ?::uuid, ?::uuid)", tenantId, vacancyId, screeningId))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
