@@ -28,7 +28,8 @@ kernel and `security` infrastructure. Architectural ground rules and rationale:
 ```
 backend/          Spring Boot application, Flyway migrations, Dockerfile
 infra/            docker-compose.yml (local stack) + .env.example
-infra/terraform/  production on AWS (CloudFront, ECS Fargate, RDS, S3)
+infra/terraform/  production and staging on AWS (CloudFront, ECS Fargate, RDS, S3)
+ai-service/       FastAPI AI sidecar (CV text extraction and Gemini screening)
 docs/             API reference, architecture decisions, deployment, quality setup
 ```
 
@@ -69,7 +70,7 @@ docker compose --profile full up -d --build     # then open http://localhost:517
 ```
 
 This needs `talentpipe-frontend` cloned next to this repo. More in
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), which also covers production on AWS.
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), which also covers production and staging on AWS.
 
 Emailed links (verification/reset/invite) are printed to the log in the default
 console email mode — see [docs/API.md](docs/API.md#email-linked-flows-verification-reset-invitations).

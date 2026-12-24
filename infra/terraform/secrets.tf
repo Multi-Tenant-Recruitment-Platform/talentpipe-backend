@@ -55,3 +55,13 @@ resource "aws_secretsmanager_secret" "resend_api_key" {
   description             = "Resend API key (RESEND_API_KEY); read only when email_enabled is true"
   recovery_window_in_days = 7
 }
+
+# Created empty. The key is put in by hand (docs/DEPLOYMENT.md), so it never
+# passes through Terraform or the repository; the AI sidecar reads it as
+# GEMINI_API_KEY at task start.
+#trivy:ignore:AVD-AWS-0098 -- encrypted with the AWS-managed key
+resource "aws_secretsmanager_secret" "gemini_api_key" {
+  name                    = "${var.project}/${var.environment}/gemini-api-key"
+  description             = "Google Gemini API key for the AI sidecar (GEMINI_API_KEY)"
+  recovery_window_in_days = 7
+}
