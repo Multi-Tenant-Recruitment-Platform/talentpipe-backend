@@ -46,6 +46,7 @@ data "aws_iam_policy_document" "task_execution_secrets" {
       aws_secretsmanager_secret.db_password.arn,
       aws_secretsmanager_secret.jwt.arn,
       aws_secretsmanager_secret.resend_api_key.arn,
+      aws_secretsmanager_secret.gemini_api_key.arn,
     ]
   }
 }
@@ -168,7 +169,7 @@ data "aws_iam_policy_document" "backend_deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [aws_ecr_repository.backend.arn]
+    resources = [aws_ecr_repository.backend.arn, aws_ecr_repository.ai_service.arn]
   }
 
   # Neither action supports resource-level permissions.

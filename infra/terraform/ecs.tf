@@ -24,6 +24,12 @@ resource "aws_cloudwatch_log_group" "backend" {
   retention_in_days = var.log_retention_days
 }
 
+#trivy:ignore:AVD-AWS-0017 -- encrypted at rest by CloudWatch Logs; a customer key adds cost, not protection, here
+resource "aws_cloudwatch_log_group" "ai_service" {
+  name              = "/ecs/${local.name}/ai-service"
+  retention_in_days = var.log_retention_days
+}
+
 resource "aws_ecs_task_definition" "backend" {
   family                   = "${local.name}-backend"
   requires_compatibilities = ["FARGATE"]
@@ -49,6 +55,10 @@ resource "aws_ecs_task_definition" "backend" {
       name      = local.backend_container
       image     = "${aws_ecr_repository.backend.repository_url}:${var.backend_image_tag}"
       essential = true
+
+      # Start only once the sidecar answers its health check, so screening
+      # requests never reach a half-started AI service.
+      dependsOn = [{ containerName = "ai-service", condition = "HEALTHY" }]
 
       portMappings = [{ containerPort = local.backend_port, protocol = "tcp" }]
 
@@ -76,6 +86,8 @@ resource "aws_ecs_task_definition" "backend" {
         # function sets, honoured only on requests from inside the VPC.
         { name = "FORWARD_HEADERS_STRATEGY", value = "native" },
         { name = "CLIENT_IP_HEADER", value = local.viewer_ip_header },
+        # The AI sidecar shares this task's network namespace.
+        { name = "AI_SERVICE_URL", value = "http://127.0.0.1:8000" },
       ]
 
       # Read by ECS from Secrets Manager when the task starts.
@@ -106,6 +118,53 @@ resource "aws_ecs_task_definition" "backend" {
           # A slow log service must never block the application.
           mode            = "non-blocking"
           max-buffer-size = "25m"
+        }
+      }
+    },
+    {
+      # Stateless FastAPI sidecar for CV extraction and Gemini screening. It
+      # shares the task's loopback interface, so the backend reaches it at
+      # http://127.0.0.1:8000 without a public endpoint or service discovery.
+      name      = "ai-service"
+      image     = "${aws_ecr_repository.ai_service.repository_url}:${var.ai_image_tag}"
+      essential = true
+
+      portMappings = [{ containerPort = 8000, protocol = "tcp" }]
+
+      readonlyRootFilesystem = true
+      mountPoints            = [{ sourceVolume = "tmp", containerPath = "/tmp", readOnly = false }]
+      linuxParameters        = { initProcessEnabled = true }
+      stopTimeout            = 30
+
+      environment = [
+        { name = "GEMINI_MODEL_NAME", value = var.gemini_model_name },
+        { name = "LLM_TIMEOUT_SECONDS", value = "25.0" },
+        { name = "MAX_CV_UPLOAD_BYTES", value = "5242880" },
+        { name = "MAX_DOCX_UNCOMPRESSED_BYTES", value = "26214400" },
+        { name = "CACHE_MAX_SIZE", value = "1000" },
+        { name = "LOG_LEVEL", value = "INFO" },
+      ]
+
+      secrets = [
+        { name = "GEMINI_API_KEY", valueFrom = aws_secretsmanager_secret.gemini_api_key.arn },
+      ]
+
+      healthCheck = {
+        command     = ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1"]
+        interval    = 15
+        timeout     = 5
+        retries     = 3
+        startPeriod = 60
+      }
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.ai_service.name
+          awslogs-region        = var.region
+          awslogs-stream-prefix = "ai-service"
+          mode                  = "non-blocking"
+          max-buffer-size       = "25m"
         }
       }
     }

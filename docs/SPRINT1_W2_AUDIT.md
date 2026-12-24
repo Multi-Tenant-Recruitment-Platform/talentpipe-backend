@@ -100,7 +100,7 @@ the candidate out when the access token expires. **Fix:** fall back to `candidat
 `getCurrentUser`) and issue a CANDIDATE token pair.
 
 **B-5 — Committed live Resend API key** — `application.yml:57` and `ResendEmailService.java:33` both carry
-`re_P7LBeJ1E_9WPE3QWVsHQD3hGDaPU5YVkS` as an in-repo default. This is a real secret in version control;
+`re_…` (redacted; the literal value is not reproduced here) as an in-repo default. This was a real secret in version control;
 it must be treated as **compromised and rotated in the Resend dashboard** (history rewrite is the repo
 owner's call — the key is in at least one pushed/committed revision). **Fix in code:** no default at all —
 key comes only from `RESEND_API_KEY`; missing key = console/log mode, never a hidden shared key.

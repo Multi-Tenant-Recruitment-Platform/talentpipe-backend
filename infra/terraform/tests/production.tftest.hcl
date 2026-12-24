@@ -159,6 +159,7 @@ run "defaults" {
         ["STORAGE_PROVIDER", "s3"],
         ["FRONTEND_BASE_URL", "https://d111111abcdef8.cloudfront.net"],
         ["AWS_CDN_BASE_URL", "https://d111111abcdef8.cloudfront.net/media"],
+        ["AI_SERVICE_URL", "http://127.0.0.1:8000"],
       ] : contains([for e in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].environment : "${e.name}=${e.value}"], "${pair[0]}=${pair[1]}")
     ])
     error_message = "The backend's production settings are wrong."
@@ -185,6 +186,37 @@ run "defaults" {
   assert {
     condition     = jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].readonlyRootFilesystem
     error_message = "The container's root filesystem must be read-only."
+  }
+
+  # --- AI sidecar ------------------------------------------------------------------------------
+
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].name == "ai-service" &&
+      jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].essential &&
+      jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].readonlyRootFilesystem &&
+      try(jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].healthCheck != null, false)
+    )
+    error_message = "The AI sidecar must run beside the backend, healthy and read-only."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].dependsOn[0].containerName == "ai-service" &&
+      jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].dependsOn[0].condition == "HEALTHY"
+    )
+    error_message = "The backend must wait for the healthy AI sidecar before starting."
+  }
+
+  assert {
+    condition = (
+      sort([for s in jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].secrets : s.name]) == tolist(["GEMINI_API_KEY"]) &&
+      alltrue([
+        for e in jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].environment :
+        !contains(["GEMINI_API_KEY"], e.name)
+      ])
+    )
+    error_message = "The Gemini key must come from Secrets Manager, never a plain environment variable."
   }
 
   assert {
@@ -293,4 +325,58 @@ run "a_custom_domain_needs_a_certificate" {
   }
 
   expect_failures = [var.acm_certificate_arn]
+}
+
+run "staging_environment" {
+  command = apply
+
+  variables {
+    environment        = "staging"
+    github_environment = "staging"
+    backend_min_count  = 1
+    backend_max_count  = 2
+  }
+
+  assert {
+    condition = (
+      aws_ecs_cluster.main.name == "talentpipe-staging" &&
+      aws_ecs_service.backend.name == "backend" &&
+      aws_ecr_repository.ai_service.name == "talentpipe/staging/ai-service" &&
+      length(aws_s3_bucket.this) == 2 &&
+      aws_db_instance.main.identifier == "talentpipe-staging"
+    )
+    error_message = "Every staging resource must carry the staging name."
+  }
+
+  assert {
+    condition = (
+      aws_secretsmanager_secret.gemini_api_key.name == "talentpipe/staging/gemini-api-key" &&
+      aws_secretsmanager_secret.resend_api_key.name == "talentpipe/staging/resend-api-key" &&
+      aws_secretsmanager_secret.db_password.name == "talentpipe/staging/db-password"
+    )
+    error_message = "Staging secrets must live under talentpipe/staging."
+  }
+
+  assert {
+    condition = (
+      one(flatten([
+        for c in data.aws_iam_policy_document.github_assume["backend"].statement[0].condition : c.values if c.variable == "token.actions.githubusercontent.com:sub"
+      ])) == "repo:Multi-Tenant-Recruitment-Platform/talentpipe-backend:environment:staging" &&
+      one(flatten([
+        for c in data.aws_iam_policy_document.github_assume["frontend"].statement[0].condition : c.values if c.variable == "token.actions.githubusercontent.com:sub"
+      ])) == "repo:Multi-Tenant-Recruitment-Platform/talentpipe-frontend:environment:staging"
+    )
+    error_message = "Only the staging environment in each repository may deploy staging."
+  }
+
+  assert {
+    condition = (
+      length(jsondecode(aws_ecs_task_definition.backend.container_definitions)) == 2 &&
+      jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].name == "ai-service" &&
+      contains([
+        for e in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].environment : e.name
+      ], "AI_SERVICE_URL")
+    )
+    error_message = "Staging must run the AI sidecar beside the backend."
+  }
 }

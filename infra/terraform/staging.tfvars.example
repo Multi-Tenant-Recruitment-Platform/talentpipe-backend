@@ -1,0 +1,43 @@
+# Copy to staging.tfvars (git-ignored), adjust, then:
+#   terraform init -backend-config=backend.staging.hcl
+#   terraform plan -var-file=staging.tfvars -out=staging.tfplan
+#   terraform apply staging.tfplan
+#
+# Staging is its own stack: every resource name carries the environment and
+# the state lives under its own key (see backend.staging.hcl.example). It can
+# share the AWS account with production.
+#
+# No secret belongs in this file: the database password and JWT key are
+# generated during apply, and the Resend and Gemini keys are put in Secrets
+# Manager by hand (docs/DEPLOYMENT.md, "Staging on AWS").
+
+region      = "ap-south-1"
+environment = "staging"
+
+# GitHub jobs in the `staging` environment are the only ones allowed to deploy
+# this stack (the production roles only trust `production`).
+github_environment = "staging"
+
+# Your own domain (optional). The certificate must be in us-east-1 and cover
+# every name listed. Leave both out to use the *.cloudfront.net address.
+# domain_aliases      = ["staging.example.com"]
+# acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+
+# Who gets the staging alarm emails.
+# alarm_email = "ops@example.com"
+
+# Staging sizing: one task keeps the cost down; autoscaling can add one more.
+# The task carries both the backend and the AI sidecar, so 2 GiB is the floor.
+backend_min_count = 1
+backend_max_count = 2
+# db_instance_class = "db.t4g.micro"
+# single_nat_gateway = true
+
+# Real email through Resend. Put the API key in
+# talentpipe/staging/resend-api-key first (docs/DEPLOYMENT.md), then set:
+# email_enabled = true
+# mail_from     = "TalentPipe Staging <no-reply@example.com>"
+
+# The GitHub OIDC provider exists once per account. If another project in
+# this account already created it:
+# create_github_oidc_provider = false
