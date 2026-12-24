@@ -12,9 +12,12 @@ import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.DuplicateResourceException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.job.dto.VacancyApplicationTarget;
+import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.mapper.JobSlug;
 import com.talentpipe.job.repository.JobVacancyRepository;
@@ -22,9 +25,11 @@ import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyApplicationGate;
 import com.talentpipe.notification.entity.NotificationType;
 import com.talentpipe.notification.event.NotificationRequestedEvent;
+import com.talentpipe.pipeline.entity.StageType;
 import com.talentpipe.security.Permission;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -44,6 +49,8 @@ public class ApplicationService {
     private final VacancyAccess vacancyAccess;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher events;
+    private final ApplicationHistoryRecorder history;
+    private final RejectionNotifier rejections;
 
     public ApplicationService(ApplicationRepository applicationRepository,
                               CandidateRepository candidateRepository,
@@ -52,7 +59,9 @@ public class ApplicationService {
                               JobVacancyRepository vacancyRepository,
                               VacancyAccess vacancyAccess,
                               UserRepository userRepository,
-                              ApplicationEventPublisher events) {
+                              ApplicationEventPublisher events,
+                              ApplicationHistoryRecorder history,
+                              RejectionNotifier rejections) {
         this.applicationRepository = applicationRepository;
         this.candidateRepository = candidateRepository;
         this.candidateCvService = candidateCvService;
@@ -61,6 +70,8 @@ public class ApplicationService {
         this.vacancyAccess = vacancyAccess;
         this.userRepository = userRepository;
         this.events = events;
+        this.history = history;
+        this.rejections = rejections;
     }
 
     @Transactional
@@ -104,9 +115,9 @@ public class ApplicationService {
             return toResponse(application, vacancyTitle(application.getJobId()));
         }
         if (application.getStatus() == ApplicationStatus.REJECTED) {
-            throw new IllegalStateException("Rejected applications cannot be withdrawn");
+            throw new BusinessRuleException("Rejected applications cannot be withdrawn");
         }
-        changeStatus(application, ApplicationStatus.WITHDRAWN, null);
+        changeStatus(application, ApplicationStatus.WITHDRAWN, null, application.getCurrentStageId());
         Application saved = applicationRepository.save(application);
         notifyHiringTeam(saved);
         return toResponse(saved, vacancyTitle(saved.getJobId()));
@@ -138,6 +149,7 @@ public class ApplicationService {
      * {@code applications.manage}; the applicant must also be one the viewer
      * may see, or the answer is 404, as for another company's applicant. The
      * viewer is recorded in the application's history as the one who made the change.
+     * Asking for the status it already has changes nothing; a rejection tells the candidate.
      */
     @Transactional
     public ApplicationResponse updateStatus(ApplicantViewer viewer, UUID applicationId,
@@ -148,19 +160,43 @@ public class ApplicationService {
                         || vacancyAccess.worksOn(viewer.tenantId(), viewer.userId(), item.getJobId()))
                 .orElseThrow(() -> new ResourceNotFoundException(APPLICATION_NOT_FOUND));
         if (request.status() == ApplicationStatus.WITHDRAWN) {
-            throw new IllegalArgumentException("HR users cannot withdraw a candidate application");
+            throw new BusinessRuleException("Only the candidate can withdraw an application.");
         }
         if (application.getStatus() == ApplicationStatus.WITHDRAWN) {
-            throw new IllegalStateException("Withdrawn applications cannot change status");
+            throw new BusinessRuleException("Withdrawn applications cannot change status.");
         }
-        changeStatus(application, request.status(), viewer.userId());
+        String jobTitle = vacancyTitle(application.getJobId());
+        if (application.getStatus() == request.status()) {
+            return toResponse(application, jobTitle);
+        }
+        if (request.version() != null && request.version() != application.getVersion()) {
+            throw new ConcurrentUpdateException(
+                    "Someone else updated this applicant after you opened it. Reload to see the latest version.");
+        }
+        if (!application.getStatus().canBeChangedByRecruiterTo(request.status())) {
+            throw new BusinessRuleException("An application that is " + label(application.getStatus())
+                    + " cannot be changed to " + label(request.status()) + ".");
+        }
+        UUID fromStageId = application.getCurrentStageId();
+        if (request.status() == ApplicationStatus.SHORTLISTED) {
+            history.firstStageOfType(application.getJobId(), StageType.INTERVIEW)
+                    .map(JobStage::getId).ifPresent(application::moveToInterviewStage);
+        }
+        changeStatus(application, request.status(), viewer.userId(), fromStageId);
         Application saved = applicationRepository.save(application);
-        return toResponse(saved, vacancyTitle(saved.getJobId()));
+        if (saved.getStatus() == ApplicationStatus.REJECTED) {
+            rejections.notifyRejected(saved, jobTitle);
+        }
+        return toResponse(saved, jobTitle);
+    }
+
+    private static String label(ApplicationStatus status) {
+        return status.name().toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
     /** Changes the status and announces it, so the history records the change in this transaction. */
-    private void changeStatus(Application application, ApplicationStatus status, UUID actorUserId) {
-        UUID fromStageId = application.getCurrentStageId();
+    private void changeStatus(Application application, ApplicationStatus status, UUID actorUserId,
+                              UUID fromStageId) {
         ReviewStatus fromReviewStatus = application.getReviewStatus();
         Instant at = Instant.now();
         application.changeStatus(status, actorUserId, at);

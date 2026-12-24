@@ -1,47 +1,34 @@
 package com.talentpipe.application.screening;
 
 import com.talentpipe.ai.dto.AiScreeningResponse;
-import com.talentpipe.application.entity.ApplicationScore;
 import com.talentpipe.application.entity.CriterionScore;
 import com.talentpipe.application.entity.ScreeningResult;
-import com.talentpipe.application.repository.ApplicationScoreRepository;
-import java.time.Instant;
+import com.talentpipe.application.service.ApplicationScreeningService;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Persists AI screening outcomes in dedicated short write transactions.
+ * Hands a rescore's outcome to {@link ApplicationScreeningService}, so it is
+ * judged and recorded exactly like a first screening.
  */
 @Component
 public class ApplicationScoreRecorder {
 
-    private final ApplicationScoreRepository scoreRepository;
+    private final ApplicationScreeningService screening;
 
-    public ApplicationScoreRecorder(ApplicationScoreRepository scoreRepository) {
-        this.scoreRepository = scoreRepository;
+    public ApplicationScoreRecorder(ApplicationScreeningService screening) {
+        this.screening = screening;
     }
 
     /** Records a completed AI evaluation result. */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void recordSuccess(UUID applicationId, UUID tenantId, AiScreeningResponse response) {
-        ScreeningResult result = toResult(response);
-        Instant now = Instant.now();
-        scoreRepository.findByApplicationId(applicationId)
-                .ifPresentOrElse(
-                        existing -> existing.recordSuccess(result, now),
-                        () -> scoreRepository.save(ApplicationScore.createScored(applicationId, tenantId, result, now)));
+    public void recordSuccess(UUID applicationId, AiScreeningResponse response) {
+        screening.recordResult(applicationId, toResult(response));
     }
 
     /** Records a screening failure without quoting sensitive CV content. */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void recordFailure(UUID applicationId, UUID tenantId, String failureReason) {
-        scoreRepository.findByApplicationId(applicationId)
-                .ifPresentOrElse(
-                        existing -> existing.recordFailure(failureReason),
-                        () -> scoreRepository.save(ApplicationScore.createFailed(applicationId, tenantId, failureReason)));
+    public void recordFailure(UUID applicationId, String failureReason) {
+        screening.recordFailure(applicationId, failureReason);
     }
 
     private static ScreeningResult toResult(AiScreeningResponse response) {

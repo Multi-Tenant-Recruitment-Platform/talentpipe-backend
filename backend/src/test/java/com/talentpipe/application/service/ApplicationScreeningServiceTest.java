@@ -13,6 +13,8 @@ import static org.mockito.Mockito.when;
 
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationScore;
+import com.talentpipe.application.entity.ApplicationStatus;
+import com.talentpipe.application.entity.ScreeningOutcome;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningResult;
 import com.talentpipe.application.entity.ScreeningStatus;
@@ -57,9 +59,10 @@ class ApplicationScreeningServiceTest {
     private final ApplicationHistoryRecorder history = mock(ApplicationHistoryRecorder.class);
     private final ObjectProvider<ApplicationScreener> screeners = mock(ObjectProvider.class);
     private final ApplicationScreener screener = mock(ApplicationScreener.class);
+    private final RejectionNotifier rejections = mock(RejectionNotifier.class);
 
     private final ApplicationScreeningService service = new ApplicationScreeningService(applications, scores,
-            vacancies, cvs, criteria, history, screeners, mock(PlatformTransactionManager.class));
+            vacancies, cvs, criteria, history, screeners, rejections, mock(PlatformTransactionManager.class));
 
     private final UUID jobId = UUID.randomUUID();
     private final UUID cvId = UUID.randomUUID();
@@ -289,6 +292,36 @@ class ApplicationScreeningServiceTest {
         when(criterion.getWeight()).thenReturn(weight);
         when(criterion.getRequirement()).thenReturn(requirement);
         return criterion;
+    }
+
+    @Test
+    void aScoreBelowTheManualThreshold_rejects_andTellsTheCandidate() {
+        when(vacancy.getTitle()).thenReturn("Backend Engineer");
+        when(screener.screen(any())).thenReturn(scored(40));
+
+        service.screen(id());
+
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+        verify(rejections).notifyRejected(application, "Backend Engineer");
+    }
+
+    // ----------------------------------------------------------------- rescored
+
+    @Test
+    void aRescore_isJudgedAndRecorded_butLeavesAPersonsDecisionAlone() {
+        application.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStage);
+        application.advanceToInterview(interviewStage, UUID.randomUUID(), java.time.Instant.now());
+
+        service.recordResult(id(), scored(40));
+
+        ArgumentCaptor<ApplicationScore> saved = ArgumentCaptor.forClass(ApplicationScore.class);
+        verify(scores).save(saved.capture());
+        assertThat(saved.getValue().getOutcome()).isEqualTo(ScreeningOutcome.AUTO_REJECTED);
+        assertThat(saved.getValue().getAutoThresholdUsed()).isEqualTo(80);
+        verify(history).recordScreening(eq(application), eq(StageEventType.AI_SCREENED), any(), any(), isNull(),
+                anyMap());
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        verify(rejections, never()).notifyRejected(any(), any());
     }
 
     // ------------------------------------------------------------------ failed

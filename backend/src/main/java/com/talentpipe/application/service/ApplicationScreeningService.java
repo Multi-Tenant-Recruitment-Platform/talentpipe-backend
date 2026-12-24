@@ -69,6 +69,7 @@ public class ApplicationScreeningService {
     private final JobScreeningCriteriaRepository criteria;
     private final ApplicationHistoryRecorder history;
     private final ObjectProvider<ApplicationScreener> screeners;
+    private final RejectionNotifier rejections;
     private final TransactionTemplate transactions;
 
     @SuppressWarnings("java:S107") // screening touches each of these once
@@ -76,6 +77,7 @@ public class ApplicationScreeningService {
                                        JobVacancyRepository vacancies, CandidateCvRepository cvs,
                                        JobScreeningCriteriaRepository criteria, ApplicationHistoryRecorder history,
                                        ObjectProvider<ApplicationScreener> screeners,
+                                       RejectionNotifier rejections,
                                        PlatformTransactionManager transactionManager) {
         this.applications = applications;
         this.scores = scores;
@@ -84,6 +86,7 @@ public class ApplicationScreeningService {
         this.criteria = criteria;
         this.history = history;
         this.screeners = screeners;
+        this.rejections = rejections;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -168,6 +171,20 @@ public class ApplicationScreeningService {
 
     // ---------------------------------------------------------------- record
 
+    /**
+     * Records a score obtained outside {@link #screen}, such as a recruiter's
+     * rescore, exactly as a first screening is: judged against the vacancy's
+     * thresholds and written to the history. A decision already taken stands.
+     */
+    public Result recordResult(UUID applicationId, ScreeningResult result) {
+        return withRetry(() -> recordScored(applicationId, result));
+    }
+
+    /** Records that a screening produced no score. The reason is shown to recruiters. */
+    public Result recordFailure(UUID applicationId, String reason) {
+        return withRetry(() -> recordFailed(applicationId, reason));
+    }
+
     private Result recordScored(UUID applicationId, ScreeningResult result) {
         return transactions.execute(status -> {
             Application application = applications.findById(applicationId).orElseThrow();
@@ -190,7 +207,10 @@ public class ApplicationScreeningService {
             // where a person decides (manual review) or where they stopped (rejected).
             UUID nextStage = stageOf(application,
                     outcome == ScreeningOutcome.AUTO_ADVANCED ? StageType.INTERVIEW : StageType.SCREENING);
-            application.applyScreening(outcome.reviewStatus(), nextStage);
+            boolean moved = application.applyScreening(outcome.reviewStatus(), nextStage);
+            if (moved && outcome == ScreeningOutcome.AUTO_REJECTED) {
+                rejections.notifyRejected(application, vacancy.getTitle());
+            }
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("score", result.overallScore());
             metadata.put("outcome", outcome.name());

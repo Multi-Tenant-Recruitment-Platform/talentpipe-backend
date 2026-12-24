@@ -3,7 +3,6 @@ package com.talentpipe.application.screening;
 import com.talentpipe.application.dto.ScoredApplicationResponse;
 import com.talentpipe.application.dto.ScoredApplicationResponse.ApplicantView;
 import com.talentpipe.application.dto.ScoredApplicationResponse.ScreeningDetail;
-import com.talentpipe.application.entity.ApplicationStatus;
 import com.talentpipe.application.entity.CriterionScore;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +12,11 @@ import java.util.regex.Pattern;
 /**
  * Applies human-reviewer blind-mode anonymization on recruiter application
  * responses, hiding candidate identity, contact patterns, and university/school
- * identifiers until the application is shortlisted.
+ * identifiers. They stay hidden until Onboard (BR-9), a stage no application
+ * reaches yet, so nothing here reveals them.
+ *
+ * <p>Free text is masked by pattern, so an unusual school or a nickname can
+ * slip through.</p>
  */
 public final class BlindApplicationMasker {
 
@@ -31,24 +34,25 @@ public final class BlindApplicationMasker {
             Pattern.compile("(?:https?://|www\\.)\\S+|\\b(?:linkedin\\.com|github\\.com)/\\S+",
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern INTL_PHONE_PATTERN =
-            Pattern.compile("\\+\\d{1,3}[\\s.-]?\\(?\\d{2,4}\\)?[\\s.-]?\\d{3,4}[\\s.-]?\\d{4}");
+            Pattern.compile("\\+\\d{1,3}[\\s.-]?(?:\\(0\\)[\\s.-]?)?\\(?\\d{2,4}\\)?[\\s.-]?\\d{3,4}[\\s.-]?\\d{4}");
     private static final Pattern LOCAL_PHONE_PATTERN =
             Pattern.compile("(?:0\\d{2}|\\(\\d{3}\\))[\\s.-]?\\d{3}[\\s.-]?\\d{4}");
     private static final Pattern NIC_PATTERN =
             Pattern.compile("\\b(?:\\d{9}[vVxX]|(?:19|20)\\d{10})\\b");
+    /** One word of a name. A full stop only belongs to it in "St." or an initial; elsewhere it ends the sentence. */
+    private static final String NAME_WORD = "(?:(?:St|[A-Z])\\.|[A-Z][A-Za-z&'-]*)";
     private static final Pattern UNIVERSITY_OF_PATTERN =
-            Pattern.compile("\\bUniversity\\s+of\\s+[A-Z][A-Za-z&.'-]*(?:\\s+[A-Z][A-Za-z&.'-]*){0,4}");
+            Pattern.compile("\\b(?i:University\\s+of)\\s+" + NAME_WORD + "(?:[ \\t]+" + NAME_WORD + "){0,4}");
     private static final Pattern INSTITUTION_SUFFIX_PATTERN =
-            Pattern.compile("\\b(?:[A-Z][A-Za-z&.'-]*\\s+){1,4}(?:University|Institute\\s+of\\s+Technology|Polytechnic|College|Academy)\\b");
+            Pattern.compile("\\b(?:" + NAME_WORD + "[ \\t]+){1,4}(?i:University|Institute\\s+of\\s+Technology|Polytechnic|College|Academy)\\b");
     private static final Pattern KNOWN_INSTITUTION_ACRONYM =
             Pattern.compile("\\b(?:SLIIT|IIT|NSBM|NIBM|UCSC|UOM|UOK|UOP|OUSL|APIIT|KDU|ICBT|ACBT|CINEC|SLTC|MIT)\\b");
 
     /**
-     * Masks identity, contact, and school details when blind mode applies and the
-     * application has not yet reached {@code SHORTLISTED}.
+     * Masks identity, contact, and school details when blind mode applies.
      */
     public static ScoredApplicationResponse present(ScoredApplicationResponse response, boolean blindModeActive) {
-        if (!blindModeActive || response.status() == ApplicationStatus.SHORTLISTED) {
+        if (!blindModeActive) {
             return response;
         }
         String rawName = response.applicant().name();
@@ -112,7 +116,8 @@ public final class BlindApplicationMasker {
                 .toList();
     }
 
-    private static String scrubText(String text, String fullName, String email) {
+    /** Free text with the candidate's name, contact details and schools masked. */
+    public static String scrubText(String text, String fullName, String email) {
         if (text == null || text.isBlank()) {
             return text;
         }

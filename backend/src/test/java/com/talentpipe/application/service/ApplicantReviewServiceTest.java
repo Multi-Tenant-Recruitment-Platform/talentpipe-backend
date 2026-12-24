@@ -38,6 +38,7 @@ import com.talentpipe.job.entity.MatchingRequirement;
 import com.talentpipe.job.entity.VacancyStatus;
 import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import com.talentpipe.job.repository.JobStageRepository;
+import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
 import com.talentpipe.pipeline.entity.StageType;
@@ -69,9 +70,10 @@ class ApplicantReviewServiceTest {
     private final CandidateCvRepository cvs = mock(CandidateCvRepository.class);
     private final CandidateCvService cvService = mock(CandidateCvService.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
+    private final JobScreeningFacade screening = mock(JobScreeningFacade.class);
 
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
-            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc);
+            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc, screening);
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID jobId = UUID.randomUUID();
@@ -113,6 +115,8 @@ class ApplicantReviewServiceTest {
         when(cv.getFileName()).thenReturn("ann.pdf");
         when(cv.getMimeType()).thenReturn("application/pdf");
         when(cv.getFileSizeBytes()).thenReturn(1024L);
+        when(cv.getExtractedText()).thenReturn(
+                "ANN PERERA\nann@example.com, +94 77 000 0000\nBSc, UNIVERSITY OF COLOMBO\nJava developer");
         when(cvs.findById(cvId)).thenReturn(Optional.of(cv));
 
         when(scores.findByApplicationId(application.getId())).thenReturn(Optional.empty());
@@ -142,14 +146,14 @@ class ApplicantReviewServiceTest {
         assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.PENDING_SCREENING);
         assertThat(review.thresholds().auto()).isEqualTo(85);
         assertThat(review.stages()).extracting(ApplicantReview.Stage::name).containsExactly("Screening", "Interview");
-        assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L));
+        assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L, null));
         assertThat(review.score()).isNull();
         assertThat(review.history()).isEmpty();
     }
 
     @Test
     void inBlindMode_theCandidateIsOnlyTheirArrivalNumber() {
-        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+        when(screening.isBlindModeActive(vacancy)).thenReturn(true);
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(3L);
 
         ApplicantReview review = service.review(viewer, application.getId());
@@ -158,9 +162,39 @@ class ApplicantReviewServiceTest {
         assertThat(review.application().vacancy().blindMode()).isTrue();
     }
 
+    /** Neither the file name nor the AI's own words may say who the candidate is (BR-9). */
+    @Test
+    void inBlindMode_theCvAndTheAiSummary_areMasked() {
+        when(screening.isBlindModeActive(vacancy)).thenReturn(true);
+        when(scores.findByApplicationId(application.getId())).thenReturn(Optional.of(
+                ApplicationScore.createScored(application.getId(), tenantId, new ScreeningResult(78,
+                        "Ann Perera is a solid engineer", List.of("Ann knows Java"), List.of("Perera lacks Kafka"),
+                        List.of(new CriterionScore("Java", 90, "Ann studied at University of Colombo")),
+                        "model-1", "p1", false), Instant.now())));
+
+        ApplicantReview review = service.review(viewer, application.getId());
+
+        assertThat(review.cv().fileName()).isEqualTo("CV");
+        assertThat(review.cv().maskedText()).contains("Java developer");
+        assertThat(review.toString())
+                .doesNotContainIgnoringCase("perera")
+                .doesNotContain("ann@example.com")
+                .doesNotContain("77 000 0000")
+                .doesNotContainIgnoringCase("of colombo");
+    }
+
+    @Test
+    void inBlindMode_theOriginalCv_cannotBeOpened() {
+        when(screening.isBlindModeActive(vacancy)).thenReturn(true);
+        UUID applicationId = application.getId();
+
+        assertThatThrownBy(() -> service.cv(viewer, applicationId)).isInstanceOf(BusinessRuleException.class);
+        verify(cvService, never()).loadCvResource(any(), any());
+    }
+
     @Test
     void inBlindMode_withNoCountBack_theFirstLabelIsUsed() {
-        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+        when(screening.isBlindModeActive(vacancy)).thenReturn(true);
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(null);
 
         assertThat(service.review(viewer, application.getId()).candidate().name()).isEqualTo("Applicant #1");

@@ -25,6 +25,7 @@ import java.util.UUID;
  * @param recipient  destination address
  * @param link       the action URL (carries a single-use token — never logged)
  * @param recipientName display name used in the greeting
+ * @param about      what the mail is about, such as the job title; null when its template needs none
  */
 public record NotificationRequestedEvent(
         NotificationType type,
@@ -32,18 +33,25 @@ public record NotificationRequestedEvent(
         UUID userId,
         String recipient,
         String link,
-        String recipientName) {
+        String recipientName,
+        String about) {
 
     /** Mail to a company user — persisted in the tenant-scoped notifications table. */
     public static NotificationRequestedEvent forUser(NotificationType type, UUID tenantId, UUID userId,
                                                      String recipient, String link, String recipientName) {
-        return new NotificationRequestedEvent(type, tenantId, userId, recipient, link, recipientName);
+        return new NotificationRequestedEvent(type, tenantId, userId, recipient, link, recipientName, null);
     }
 
     /** Mail to a candidate — delivered, but not recorded in the tenant-scoped table. */
     public static NotificationRequestedEvent forCandidate(NotificationType type, String recipient,
                                                           String link, String recipientName) {
-        return new NotificationRequestedEvent(type, null, null, recipient, link, recipientName);
+        return forCandidate(type, recipient, link, recipientName, null);
+    }
+
+    /** Mail to a candidate about one thing, such as the job they applied to. */
+    public static NotificationRequestedEvent forCandidate(NotificationType type, String recipient,
+                                                          String link, String recipientName, String about) {
+        return new NotificationRequestedEvent(type, null, null, recipient, link, recipientName, about);
     }
 
     /**

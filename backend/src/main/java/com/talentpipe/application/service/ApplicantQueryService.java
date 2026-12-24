@@ -8,6 +8,7 @@ import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.job.entity.JobVacancy;
+import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
 import java.sql.ResultSet;
@@ -112,10 +113,13 @@ public class ApplicantQueryService {
 
     private final VacancyAccess vacancyAccess;
     private final NamedParameterJdbcTemplate jdbc;
+    private final JobScreeningFacade screening;
 
-    public ApplicantQueryService(VacancyAccess vacancyAccess, NamedParameterJdbcTemplate jdbc) {
+    public ApplicantQueryService(VacancyAccess vacancyAccess, NamedParameterJdbcTemplate jdbc,
+                                 JobScreeningFacade screening) {
         this.vacancyAccess = vacancyAccess;
         this.jdbc = jdbc;
+        this.screening = screening;
     }
 
     /** Which applicants to list. */
@@ -178,7 +182,7 @@ public class ApplicantQueryService {
         Band filter = Band.parse(band);
         SortBy sortBy = SortBy.parse(sort);
         boolean ascending = parseDirection(direction, sortBy);
-        boolean blind = vacancy.isBlindModeEnabled();
+        boolean blind = screening.isBlindModeActive(vacancy);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
 

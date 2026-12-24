@@ -77,7 +77,7 @@ class ApplicationScreeningOrchestratorTest {
 
         orchestrator.screen(appId, false);
 
-        verify(scoreRecorder).recordFailure(appId, tenantId, "No CV");
+        verify(scoreRecorder).recordFailure(appId, "No CV");
         verifyNoInteractions(aiScreeningClient);
     }
 
@@ -93,10 +93,10 @@ class ApplicationScreeningOrchestratorTest {
         when(contextLoader.isWithdrawn(appId)).thenReturn(false).thenReturn(true);
 
         orchestrator.screen(appId, true);
-        verify(scoreRecorder).recordSuccess(appId, tenantId, response);
+        verify(scoreRecorder).recordSuccess(appId, response);
 
         orchestrator.screen(appId, true);
-        verify(scoreRecorder).recordSuccess(appId, tenantId, response);
+        verify(scoreRecorder).recordSuccess(appId, response);
     }
 
     @Test
@@ -106,7 +106,7 @@ class ApplicationScreeningOrchestratorTest {
 
         orchestrator.screen(appId, false);
 
-        verify(scoreRecorder).recordFailure(eq(appId), eq(tenantId), contains("empty response"));
+        verify(scoreRecorder).recordFailure(eq(appId), contains("empty response"));
         assertNoPiiLogged(output);
     }
 
@@ -118,7 +118,7 @@ class ApplicationScreeningOrchestratorTest {
 
         orchestrator.screen(appId, false);
 
-        verify(scoreRecorder).recordFailure(appId, tenantId, "AI screening service returned HTTP 502.");
+        verify(scoreRecorder).recordFailure(appId, "AI screening service returned HTTP 502.");
         assertNoPiiLogged(output);
     }
 
@@ -129,7 +129,7 @@ class ApplicationScreeningOrchestratorTest {
 
         orchestrator.screen(appId, false);
 
-        verify(scoreRecorder).recordFailure(appId, tenantId, "AI screening service unavailable.");
+        verify(scoreRecorder).recordFailure(appId, "AI screening service unavailable.");
         assertNoPiiLogged(output);
     }
 
@@ -140,8 +140,8 @@ class ApplicationScreeningOrchestratorTest {
 
         orchestrator.screen(appId, false);
 
-        verify(scoreRecorder).recordFailure(eq(appId), eq(tenantId), contains("Unexpected screening error"));
-        verify(scoreRecorder, never()).recordSuccess(any(), any(), any());
+        verify(scoreRecorder).recordFailure(eq(appId), contains("Unexpected screening error"));
+        verify(scoreRecorder, never()).recordSuccess(any(), any());
         assertNoPiiLogged(output);
     }
 

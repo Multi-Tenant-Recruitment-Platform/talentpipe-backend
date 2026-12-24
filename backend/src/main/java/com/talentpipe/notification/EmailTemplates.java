@@ -21,6 +21,7 @@ final class EmailTemplates {
             case PASSWORD_RESET -> passwordReset(event);
             case INVITATION -> invitation(event);
             case APPLICATION_WITHDRAWN -> applicationWithdrawn(event);
+            case APPLICATION_REJECTED -> applicationRejected(event);
         };
     }
 
@@ -65,6 +66,19 @@ final class EmailTemplates {
                         + "<p>A candidate has withdrawn an application from your hiring workspace.</p>"
                         + "<p>Open TalentPipe to review the updated application status.</p>");
         return new EmailMessage(event.recipient(), "Candidate application withdrawn", html);
+    }
+
+    private static EmailMessage applicationRejected(NotificationRequestedEvent event) {
+        String job = event.about() == null || event.about().isBlank()
+                ? "the job" : "<strong>" + escape(event.about()) + "</strong>";
+        String html = layout(
+                "An update on your application",
+                greeting(event.recipientName())
+                        + "<p>Thank you for applying for " + job + ". After reviewing your application, the "
+                        + "hiring team has decided not to take it further.</p>"
+                        + "<p>We wish you every success in your search.</p>"
+                        + button(event.link(), "View my applications"));
+        return new EmailMessage(event.recipient(), "An update on your application", html);
     }
 
     // ------------------------------------------------------------------ util

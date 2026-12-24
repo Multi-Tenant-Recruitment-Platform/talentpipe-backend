@@ -105,8 +105,9 @@ class RecruiterScreeningServiceTest {
         assertThat(first.screening().summary()).doesNotContain("University of Moratuwa");
 
         ScoredApplicationResponse second = result.content().get(1);
-        assertThat(second.applicant().name()).isEqualTo("Nimali Silva");
-        assertThat(second.applicant().email()).isEqualTo("nimali@mail.test");
+        // Shortlisting is not Onboard: the identity stays hidden (BR-9).
+        assertThat(second.applicant().name()).startsWith("Anonymous Applicant #");
+        assertThat(second.applicant().email()).isNull();
         assertThat(second.screening().status()).isNull();
     }
 

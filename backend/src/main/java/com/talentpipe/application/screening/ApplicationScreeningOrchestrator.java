@@ -44,7 +44,7 @@ public class ApplicationScreeningOrchestrator {
         }
         CvResolutionResult resolution = cvTextResolver.resolveText(context);
         if (resolution instanceof CvResolutionResult.Unavailable unavailable) {
-            scoreRecorder.recordFailure(applicationId, context.tenantId(), unavailable.reason());
+            scoreRecorder.recordFailure(applicationId, unavailable.reason());
             return;
         }
         String cvText = ((CvResolutionResult.Ready) resolution).text();
@@ -53,7 +53,6 @@ public class ApplicationScreeningOrchestrator {
 
     private void evaluateWithAi(ScreeningContext context, String cvText, boolean bypassCache) {
         UUID applicationId = context.applicationId();
-        UUID tenantId = context.tenantId();
         try {
             AiScreeningRequest request = new AiScreeningRequest(
                     cvText,
@@ -63,25 +62,25 @@ public class ApplicationScreeningOrchestrator {
                     bypassCache);
             AiScreeningResponse response = aiScreeningClient.screen(request);
             if (response == null) {
-                scoreRecorder.recordFailure(applicationId, tenantId, "AI screening service returned an empty response.");
+                scoreRecorder.recordFailure(applicationId, "AI screening service returned an empty response.");
                 return;
             }
             if (!contextLoader.isWithdrawn(applicationId)) {
-                scoreRecorder.recordSuccess(applicationId, tenantId, response);
+                scoreRecorder.recordSuccess(applicationId, response);
             }
         } catch (HttpStatusCodeException ex) {
             int status = ex.getStatusCode().value();
             log.warn("AI screening failed with HTTP {} for application {}", status, applicationId);
-            scoreRecorder.recordFailure(applicationId, tenantId, "AI screening service returned HTTP " + status + ".");
+            scoreRecorder.recordFailure(applicationId, "AI screening service returned HTTP " + status + ".");
         } catch (RestClientException ex) {
             log.warn("AI screening service unreachable for application {}: {}",
                     applicationId, ex.getClass().getSimpleName());
-            scoreRecorder.recordFailure(applicationId, tenantId, "AI screening service unavailable.");
+            scoreRecorder.recordFailure(applicationId, "AI screening service unavailable.");
         } catch (RuntimeException ex) {
             String correlationId = UUID.randomUUID().toString();
             log.error("Unexpected screening error [correlationId={}, applicationId={}]",
                     correlationId, applicationId, ex);
-            scoreRecorder.recordFailure(applicationId, tenantId,
+            scoreRecorder.recordFailure(applicationId,
                     "Unexpected screening error (ref: " + correlationId + ").");
         }
     }

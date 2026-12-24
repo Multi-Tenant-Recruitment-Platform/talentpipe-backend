@@ -95,7 +95,8 @@ public class Application extends BaseEntity {
      * The older status change (candidate withdrawal, {@code PATCH .../status}).
      * Keeps the review status in step, so the dashboard agrees with what the
      * candidate sees: a rejection, shortlisting or withdrawal is a decision;
-     * moving back to APPLIED or IN_REVIEW is not, and leaves the review alone.
+     * moving back to APPLIED or IN_REVIEW is not, and leaves the review alone —
+     * except that a rejection taken back waits for manual review again.
      *
      * @param actorUserId the recruiter who decided; null for the candidate's own withdrawal
      */
@@ -108,6 +109,11 @@ public class Application extends BaseEntity {
             case WITHDRAWN -> ReviewStatus.WITHDRAWN;
             case APPLIED, IN_REVIEW -> null;
         };
+        if (status == ApplicationStatus.IN_REVIEW && reviewStatus == ReviewStatus.REJECTED) {
+            this.reviewStatus = ReviewStatus.MANUAL_REVIEW;
+            this.decidedAt = null;
+            this.decidedBy = null;
+        }
         if (decided != null) {
             this.reviewStatus = decided;
             if (actorUserId != null) {
@@ -125,6 +131,11 @@ public class Application extends BaseEntity {
     /** Puts a new application at the first stage of its vacancy's pipeline. */
     public void startAt(UUID firstStageId) {
         this.currentStageId = firstStageId;
+    }
+
+    /** Shortlisting by status puts the applicant where "send to interview" would. */
+    public void moveToInterviewStage(UUID interviewStageId) {
+        this.currentStageId = interviewStageId;
     }
 
     /**
@@ -149,7 +160,8 @@ public class Application extends BaseEntity {
 
     /**
      * Records the verdict of a screening. A decision a person has already
-     * taken stands; only an application still waiting is moved.
+     * taken stands; only an application still waiting is moved. The candidate
+     * sees an advance as "Shortlisted" and a rejection as "Rejected".
      *
      * @param screeningStageId the vacancy's screening stage, if it has one
      * @return whether the review status changed
@@ -159,6 +171,11 @@ public class Application extends BaseEntity {
             return false;
         }
         this.reviewStatus = verdict;
+        if (verdict == ReviewStatus.REJECTED) {
+            this.status = ApplicationStatus.REJECTED;
+        } else if (verdict == ReviewStatus.AUTO_ADVANCED) {
+            this.status = ApplicationStatus.SHORTLISTED;
+        }
         if (screeningStageId != null) {
             this.currentStageId = screeningStageId;
         }

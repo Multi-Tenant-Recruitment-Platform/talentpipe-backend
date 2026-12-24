@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.talentpipe.application.dto.UpdateApplicationStatusRequest;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationStatus;
+import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.event.ApplicationSubmittedEvent;
 import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.auth.entity.User;
@@ -18,13 +21,17 @@ import com.talentpipe.auth.entity.UserStatus;
 import com.talentpipe.auth.repository.UserRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.DuplicateResourceException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.job.dto.VacancyApplicationTarget;
+import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.repository.JobVacancyRepository;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyApplicationGate;
 import com.talentpipe.notification.event.NotificationRequestedEvent;
+import com.talentpipe.pipeline.entity.StageType;
 import com.talentpipe.security.Permission;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +40,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -49,6 +58,8 @@ class ApplicationServiceTest {
     @Mock private VacancyAccess vacancyAccess;
     @Mock private UserRepository userRepository;
     @Mock private ApplicationEventPublisher events;
+    @Mock private ApplicationHistoryRecorder history;
+    @Mock private RejectionNotifier rejections;
 
     private ApplicationService service;
     private UUID candidateId;
@@ -58,7 +69,8 @@ class ApplicationServiceTest {
     @BeforeEach
     void setUp() {
         service = new ApplicationService(applicationRepository, candidateRepository, candidateCvService,
-                vacancyApplicationGate, vacancyRepository, vacancyAccess, userRepository, events);
+                vacancyApplicationGate, vacancyRepository, vacancyAccess, userRepository, events,
+                history, rejections);
         candidateId = UUID.randomUUID();
         jobId = UUID.randomUUID();
         memberId = UUID.randomUUID();
@@ -245,7 +257,7 @@ class ApplicationServiceTest {
                 .thenReturn(Optional.of(application));
 
         assertThatThrownBy(() -> service.withdraw(candidateId, jobId))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("cannot be withdrawn");
     }
 
@@ -294,16 +306,92 @@ class ApplicationServiceTest {
         ApplicantViewer viewer = seesAll();
         assertThatThrownBy(() -> service.updateStatus(viewer, jobId,
                 withdrawRequest))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(BusinessRuleException.class);
 
         application.changeStatus(ApplicationStatus.WITHDRAWN);
         assertThatThrownBy(() -> service.updateStatus(viewer, jobId,
                 rejectRequest))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(BusinessRuleException.class);
 
         application.changeStatus(ApplicationStatus.APPLIED);
         assertThat(service.updateStatus(viewer, jobId, shortlistRequest).status())
                 .isEqualTo(ApplicationStatus.SHORTLISTED.name());
+    }
+
+    private Application stored(ApplicationStatus status) {
+        Application application = application();
+        application.changeStatus(status);
+        when(applicationRepository.findById(jobId)).thenReturn(Optional.of(application));
+        return application;
+    }
+
+    @Test
+    void rejecting_tellsTheCandidate_once() {
+        Application application = stored(ApplicationStatus.APPLIED);
+        when(applicationRepository.save(application)).thenReturn(application);
+        UpdateApplicationStatusRequest reject = new UpdateApplicationStatusRequest(ApplicationStatus.REJECTED);
+
+        service.updateStatus(seesAll(), jobId, reject);
+        // A double click, or a retry after a lost response.
+        service.updateStatus(seesAll(), jobId, reject);
+
+        verify(rejections).notifyRejected(eq(application), any());
+        verify(applicationRepository).save(application);
+    }
+
+    @Test
+    void shortlisting_movesTheApplicantToTheFirstInterviewStage() {
+        Application application = stored(ApplicationStatus.APPLIED);
+        when(applicationRepository.save(application)).thenReturn(application);
+        UUID interviewStage = UUID.randomUUID();
+        JobStage interview = mock(JobStage.class);
+        when(interview.getId()).thenReturn(interviewStage);
+        when(history.firstStageOfType(jobId, StageType.INTERVIEW)).thenReturn(Optional.of(interview));
+
+        service.updateStatus(seesAll(), jobId, new UpdateApplicationStatusRequest(ApplicationStatus.SHORTLISTED));
+
+        assertThat(application.getCurrentStageId()).isEqualTo(interviewStage);
+        verify(rejections, never()).notifyRejected(any(), any());
+    }
+
+    @Test
+    void aDecisionOnAStaleCopy_isRefused() {
+        stored(ApplicationStatus.APPLIED);
+        ApplicantViewer viewer = seesAll();
+        UpdateApplicationStatusRequest stale = new UpdateApplicationStatusRequest(ApplicationStatus.REJECTED, 7L);
+
+        assertThatThrownBy(() -> service.updateStatus(viewer, jobId, stale))
+                .isInstanceOf(ConcurrentUpdateException.class);
+        verify(applicationRepository, never()).save(any());
+    }
+
+    /** The AI's rejection is a suggestion a person can overrule. */
+    @Test
+    void anAiRejection_canBeOverruledByShortlisting() {
+        Application application = application();
+        application.applyScreening(ReviewStatus.REJECTED, UUID.randomUUID());
+        when(applicationRepository.findById(jobId)).thenReturn(Optional.of(application));
+        when(applicationRepository.save(application)).thenReturn(application);
+
+        service.updateStatus(seesAll(), jobId, new UpdateApplicationStatusRequest(ApplicationStatus.SHORTLISTED));
+
+        assertThat(application.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(application.getDecidedBy()).isEqualTo(memberId);
+        verify(rejections, never()).notifyRejected(any(), any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ApplicationStatus.class, names = {"IN_REVIEW", "SHORTLISTED", "REJECTED"})
+    void goingBackToApplied_isRefused(ApplicationStatus from) {
+        stored(from);
+        ApplicantViewer viewer = seesAll();
+        UpdateApplicationStatusRequest request = new UpdateApplicationStatusRequest(ApplicationStatus.APPLIED);
+
+        assertThatThrownBy(() -> service.updateStatus(viewer, jobId, request))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("cannot be changed to");
+        verify(applicationRepository, never()).save(any());
     }
 
     /** Fixture applications belong to the tenant {@code candidateId}, to vacancy {@code jobId}. */

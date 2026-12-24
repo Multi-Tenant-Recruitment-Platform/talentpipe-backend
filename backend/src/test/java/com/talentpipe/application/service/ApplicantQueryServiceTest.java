@@ -15,6 +15,7 @@ import com.talentpipe.application.dto.ApplicantSummary;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.job.entity.JobVacancy;
+import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
 import java.sql.ResultSet;
@@ -37,7 +38,8 @@ class ApplicantQueryServiceTest {
 
     private final VacancyAccess vacancyAccess = mock(VacancyAccess.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-    private final ApplicantQueryService service = new ApplicantQueryService(vacancyAccess, jdbc);
+    private final JobScreeningFacade screening = mock(JobScreeningFacade.class);
+    private final ApplicantQueryService service = new ApplicantQueryService(vacancyAccess, jdbc, screening);
 
     private final UUID jobId = UUID.randomUUID();
     private final VacancyViewer viewer = new VacancyViewer(UUID.randomUUID(), UUID.randomUUID(), true);
@@ -136,7 +138,7 @@ class ApplicantQueryServiceTest {
 
     @Test
     void inBlindMode_theSearchIsIgnored_andRowsShowOnlyTheArrivalNumber() throws SQLException {
-        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+        when(screening.isBlindModeActive(vacancy)).thenReturn(true);
         UUID stageId = UUID.randomUUID();
         when(rs.getObject("stage_id", UUID.class)).thenReturn(stageId);
         when(rs.getString("stage_name")).thenReturn("Interview");

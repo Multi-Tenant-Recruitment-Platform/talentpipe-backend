@@ -30,6 +30,33 @@ class ApplicationReviewTest {
         assertThat(application.getCurrentStageId()).isEqualTo(screeningStage);
     }
 
+    /** The candidate's page shows the status, so a verdict must reach it (BR-3). */
+    @Test
+    void aScreeningVerdict_isAlsoWhatTheCandidateSees() {
+        Application rejected = application();
+        rejected.applyScreening(ReviewStatus.REJECTED, screeningStage);
+        assertThat(rejected.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+
+        Application advanced = application();
+        advanced.applyScreening(ReviewStatus.AUTO_ADVANCED, screeningStage);
+        assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+
+        Application waiting = application();
+        waiting.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStage);
+        assertThat(waiting.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
+    }
+
+    @Test
+    void aRejectionTakenBack_waitsForManualReviewAgain() {
+        Application application = application();
+        application.changeStatus(ApplicationStatus.REJECTED, UUID.randomUUID(), Instant.now());
+
+        application.changeStatus(ApplicationStatus.IN_REVIEW, UUID.randomUUID(), Instant.now());
+
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.MANUAL_REVIEW);
+        assertThat(application.getDecidedBy()).isNull();
+    }
+
     @Test
     void screening_neverOverwritesADecision_aRecruiterAlreadyTook() {
         Application application = application();
