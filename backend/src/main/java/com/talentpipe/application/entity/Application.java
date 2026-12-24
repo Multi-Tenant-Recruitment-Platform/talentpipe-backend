@@ -181,9 +181,10 @@ public class Application extends BaseEntity {
      * Records the verdict of a screening. A decision a person has already
      * taken stands; only an application still waiting is moved.
      *
-     * <p>The candidate-facing status moves with the verdict too: an
-     * auto-advanced candidate is shortlisted, one below the auto threshold is
-     * in review, and one below the manual threshold is rejected.</p>
+     * <p>The candidate-facing status moves with the verdict for manual review
+     * and rejection. An auto-advanced applicant keeps their existing status:
+     * only a person shortlisting them advances that status, so blind mode
+     * stays masked until a recruiter chooses them.</p>
      *
      * @param screeningStageId the vacancy's screening stage, if it has one
      * @return whether the review status changed
@@ -194,7 +195,6 @@ public class Application extends BaseEntity {
         }
         this.reviewStatus = verdict;
         this.status = switch (verdict) {
-            case AUTO_ADVANCED -> ApplicationStatus.SHORTLISTED;
             case MANUAL_REVIEW -> ApplicationStatus.IN_REVIEW;
             case REJECTED -> ApplicationStatus.REJECTED;
             default -> this.status;
