@@ -3,6 +3,7 @@ package com.talentpipe.common.util;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -45,7 +46,7 @@ class AbstractFileValidatorTest {
     void rejectsNullFile() {
         ConcreteValidator validator = new ConcreteValidator();
         assertThatThrownBy(() -> validator.validate(null))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Test file file is empty");
     }
 
@@ -54,7 +55,7 @@ class AbstractFileValidatorTest {
         ConcreteValidator validator = new ConcreteValidator();
         MockMultipartFile file = new MockMultipartFile("f", "test.png", "image/png", new byte[0]);
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Test file file is empty");
     }
 
@@ -63,7 +64,7 @@ class AbstractFileValidatorTest {
         ConcreteValidator validator = new ConcreteValidator();
         MockMultipartFile file = new MockMultipartFile("f", "test.png", "image/png", new byte[2048]);
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("exceeds the maximum limit");
     }
 
@@ -148,7 +149,7 @@ class AbstractFileValidatorTest {
             }
         };
         assertThatThrownBy(() -> validator.readHeaderBytes(faultyFile, 4))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Could not read Test file file header");
     }
 }

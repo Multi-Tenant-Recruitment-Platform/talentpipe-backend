@@ -1,5 +1,6 @@
 package com.talentpipe.common.util;
 
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
 import java.util.Locale;
 import java.util.Set;
@@ -17,7 +18,7 @@ public abstract class AbstractFileValidator {
      * Executes the standardized validation pipeline.
      *
      * @param file uploaded file to validate
-     * @throws IllegalArgumentException if the file is empty or exceeds the size limit
+     * @throws InvalidRequestException if the file is empty or exceeds the size limit
      * @throws UnsupportedMediaException if the file type or extension is unsupported
      */
     public final void validate(MultipartFile file) {
@@ -43,7 +44,7 @@ public abstract class AbstractFileValidator {
 
     private void ensureNotNullOrEmpty(MultipartFile file) {
         if (file == null || file.isEmpty() || file.getSize() == 0) {
-            throw new IllegalArgumentException(getDescriptor() + " file is empty. Please select a valid file.");
+            throw new InvalidRequestException(getDescriptor() + " file is empty. Please select a valid file.");
         }
     }
 
@@ -51,7 +52,7 @@ public abstract class AbstractFileValidator {
         long maxSize = getMaxSizeBytes();
         if (file.getSize() > maxSize) {
             long maxMb = maxSize / (1024 * 1024);
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     getDescriptor() + " file exceeds the maximum limit of " + maxMb + " MB.");
         }
     }
@@ -88,7 +89,7 @@ public abstract class AbstractFileValidator {
         try (java.io.InputStream in = file.getInputStream()) {
             return in.readNBytes(count);
         } catch (java.io.IOException e) {
-            throw new IllegalArgumentException("Could not read " + getDescriptor() + " file header.", e);
+            throw new IllegalStateException("Could not read " + getDescriptor() + " file header.", e);
         }
     }
 
