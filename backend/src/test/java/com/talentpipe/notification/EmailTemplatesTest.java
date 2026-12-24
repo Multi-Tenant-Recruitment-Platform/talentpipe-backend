@@ -20,4 +20,25 @@ class EmailTemplatesTest {
         assertThat(message.to()).isEqualTo("user@example.com");
         assertThat(message.html()).contains("&lt;Admin&gt;").doesNotContain("<Admin>");
     }
+
+    @org.junit.jupiter.api.Test
+    void rejectionEmail_namesTheJobEscaped_andNeverShowsTheScore() {
+        NotificationRequestedEvent event = NotificationRequestedEvent.forCandidate(
+                NotificationType.APPLICATION_REJECTED,
+                "kasun@example.com",
+                "",
+                "Kasun Perera",
+                "<script>alert('x')</script> Engineer & Co");
+
+        EmailMessage message = EmailTemplates.render(event);
+
+        assertThat(message.to()).isEqualTo("kasun@example.com");
+        assertThat(message.html())
+                .contains("Kasun Perera")
+                .contains("Engineer &amp; Co")
+                .doesNotContain("<script>")
+                .doesNotContain("69")
+                .doesNotContain("score")
+                .doesNotContain("AI");
+    }
 }

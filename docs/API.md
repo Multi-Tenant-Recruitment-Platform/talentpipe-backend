@@ -278,6 +278,15 @@ screening questions.
 Results are read live on every request — a publish, edit or close is visible on
 the very next call.
 
+### AI screening decisions
+
+New applications to a vacancy with AI screening enabled are scored asynchronously after submission and acted on automatically:
+
+- At or above the vacancy's auto threshold (default `80`): the applicant becomes `AUTO_ADVANCED` and moves to the first interview stage. If that interview round has no scorecard yet (V32), the applicant stays in the screening stage with `heldForScorecard` in the history until a recruiter advances them once the scorecard is defined.
+- From the manual threshold up to, but below, auto (default `70–79`): the applicant waits in `MANUAL_REVIEW` in the screening stage.
+- Below the manual threshold: the applicant is rejected (`REJECTED`) and receives exactly one email naming the vacancy. The email never mentions the AI score, escapes the job title, is sent only after the rejection commits, and is not recorded in the tenant-scoped `notifications` table (candidate mail carries no tenant/user row).
+- Withdrawn applications are never changed, scored or emailed by screening. Boundaries are inclusive on the upper band: `69` rejects, `70` and `79` wait for manual review, `80` auto-advances.
+
 ## Error model
 
 Every failure returns the uniform envelope:
