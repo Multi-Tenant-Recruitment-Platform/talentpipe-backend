@@ -189,7 +189,6 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         // Moving the held 80+ applicant to interview records the recruiter's decision.
         List<Map<String, Object>> stages = stagesOf(acme.adminToken(), jobId).getBody();
         Object interviewStage = stageOf(stages, "INTERVIEW");
-        Object onboardStage = stageOf(stages, "ONBOARD");
         assertThat(saveScorecard(acme.adminToken(), jobId, interviewStage, "Problem solving").getStatusCode())
                 .isEqualTo(HttpStatus.OK);
         ResponseEntity<Map<String, Object>> movedToInterview = call(HttpMethod.PATCH,
@@ -207,14 +206,30 @@ class ScreeningWorkflowIntegrationTest extends AbstractJobIntegrationTest {
         assertMaskedReview(review(acme.adminToken(), appId));
         assertMaskedScreeningRow(listApplications(acme.adminToken(), jobId, "").get(0));
         assertMaskedApplicantRow(applicantsPage(acme.adminToken(), jobId).get(0));
+    }
 
-        // Onboard reveals the real identity in review, the screening list and the applicant list.
-        long interviewVersion = ((Number) interviewApplication.get("version")).longValue();
-        ResponseEntity<Map<String, Object>> movedToOnboard = call(HttpMethod.PATCH,
+    @Test
+    void blindMode_revealsIdentityAtOnboardInReviewAndLists() {
+        Workspace acme = newWorkspace("Acme");
+        Object blindTemplate = createTemplate(acme, false, true);
+        Map<String, Object> body = completeVacancy("Blind Engineer");
+        body.put("status", "PUBLISHED");
+        body.put("aiScreeningEnabled", true);
+        body.put("pipelineTemplateId", blindTemplate);
+        Object jobId = create(acme.adminToken(), body).get("id");
+
+        String candidate = registerCandidateWithCv("Kasun Perera", "kasun.blind@mail.test", "blind-cv");
+        String appId = apply(candidate, jobId);
+        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(
+                (Map<String, Object>) listApplications(acme.adminToken(), jobId, "").get(0).get("screening"))
+                .containsEntry("status", "SCORED"));
+
+        List<Map<String, Object>> stages = stagesOf(acme.adminToken(), jobId).getBody();
+        Object onboardStage = stageOf(stages, "ONBOARD");
+        ResponseEntity<Map<String, Object>> moved = call(HttpMethod.PATCH,
                 "/api/v1/applications/" + appId + "/stage", acme.adminToken(),
-                Map.of("stageId", onboardStage, "version", interviewVersion));
-        assertThat(movedToOnboard.getStatusCode()).as("move: %s", movedToOnboard.getBody())
-                .isEqualTo(HttpStatus.OK);
+                Map.of("stageId", onboardStage, "version", applicationVersion(appId)));
+        assertThat(moved.getStatusCode()).as("move: %s", moved.getBody()).isEqualTo(HttpStatus.OK);
         assertThat((Map<String, Object>) review(acme.adminToken(), appId).get("candidate"))
                 .containsEntry("name", "Kasun Perera")
                 .containsEntry("email", "kasun.blind@mail.test")

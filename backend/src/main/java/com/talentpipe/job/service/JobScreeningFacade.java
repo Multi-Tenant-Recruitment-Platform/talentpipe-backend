@@ -78,7 +78,6 @@ public class JobScreeningFacade {
      * Effective blind mode for an authorized vacancy: either the vacancy's own
      * setting or the company-wide blind screening switch turns it on.
      */
-    @Transactional(readOnly = true)
     public boolean effectiveBlindMode(UUID tenantId, boolean vacancyBlindModeEnabled) {
         return vacancyBlindModeEnabled || tenantService.getSettings(tenantId).blindScreeningEnabled();
     }

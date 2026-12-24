@@ -66,29 +66,13 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         awaitScreened(applicationId);
 
         Map<String, Object> board = board(company.adminToken(), jobId, "?includeInactive=true");
-        assertThat(board).containsEntry("jobId", jobId.toString()).containsEntry("blind", true);
-        assertThat(map(board, "thresholds")).containsEntry("auto", 80).containsEntry("manual", 70)
-                .containsEntry("fromPipeline", true);
         List<Map<String, Object>> stages = list(board, "stages");
         assertThat(stages).extracting(stage -> stage.get("type"))
                 .containsExactly("POST_APPLICATION", "SCREENING", "INTERVIEW", "ONBOARD");
         Map<String, Object> screeningStage = stage(stages, "SCREENING");
         Map<String, Object> interviewStage = stage(stages, "INTERVIEW");
         Map<String, Object> onboardStage = stage(stages, "ONBOARD");
-        assertBoardColumns(board, screeningStage, interviewStage);
-
-        List<Map<String, Object>> cards = list(board, "cards");
-        assertThat(cards).hasSize(1);
-        Map<String, Object> card = cards.get(0);
-        assertThat(card).containsEntry("applicationId", applicationId)
-                .containsEntry("candidateName", "Applicant #1")
-                .containsEntry("score", 80)
-                .containsEntry("scoreStatus", "SCORED")
-                .containsEntry("reviewStatus", "AUTO_ADVANCED")
-                .containsEntry("stageId", screeningStage.get("id"));
-        assertThat(card.get("appliedAt")).isNotNull();
-        assertThat(card.get("stageEnteredAt")).isNotNull();
-        long version = ((Number) card.get("version")).longValue();
+        long version = assertHeldBoard(board, jobId, applicationId, screeningStage, interviewStage);
 
         // Define the interview scorecard; the board now marks the round ready.
         saveScorecard(company.adminToken(), jobId, (String) interviewStage.get("id"));
@@ -255,11 +239,27 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
     private record Candidate(String fullName, String email, String token) {
     }
 
-    private static void assertBoardColumns(Map<String, Object> board, Map<String, Object> screeningStage,
-                                           Map<String, Object> interviewStage) {
+    private static long assertHeldBoard(Map<String, Object> board, Object jobId, Object applicationId,
+                                         Map<String, Object> screeningStage,
+                                         Map<String, Object> interviewStage) {
+        assertThat(board).containsEntry("jobId", jobId.toString()).containsEntry("blind", true);
+        assertThat(map(board, "thresholds")).containsEntry("auto", 80).containsEntry("manual", 70)
+                .containsEntry("fromPipeline", true);
+        List<Map<String, Object>> cards = list(board, "cards");
+        assertThat(cards).hasSize(1);
+        Map<String, Object> card = cards.get(0);
+        assertThat(card).containsEntry("applicationId", applicationId)
+                .containsEntry("candidateName", "Applicant #1")
+                .containsEntry("score", 80)
+                .containsEntry("scoreStatus", "SCORED")
+                .containsEntry("reviewStatus", "AUTO_ADVANCED")
+                .containsEntry("stageId", screeningStage.get("id"));
+        assertThat(card.get("appliedAt")).isNotNull();
+        assertThat(card.get("stageEnteredAt")).isNotNull();
         assertThat(screeningStage).containsEntry("count", 1).containsEntry("scorecardDefined", null);
         assertThat(interviewStage).containsEntry("scorecardDefined", false);
         assertThat(board).containsEntry("inactiveCount", 0);
+        return ((Number) card.get("version")).longValue();
     }
 
     private Map<String, Object> review(String token, Object applicationId) {
