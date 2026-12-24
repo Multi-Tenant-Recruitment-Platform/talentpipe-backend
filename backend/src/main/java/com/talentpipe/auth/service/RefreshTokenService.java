@@ -57,16 +57,15 @@ public class RefreshTokenService {
         // 1. Cryptographic validation (signature, expiry, REFRESH type).
         UUID userId = jwtTokenProvider.parseRefreshToken(rawToken);
 
-        // 2. Server-side state validation against the stored hash.
+        // 2. Server-side state validation against the stored hash. Spending the token
+        //    is part of the check, so the same one brought twice at once works once.
         RefreshToken stored = refreshTokenRepository.findByTokenHash(sha256(rawToken))
                 .orElseThrow(() -> new InvalidTokenException("Unknown refresh token"));
         Instant now = Instant.now();
-        if (stored.isRevoked() || stored.isExpired(now)) {
+        if (stored.isExpired(now) || refreshTokenRepository.revokeIfActive(stored.getId(), now) == 0) {
             throw new InvalidTokenException("Refresh token revoked or expired");
         }
 
-        // 3. Consume: rotation revokes the old token before a new one is issued.
-        stored.revoke(now);
         return userId;
     }
 
