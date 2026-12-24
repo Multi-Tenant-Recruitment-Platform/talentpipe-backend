@@ -147,9 +147,7 @@ public class Application extends BaseEntity {
         this.decidedBy = actorUserId;
     }
 
-    /**
-     * Whether the application can still move: not rejected and not withdrawn.
-     */
+    /** Whether the application can still move: not rejected and not withdrawn. */
     public boolean isInTheRunning() {
         return reviewStatus != ReviewStatus.REJECTED && reviewStatus != ReviewStatus.WITHDRAWN;
     }
