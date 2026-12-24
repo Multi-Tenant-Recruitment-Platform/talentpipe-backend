@@ -73,6 +73,7 @@ public class ApplicantReviewService {
     private final CandidateCvRepository cvs;
     private final CandidateCvService cvService;
     private final NamedParameterJdbcTemplate jdbc;
+    private final StageScorecards scorecards;
 
     @SuppressWarnings("java:S107") // the panel draws on each of these once
     public ApplicantReviewService(ApplicationRepository applications, VacancyAccess vacancyAccess,
@@ -80,7 +81,7 @@ public class ApplicantReviewService {
                                   JobScreeningCriteriaRepository criteria, JobStageRepository stages,
                                   ApplicationStageEventRepository events, UserRepository users,
                                   CandidateCvRepository cvs, CandidateCvService cvService,
-                                  NamedParameterJdbcTemplate jdbc) {
+                                  NamedParameterJdbcTemplate jdbc, StageScorecards scorecards) {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
         this.candidates = candidates;
@@ -92,6 +93,7 @@ public class ApplicantReviewService {
         this.cvs = cvs;
         this.cvService = cvService;
         this.jdbc = jdbc;
+        this.scorecards = scorecards;
     }
 
     @Transactional(readOnly = true)
@@ -107,6 +109,8 @@ public class ApplicantReviewService {
      * @param version the version the recruiter was looking at
      * @throws ConcurrentUpdateException (409) when the application changed since
      * @throws BusinessRuleException     (422) unless it is waiting for manual review
+     * @throws com.talentpipe.common.exception.ScorecardRequiredException (422 {@code SCORECARD_REQUIRED})
+     *         the first interview round has no scorecard yet
      */
     @Transactional
     public ApplicantReview advanceToInterview(VacancyViewer viewer, UUID actorUserId, UUID applicationId,
@@ -122,10 +126,12 @@ public class ApplicantReviewService {
         }
         UUID fromStage = application.getCurrentStageId();
         ReviewStatus fromReview = application.getReviewStatus();
-        UUID interviewStage = stages.findAllByJobIdOrderByPositionAsc(application.getJobId()).stream()
+        JobStage firstInterview = stages.findAllByJobIdOrderByPositionAsc(application.getJobId()).stream()
                 .filter(stage -> stage.getStageType() == StageType.INTERVIEW)
-                .map(JobStage::getId)
                 .findFirst().orElse(null);
+        // Nobody enters an interview round before its scorecard is defined.
+        scorecards.requireDefinedBeforeEntering(firstInterview);
+        UUID interviewStage = firstInterview == null ? null : firstInterview.getId();
         Instant now = Instant.now();
         application.advanceToInterview(interviewStage, actorUserId, now);
         applications.saveAndFlush(application);

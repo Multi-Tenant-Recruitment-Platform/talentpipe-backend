@@ -3,8 +3,10 @@ package com.talentpipe.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,6 +33,7 @@ import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
+import com.talentpipe.common.exception.ScorecardRequiredException;
 import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
@@ -70,8 +73,10 @@ class ApplicantReviewServiceTest {
     private final CandidateCvService cvService = mock(CandidateCvService.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
 
+    private final StageScorecards scorecards = mock(StageScorecards.class);
+
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
-            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc);
+            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc, scorecards);
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID jobId = UUID.randomUUID();
@@ -271,6 +276,25 @@ class ApplicantReviewServiceTest {
         assertThat(line.getValue().getEventType()).isEqualTo(StageEventType.ADVANCED);
         assertThat(line.getValue().getFromStageId()).isEqualTo(screeningStageId);
         assertThat(line.getValue().getActorUserId()).isEqualTo(actor);
+    }
+
+    @Test
+    void anInterviewRoundWithoutAScorecard_takesNobody_andNothingChanges() {
+        application.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStageId);
+        UUID applicationId = application.getId();
+        UUID actor = UUID.randomUUID();
+        doThrow(new ScorecardRequiredException(interviewStageId))
+                .when(scorecards).requireDefinedBeforeEntering(argThat(stage -> interviewStageId.equals(stage.getId())));
+
+        assertThatThrownBy(() -> service.advanceToInterview(viewer, actor, applicationId, 0))
+                .isInstanceOf(ScorecardRequiredException.class)
+                .hasMessage("The scorecard for this interview has not been defined yet; "
+                        + "please define it before advancing candidates to the interview stage.");
+
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.MANUAL_REVIEW);
+        assertThat(application.getCurrentStageId()).isEqualTo(screeningStageId);
+        verify(applications, never()).saveAndFlush(any());
+        verify(events, never()).save(any());
     }
 
     @Test
