@@ -52,9 +52,6 @@ import org.springframework.web.client.ResourceAccessException;
  *
  * <p>The AI service is a stand-in for the adapter of MRP-359, behind the same
  * {@link CvTextExtractor} port.</p>
- *
- * <p>A CV is replaced here by removing it and then uploading the next one, as two
- * requests.</p>
  */
 @Import(CvExtractionFlowIntegrationTest.ExtractorConfig.class)
 class CvExtractionFlowIntegrationTest extends AbstractJobIntegrationTest {
@@ -243,6 +240,21 @@ class CvExtractionFlowIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(cvOf(firstApplication)).isEqualTo(firstCv);
     }
 
+    /** What the profile page does when a candidate picks a new file over the old one. */
+    @Test
+    void aCv_canBeReplacedInOneSave_andTheOldOneIsKeptAsAnEarlierVersion() {
+        upload("first.pdf", "first");
+        UUID firstCv = activeCv();
+
+        ResponseEntity<String> replaced = upload("second.pdf", "second");
+
+        assertThat(replaced.getStatusCode()).as(replaced.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(activeCv()).isNotEqualTo(firstCv);
+        assertThat(jdbc.queryForList("SELECT file_name, version, is_active FROM candidate_cvs ORDER BY version"))
+                .extracting(cv -> cv.get("file_name") + " v" + cv.get("version") + " " + cv.get("is_active"))
+                .containsExactly("first.pdf v1 false", "second.pdf v2 true");
+    }
+
     @Test
     void aCandidateWithoutACv_canStillApply() {
         Workspace acme = newWorkspace("Acme");
@@ -259,6 +271,74 @@ class CvExtractionFlowIntegrationTest extends AbstractJobIntegrationTest {
         removeCv();
 
         assertThat(cvOf(apply(job))).isNull();
+    }
+
+    // ------------------------------------------- the CV sent with an application
+
+    /** What the apply form does: the CV picked there is the one the hiring team gets. */
+    @Test
+    void aCvSentWithTheApplication_isTheOneScreened_andLeavesTheProfileAlone() {
+        Object job = createPublished(newWorkspace("Acme").adminToken(), "Backend Engineer").get("id");
+        upload("profile.pdf", "profile");
+        UUID profileCv = activeCv();
+
+        ResponseEntity<String> applied = applyWith(job, "for-acme.pdf", "%PDF-1.4 for acme".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(applied.getStatusCode()).as(applied.getBody()).isEqualTo(HttpStatus.CREATED);
+        Map<String, Object> cv = cvOfTheOnlyApplication();
+        assertThat(cv).containsEntry("file_name", "for-acme.pdf").containsEntry("is_active", false);
+        assertThat(activeCv()).isEqualTo(profileCv);
+        await().atMost(Duration.ofSeconds(5))
+                .until(() -> "EXTRACTED".equals(cvOfTheOnlyApplication().get("extraction_status")));
+    }
+
+    @Test
+    void applyingWithACv_doesNotAddTheCandidateToTheTalentPool() {
+        Object job = createPublished(newWorkspace("Acme").adminToken(), "Backend Engineer").get("id");
+
+        applyWith(job, "cv.pdf", "%PDF-1.4 cv".getBytes(StandardCharsets.UTF_8));
+
+        Map<String, Object> me = call(HttpMethod.GET, "/api/v1/candidates/me", candidate, null).getBody();
+        assertThat(me).containsEntry("inTalentPool", false);
+        assertThat(me.get("cv")).isNull();
+    }
+
+    @Test
+    void theSameCvSentToTwoJobs_isStoredOnce() {
+        Workspace acme = newWorkspace("Acme");
+        byte[] file = "%PDF-1.4 same".getBytes(StandardCharsets.UTF_8);
+
+        applyWith(createPublished(acme.adminToken(), "Backend Engineer").get("id"), "cv.pdf", file);
+        applyWith(createPublished(acme.adminToken(), "Platform Engineer").get("id"), "cv.pdf", file);
+
+        assertThat(count("applications")).isEqualTo(2);
+        assertThat(count("candidate_cvs")).isEqualTo(1);
+    }
+
+    @Test
+    void anApplicationThatIsRefused_storesNothing() {
+        Object job = createPublished(newWorkspace("Acme").adminToken(), "Backend Engineer").get("id");
+
+        assertThat(applyWith(job, "cv.txt", "plain text".getBytes(StandardCharsets.UTF_8)).getStatusCode())
+                .isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        assertThat(count("applications")).isZero();
+
+        applyWith(job, "cv.pdf", "%PDF-1.4 one".getBytes(StandardCharsets.UTF_8));
+        assertThat(applyWith(job, "cv.pdf", "%PDF-1.4 two".getBytes(StandardCharsets.UTF_8)).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(count("candidate_cvs")).isEqualTo(1);
+    }
+
+    /** The form allows files up to 5 MB, so the request around one has to fit as well. */
+    @Test
+    void aCvOfExactlyTheAllowedSize_isAccepted() {
+        Object job = createPublished(newWorkspace("Acme").adminToken(), "Backend Engineer").get("id");
+        byte[] file = new byte[5 * 1024 * 1024];
+        System.arraycopy("%PDF-1.4".getBytes(StandardCharsets.UTF_8), 0, file, 0, 8);
+
+        ResponseEntity<String> applied = applyWith(job, "big.pdf", file);
+
+        assertThat(applied.getStatusCode()).as(applied.getBody()).isEqualTo(HttpStatus.CREATED);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -324,6 +404,31 @@ class CvExtractionFlowIntegrationTest extends AbstractJobIntegrationTest {
                 call(HttpMethod.POST, "/api/v1/applications/jobs/" + jobId, candidate, null);
         assertThat(response.getStatusCode()).as("apply: %s", response.getBody()).isEqualTo(HttpStatus.CREATED);
         return response.getBody().get("id");
+    }
+
+    /** Applies the way the apply form does, with the CV in the request. */
+    private ResponseEntity<String> applyWith(Object jobId, String fileName, byte[] content) {
+        HttpHeaders part = new HttpHeaders();
+        part.setContentType(fileName.endsWith(".pdf") ? MediaType.APPLICATION_PDF : MediaType.TEXT_PLAIN);
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+        form.add("resume", new HttpEntity<>(new ByteArrayResource(content) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        }, part));
+        HttpHeaders headers = bearer(candidate);
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return rest.exchange("/api/v1/public/jobs/" + jobId + "/applications", HttpMethod.POST,
+                new HttpEntity<>(form, headers), String.class);
+    }
+
+    private Map<String, Object> cvOfTheOnlyApplication() {
+        return jdbc.queryForMap("SELECT cv.* FROM candidate_cvs cv JOIN applications a ON a.cv_id = cv.id");
+    }
+
+    private long count(String table) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
     }
 
     private Map<String, Object> onlyCv() {

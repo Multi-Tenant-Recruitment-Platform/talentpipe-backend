@@ -46,6 +46,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.mock.web.MockMultipartFile;
 
 @ExtendWith(MockitoExtension.class)
 class ApplicationServiceTest {
@@ -109,6 +110,23 @@ class ApplicationServiceTest {
         when(candidateCvService.findActiveCvId(candidateId)).thenReturn(Optional.of(activeCv));
 
         assertThat(submitted().getCvId()).isEqualTo(activeCv);
+    }
+
+    @Test
+    void submit_withACvInTheRequest_usesThatOneRatherThanTheProfiles() {
+        UUID sent = UUID.randomUUID();
+        MockMultipartFile resume = new MockMultipartFile("resume", "cv.pdf", "application/pdf", new byte[] {1});
+        when(candidateRepository.existsById(candidateId)).thenReturn(true);
+        when(vacancyApplicationGate.requireOpen(jobId))
+                .thenReturn(new VacancyApplicationTarget(jobId, UUID.randomUUID(), "Backend Engineer"));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(candidateCvService.storeForApplication(candidateId, resume)).thenReturn(sent);
+
+        service.submit(candidateId, jobId.toString(), resume);
+
+        ArgumentCaptor<Application> saved = ArgumentCaptor.forClass(Application.class);
+        verify(applicationRepository).save(saved.capture());
+        assertThat(saved.getValue().getCvId()).isEqualTo(sent);
     }
 
     @Test

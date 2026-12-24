@@ -35,6 +35,7 @@ import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class ApplicationService {
@@ -74,8 +75,15 @@ public class ApplicationService {
         this.rejections = rejections;
     }
 
+    /** Applies with the CV on the candidate's profile, if there is one. */
     @Transactional
     public ApplicationResponse submit(UUID candidateId, String slugOrId) {
+        return submit(candidateId, slugOrId, null);
+    }
+
+    /** Applies with the CV sent along, or with the one on the profile when none is. */
+    @Transactional
+    public ApplicationResponse submit(UUID candidateId, String slugOrId, MultipartFile resume) {
         if (!candidateRepository.existsById(candidateId)) {
             throw new ResourceNotFoundException("Candidate not found");
         }
@@ -85,9 +93,11 @@ public class ApplicationService {
         if (applicationRepository.existsByCandidateIdAndJobId(candidateId, jobId)) {
             throw new DuplicateResourceException("You have already applied to this job");
         }
+        UUID cvId = resume != null
+                ? candidateCvService.storeForApplication(candidateId, resume)
+                : candidateCvService.findActiveCvId(candidateId).orElse(null);
         Application application = applicationRepository.save(new Application(
-                vacancy.vacancyId(), candidateId, vacancy.tenantId(),
-                candidateCvService.findActiveCvId(candidateId).orElse(null)));
+                vacancy.vacancyId(), candidateId, vacancy.tenantId(), cvId));
         // Starts its history and, once committed, its screening.
         events.publishEvent(new ApplicationSubmittedEvent(application.getId(), application.getTenantId(),
                 application.getJobId()));
