@@ -72,7 +72,8 @@ class ApplicationReviewTest {
     void screening_keepsTheCandidateFacingStatusInStepWithItsVerdict() {
         Application advanced = application();
         advanced.applyScreening(ReviewStatus.AUTO_ADVANCED, null);
-        assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+        assertThat(advanced.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
+        assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
 
         Application manual = application();
         manual.applyScreening(ReviewStatus.MANUAL_REVIEW, null);

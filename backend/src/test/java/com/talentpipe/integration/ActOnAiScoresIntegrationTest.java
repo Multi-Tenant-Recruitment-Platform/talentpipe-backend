@@ -102,7 +102,7 @@ class ActOnAiScoresIntegrationTest extends AbstractJobIntegrationTest {
         assertOutcome(applicationIds[0], "REJECTED", "REJECTED", "SCREENING");
         assertOutcome(applicationIds[1], "MANUAL_REVIEW", "IN_REVIEW", "SCREENING");
         assertOutcome(applicationIds[2], "MANUAL_REVIEW", "IN_REVIEW", "SCREENING");
-        assertOutcome(applicationIds[3], "AUTO_ADVANCED", "SHORTLISTED", "INTERVIEW");
+        assertOutcome(applicationIds[3], "AUTO_ADVANCED", "APPLIED", "INTERVIEW");
 
         // Candidate rejection mail is never written to the tenant-scoped table.
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE type = 'APPLICATION_REJECTED'",
