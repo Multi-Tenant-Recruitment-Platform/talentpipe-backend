@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.talentpipe.application.dto.ApplicantReview;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationScore;
+import com.talentpipe.application.entity.ApplicationStatus;
 import com.talentpipe.application.entity.ApplicationStageEvent;
 import com.talentpipe.application.entity.CriterionScore;
 import com.talentpipe.application.entity.ReviewStatus;
@@ -41,6 +42,7 @@ import com.talentpipe.job.entity.MatchingRequirement;
 import com.talentpipe.job.entity.VacancyStatus;
 import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import com.talentpipe.job.repository.JobStageRepository;
+import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
 import com.talentpipe.pipeline.entity.StageType;
@@ -74,9 +76,11 @@ class ApplicantReviewServiceTest {
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
 
     private final StageScorecards scorecards = mock(StageScorecards.class);
+    private final JobScreeningFacade screeningFacade = mock(JobScreeningFacade.class);
 
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
-            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc, scorecards);
+            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc, scorecards,
+            screeningFacade);
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID jobId = UUID.randomUUID();
@@ -153,8 +157,9 @@ class ApplicantReviewServiceTest {
     }
 
     @Test
-    void inBlindMode_theCandidateIsOnlyTheirArrivalNumber() {
-        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+    void inCompanyWideBlindMode_theCandidateIsOnlyTheirArrivalNumber() {
+        // The vacancy itself is not blind; the company setting turns blind hiring on.
+        when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(3L);
 
         ApplicantReview review = service.review(viewer, application.getId());
@@ -165,10 +170,39 @@ class ApplicantReviewServiceTest {
 
     @Test
     void inBlindMode_withNoCountBack_theFirstLabelIsUsed() {
-        when(vacancy.isBlindModeEnabled()).thenReturn(true);
+        when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(null);
 
         assertThat(service.review(viewer, application.getId()).candidate().name()).isEqualTo("Applicant #1");
+    }
+
+    @Test
+    void inBlindMode_anApplicantShortlistedAtInterview_staysHidden() {
+        application.changeStatus(ApplicationStatus.SHORTLISTED, null, Instant.now());
+        ReflectionTestUtils.setField(application, "currentStageId", interviewStageId);
+        when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
+        when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(2L);
+
+        ApplicantReview review = service.review(viewer, application.getId());
+
+        assertThat(review.candidate()).isEqualTo(new ApplicantReview.Candidate("Applicant #2", null, null, null));
+    }
+
+    @Test
+    void inBlindMode_anOnboardApplicantShowsTheirIdentity() {
+        UUID onboardStageId = UUID.randomUUID();
+        JobStage screening = stage(screeningStageId, "Screening", StageType.SCREENING, 1);
+        JobStage interview = stage(interviewStageId, "Interview", StageType.INTERVIEW, 2);
+        JobStage onboard = stage(onboardStageId, "Onboard", StageType.ONBOARD, 3);
+        when(stages.findAllByJobIdOrderByPositionAsc(jobId)).thenReturn(List.of(screening, interview, onboard));
+        ReflectionTestUtils.setField(application, "currentStageId", onboardStageId);
+        when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
+
+        ApplicantReview review = service.review(viewer, application.getId());
+
+        assertThat(review.candidate()).isEqualTo(
+                new ApplicantReview.Candidate("Ann Perera", "ann@example.com", "+94 77 000 0000", "Colombo"));
+        assertThat(review.application().vacancy().blindMode()).isTrue();
     }
 
     @Test
@@ -207,7 +241,8 @@ class ApplicantReviewServiceTest {
         UUID formerId = UUID.randomUUID();
         application.applyScreening(ReviewStatus.MANUAL_REVIEW, screeningStageId);
         ApplicationStageEvent screened = ApplicationStageEvent.of(application, StageEventType.AI_SCREENED, null,
-                ReviewStatus.PENDING_SCREENING, null, null, Map.of("score", 72), Instant.now());
+                ReviewStatus.PENDING_SCREENING, null, null,
+                Map.of("score", 72, "heldForScorecard", true), Instant.now());
         application.advanceToInterview(interviewStageId, recruiterId, Instant.now());
         ApplicationStageEvent advanced = ApplicationStageEvent.of(application, StageEventType.ADVANCED,
                 screeningStageId, ReviewStatus.MANUAL_REVIEW, recruiterId, null, Map.of(), Instant.now());
@@ -224,6 +259,8 @@ class ApplicantReviewServiceTest {
         List<ApplicantReview.HistoryEntry> history = service.review(viewer, application.getId()).history();
 
         assertThat(history).extracting(ApplicantReview.HistoryEntry::score).containsExactly(72, null, null);
+        assertThat(history).extracting(ApplicantReview.HistoryEntry::heldForScorecard)
+                .containsExactly(true, false, false);
         assertThat(history).extracting(ApplicantReview.HistoryEntry::actorName)
                 .containsExactly(null, "Rita Silva", "A former member");
         assertThat(history.get(1).fromStage()).isEqualTo("Screening");

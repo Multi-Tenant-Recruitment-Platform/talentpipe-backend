@@ -69,6 +69,14 @@ public class ApplicantReviewController {
         return reviews.review(ApplicantViewers.of(authentication), applicationId);
     }
 
+    /** The application's stage history in time order, each line marked System, Automatic or Manual. */
+    @RequireCompanyMember
+    @GetMapping("/api/v1/applications/{applicationId}/history")
+    public List<ApplicantReview.HistoryEntry> history(Authentication authentication,
+                                                      @PathVariable UUID applicationId) {
+        return reviews.history(ApplicantViewers.of(authentication), applicationId);
+    }
+
     /**
      * Sends an applicant waiting for manual review to the vacancy's first
      * interview stage. Only from manual review: auto-advanced applicants are

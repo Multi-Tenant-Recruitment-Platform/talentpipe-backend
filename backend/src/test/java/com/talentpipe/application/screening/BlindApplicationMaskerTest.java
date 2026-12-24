@@ -9,6 +9,7 @@ import com.talentpipe.application.dto.ScoredApplicationResponse.ScreeningDetail;
 import com.talentpipe.application.entity.ApplicationStatus;
 import com.talentpipe.application.entity.CriterionScore;
 import com.talentpipe.application.entity.ScreeningStatus;
+import com.talentpipe.pipeline.entity.StageType;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -21,18 +22,30 @@ class BlindApplicationMaskerTest {
     private static final UUID CANDIDATE_ID = UUID.randomUUID();
 
     @Test
-    void leavesIdentityAndRationaleUntouchedWhenBlindModeOffOrShortlisted() {
+    void leavesIdentityUntouchedWhenBlindModeOffOrTheApplicantReachedOnboard() {
         ScoredApplicationResponse raw = sample(ApplicationStatus.APPLIED);
 
-        assertThat(BlindApplicationMasker.present(raw, false)).isSameAs(raw);
+        assertThat(BlindApplicationMasker.present(raw, false, StageType.INTERVIEW)).isSameAs(raw);
 
-        ScoredApplicationResponse shortlisted = sample(ApplicationStatus.SHORTLISTED);
-        assertThat(BlindApplicationMasker.present(shortlisted, true)).isSameAs(shortlisted);
+        ScoredApplicationResponse onboard = sample(ApplicationStatus.APPLIED);
+        assertThat(BlindApplicationMasker.present(onboard, true, StageType.ONBOARD)).isSameAs(onboard);
     }
 
     @Test
-    void masksNameEmailContactAndInstitutionsUntilShortlisted_whilePreservingDegree() {
-        ScoredApplicationResponse masked = BlindApplicationMasker.present(sample(ApplicationStatus.APPLIED), true);
+    void masksAShortlistedApplicantAtInterview_untilOnboard() {
+        ScoredApplicationResponse shortlisted = sample(ApplicationStatus.SHORTLISTED);
+
+        ScoredApplicationResponse masked = BlindApplicationMasker.present(shortlisted, true, StageType.INTERVIEW);
+
+        assertThat(masked.applicant().name()).startsWith("Anonymous Applicant #");
+        assertThat(masked.applicant().email()).isNull();
+        assertThat(masked.screening().summary()).doesNotContain("Kasun Perera");
+    }
+
+    @Test
+    void masksNameEmailContactAndInstitutionsUntilOnboard_whilePreservingDegree() {
+        ScoredApplicationResponse masked = BlindApplicationMasker.present(
+                sample(ApplicationStatus.APPLIED), true, StageType.SCREENING);
 
         assertThat(masked.applicant().name()).isEqualTo("Anonymous Applicant #A3F19C02");
         assertThat(masked.applicant().email()).isNull();
@@ -65,7 +78,7 @@ class BlindApplicationMaskerTest {
                 new ApplicantView(CANDIDATE_ID, "Nimali Silva", "nimali@mail.test"),
                 ScreeningDetail.unscreened());
 
-        ScoredApplicationResponse masked = BlindApplicationMasker.present(unscreened, true);
+        ScoredApplicationResponse masked = BlindApplicationMasker.present(unscreened, true, StageType.SCREENING);
 
         assertThat(masked.applicant().name()).isEqualTo("Anonymous Applicant #A3F19C02");
         assertThat(masked.applicant().email()).isNull();
@@ -94,7 +107,7 @@ class BlindApplicationMaskerTest {
                         null,
                         Instant.now()));
 
-        ScoredApplicationResponse masked = BlindApplicationMasker.present(sparse, true);
+        ScoredApplicationResponse masked = BlindApplicationMasker.present(sparse, true, StageType.INTERVIEW);
         assertThat(masked.screening().summary()).isEqualTo("   ");
         assertThat(masked.screening().strengths()).isEmpty();
         assertThat(masked.screening().criterionScores()).isEmpty();
@@ -106,13 +119,14 @@ class BlindApplicationMaskerTest {
                         ScreeningStatus.SCORED, 70, RecommendationBand.MANUAL_REVIEW,
                         "Call 077 123 4567 or (555) 123-4567.",
                         List.of(), List.of(), List.of(), "gemini-3.5-flash", "v1", false, null, Instant.now()));
-        ScoredApplicationResponse maskedNullName = BlindApplicationMasker.present(nullScreeningAndName, true);
+        ScoredApplicationResponse maskedNullName = BlindApplicationMasker.present(
+                nullScreeningAndName, true, StageType.INTERVIEW);
         assertThat(maskedNullName.screening().summary()).isEqualTo("Call [REDACTED_CONTACT] or [REDACTED_CONTACT].");
 
         ScoredApplicationResponse noDetail = new ScoredApplicationResponse(
                 APP_ID, JOB_ID, ApplicationStatus.APPLIED, Instant.now(),
                 new ApplicantView(CANDIDATE_ID, "Sam Silva", "sam@mail.test"), null);
-        assertThat(BlindApplicationMasker.present(noDetail, true).screening()).isNull();
+        assertThat(BlindApplicationMasker.present(noDetail, true, StageType.INTERVIEW).screening()).isNull();
     }
 
     private static ScoredApplicationResponse sample(ApplicationStatus status) {
