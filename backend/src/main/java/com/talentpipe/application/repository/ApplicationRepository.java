@@ -62,4 +62,7 @@ public interface ApplicationRepository extends JpaRepository<Application, UUID> 
             UUID jobId, UUID tenantId, ApplicationStatus status, Pageable pageable);
 
     List<Application> findAllByTenantIdAndJobIdInOrderByCreatedAtDesc(UUID tenantId, Collection<UUID> jobIds);
+
+    /** The given applications that belong to this vacancy; always in the same order, so two bulk moves cannot deadlock. */
+    List<Application> findAllByIdInAndTenantIdAndJobIdOrderByIdAsc(Collection<UUID> ids, UUID tenantId, UUID jobId);
 }
