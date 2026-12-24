@@ -3,6 +3,7 @@ package com.talentpipe.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -122,10 +123,12 @@ class ApplicantStageServiceTest {
     @Test
     void anInterviewRoundWithoutAScorecard_refusesTheMoveWithItsStage() {
         when(scorecards.isDefinedFor(interview)).thenReturn(false);
-        org.mockito.Mockito.doThrow(new ScorecardRequiredException(interviewStage))
+        doThrow(new ScorecardRequiredException(interviewStage))
                 .when(scorecards).requireDefinedBeforeEntering(interview);
+        StageMoveRequest request = new StageMoveRequest(interviewStage, 0L);
+        UUID applicationId = id();
 
-        assertThatThrownBy(() -> service.move(viewer, userId, id(), new StageMoveRequest(interviewStage, 0L)))
+        assertThatThrownBy(() -> service.move(viewer, userId, applicationId, request))
                 .isInstanceOf(ScorecardRequiredException.class)
                 .extracting(ex -> ((ScorecardRequiredException) ex).getStageId())
                 .isEqualTo(interviewStage);
@@ -138,7 +141,10 @@ class ApplicantStageServiceTest {
 
     @Test
     void aStaleVersion_isRefusedWithoutMoving() {
-        assertThatThrownBy(() -> service.move(viewer, userId, id(), new StageMoveRequest(interviewStage, 9L)))
+        StageMoveRequest request = new StageMoveRequest(interviewStage, 9L);
+        UUID applicationId = id();
+
+        assertThatThrownBy(() -> service.move(viewer, userId, applicationId, request))
                 .isInstanceOf(ConcurrentUpdateException.class);
         assertThat(application.getCurrentStageId()).isEqualTo(screeningStage);
         verify(applications, never()).saveAndFlush(any());
@@ -147,8 +153,10 @@ class ApplicantStageServiceTest {
     @Test
     void aRejectedOrWithdrawnApplication_cannotMove() {
         application.changeStatus(ApplicationStatus.REJECTED, userId, Instant.now());
+        StageMoveRequest request = new StageMoveRequest(interviewStage, 0L);
+        UUID applicationId = id();
 
-        assertThatThrownBy(() -> service.move(viewer, userId, id(), new StageMoveRequest(interviewStage, 0L)))
+        assertThatThrownBy(() -> service.move(viewer, userId, applicationId, request))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("Rejected or withdrawn");
         verify(applications, never()).saveAndFlush(any());
@@ -157,8 +165,10 @@ class ApplicantStageServiceTest {
 
     @Test
     void aStageFromAnotherVacancy_isNotFound() {
-        assertThatThrownBy(() -> service.move(viewer, userId, id(),
-                new StageMoveRequest(UUID.randomUUID(), 0L)))
+        StageMoveRequest request = new StageMoveRequest(UUID.randomUUID(), 0L);
+        UUID applicationId = id();
+
+        assertThatThrownBy(() -> service.move(viewer, userId, applicationId, request))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Stage not found");
     }
@@ -166,8 +176,10 @@ class ApplicantStageServiceTest {
     @Test
     void anApplicationOutsideTheViewersScope_isNotFound() {
         when(vacancyAccess.require(viewer, jobId)).thenThrow(new ResourceNotFoundException("Vacancy not found"));
+        StageMoveRequest request = new StageMoveRequest(interviewStage, 0L);
+        UUID applicationId = id();
 
-        assertThatThrownBy(() -> service.move(viewer, userId, id(), new StageMoveRequest(interviewStage, 0L)))
+        assertThatThrownBy(() -> service.move(viewer, userId, applicationId, request))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Application not found");
     }
@@ -177,12 +189,35 @@ class ApplicantStageServiceTest {
         Application foreign = new Application(jobId, UUID.randomUUID(), UUID.randomUUID(), null);
         ReflectionTestUtils.setField(foreign, "id", UUID.randomUUID());
         when(applications.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+        StageMoveRequest request = new StageMoveRequest(interviewStage, 0L);
+        UUID foreignId = foreign.getId();
 
-        assertThatThrownBy(() -> service.move(viewer, userId, foreign.getId(),
-                new StageMoveRequest(interviewStage, 0L)))
+        assertThatThrownBy(() -> service.move(viewer, userId, foreignId, request))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Application not found");
         verify(vacancyAccess, never()).require(any(), any());
+    }
+
+    @Test
+    void aHeldAutoAdvancedApplicant_movedPastScreening_isAdvancedByTheRecruiter() {
+        Application held = new Application(jobId, UUID.randomUUID(), tenantId, null);
+        ReflectionTestUtils.setField(held, "id", UUID.randomUUID());
+        held.applyScreening(ReviewStatus.AUTO_ADVANCED, screeningStage);
+        when(applications.findById(held.getId())).thenReturn(Optional.of(held));
+        StageMoveRequest request = new StageMoveRequest(interviewStage, 0L);
+        UUID heldId = held.getId();
+
+        service.move(viewer, userId, heldId, request);
+
+        assertThat(held.getCurrentStageId()).isEqualTo(interviewStage);
+        assertThat(held.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(held.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+        assertThat(held.getDecidedBy()).isEqualTo(userId);
+        assertThat(held.getDecidedAt()).isNotNull();
+        ArgumentCaptor<ApplicationStageEvent> event = ArgumentCaptor.forClass(ApplicationStageEvent.class);
+        verify(events).save(event.capture());
+        assertThat(event.getValue().getFromReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
+        assertThat(event.getValue().getToReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
     }
 
     @Test

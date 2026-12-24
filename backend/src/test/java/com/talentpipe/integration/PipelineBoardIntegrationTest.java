@@ -75,40 +75,42 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         Map<String, Object> screeningStage = stage(stages, "SCREENING");
         Map<String, Object> interviewStage = stage(stages, "INTERVIEW");
         Map<String, Object> onboardStage = stage(stages, "ONBOARD");
-        assertThat(screeningStage.get("count")).isEqualTo(1);
-        assertThat(interviewStage.get("scorecardDefined")).isEqualTo(false);
-        assertThat(screeningStage.get("scorecardDefined")).isNull();
-        assertThat(board).containsEntry("inactiveCount", 0);
+        assertBoardColumns(board, screeningStage, interviewStage);
 
         List<Map<String, Object>> cards = list(board, "cards");
         assertThat(cards).hasSize(1);
         Map<String, Object> card = cards.get(0);
-        assertThat(card.get("applicationId")).isEqualTo(applicationId);
-        assertThat(card.get("candidateName")).isEqualTo("Applicant #1");
-        assertThat(((Number) card.get("score")).intValue()).isEqualTo(80);
-        assertThat(card).containsEntry("scoreStatus", "SCORED").containsEntry("reviewStatus", "AUTO_ADVANCED");
-        assertThat(card.get("stageId")).isEqualTo(screeningStage.get("id"));
+        assertThat(card).containsEntry("applicationId", applicationId)
+                .containsEntry("candidateName", "Applicant #1")
+                .containsEntry("score", 80)
+                .containsEntry("scoreStatus", "SCORED")
+                .containsEntry("reviewStatus", "AUTO_ADVANCED")
+                .containsEntry("stageId", screeningStage.get("id"));
         assertThat(card.get("appliedAt")).isNotNull();
         assertThat(card.get("stageEnteredAt")).isNotNull();
         long version = ((Number) card.get("version")).longValue();
 
         // Define the interview scorecard; the board now marks the round ready.
         saveScorecard(company.adminToken(), jobId, (String) interviewStage.get("id"));
-        assertThat(stage(list(board(company.adminToken(), jobId, "?includeInactive=true"), "stages"), "INTERVIEW")
-                .get("scorecardDefined")).isEqualTo(true);
+        assertThat(stage(list(board(company.adminToken(), jobId, "?includeInactive=true"), "stages"), "INTERVIEW"))
+                .containsEntry("scorecardDefined", true);
 
-        // Move to Onboard: blind mode reveals the real name on that stage.
+        // Move the held AUTO_ADVANCED applicant to Onboard: the recruiter decision is recorded and blind reveals the name.
         ResponseEntity<Map<String, Object>> moved = call(HttpMethod.PATCH,
                 "/api/v1/applications/" + applicationId + "/stage", company.adminToken(),
                 Map.of("stageId", onboardStage.get("id"), "version", version));
         assertThat(moved.getStatusCode()).as("move: %s", moved.getBody()).isEqualTo(HttpStatus.OK);
         assertThat(moved.getBody()).containsEntry("currentStageId", onboardStage.get("id"));
+        Map<String, Object> movedApplication = map(moved.getBody(), "application");
+        assertThat(movedApplication).containsEntry("reviewStatus", "ADVANCED_BY_RECRUITER")
+                .containsEntry("status", "SHORTLISTED");
+        assertThat(movedApplication.get("decidedAt")).isNotNull();
 
         Map<String, Object> after = board(company.adminToken(), jobId, "?includeInactive=true");
         assertThat(list(after, "cards")).singleElement()
-                .satisfies(shown -> assertThat(shown.get("candidateName")).isEqualTo("Kasun Perera"));
+                .satisfies(shown -> assertThat(shown).containsEntry("candidateName", "Kasun Perera"));
 
-        // History: chronological, each line classified System / Automatic / Manual.
+        // History: chronological, each line classified System / Automatic / Manual, with the scorecard hold flag.
         ResponseEntity<List<Map<String, Object>>> historyResponse =
                 callForList("/api/v1/applications/" + applicationId + "/history", company.adminToken());
         assertThat(historyResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -117,8 +119,46 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
                 .containsExactly("SUBMITTED", "AI_SCREENED", "STAGE_CHANGED");
         assertThat(history).extracting(line -> line.get("origin"))
                 .containsExactly("SYSTEM", "AUTOMATIC", "MANUAL");
-        assertThat(history.get(2)).containsEntry("actorName", "Ada Lovelace");
-        assertThat(history.get(2).get("toStage")).isEqualTo("Onboard");
+        assertThat(history.get(1)).containsEntry("heldForScorecard", true);
+        assertThat(history.get(2)).containsEntry("actorName", "Ada Lovelace").containsEntry("toStage", "Onboard");
+    }
+
+    @Test
+    void companyWideBlindSetting_masksBoardMoveReviewAndLists_whenVacancyBlindIsOff() {
+        assertThat(call(HttpMethod.PATCH, "/api/v1/tenant/settings", company.adminToken(),
+                Map.of("blindScreeningEnabled", true)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        Object jobId = vacancy("Company Blind Role", false, true);
+        Candidate candidate = register("Kasun Perera", true);
+        Object applicationId = apply(candidate, jobId);
+        awaitScreened(applicationId);
+
+        Map<String, Object> board = board(company.adminToken(), jobId, "");
+        List<Map<String, Object>> stages = list(board, "stages");
+        Map<String, Object> card = list(board, "cards").get(0);
+        assertThat(board).containsEntry("blind", true);
+        assertThat(card).containsEntry("candidateName", "Applicant #1");
+
+        String interviewStageId = (String) stage(stages, "INTERVIEW").get("id");
+        saveScorecard(company.adminToken(), jobId, interviewStageId);
+        ResponseEntity<Map<String, Object>> movedToInterview = move(company.adminToken(), applicationId,
+                interviewStageId, ((Number) card.get("version")).longValue());
+        assertThat(movedToInterview.getStatusCode()).as("move: %s", movedToInterview.getBody())
+                .isEqualTo(HttpStatus.OK);
+        assertMaskedReview(movedToInterview.getBody());
+
+        Map<String, Object> review = review(company.adminToken(), applicationId);
+        assertThat(map(review, "application")).containsEntry("status", "SHORTLISTED");
+        assertMaskedReview(review);
+        assertMaskedScreening(rowFor(screeningList(company.adminToken(), jobId), applicationId));
+        assertMaskedApplicant(applicantRows(company.adminToken(), jobId).get(0));
+
+        long interviewVersion = ((Number) map(review, "application").get("version")).longValue();
+        ResponseEntity<Map<String, Object>> movedToOnboard = move(company.adminToken(), applicationId,
+                (String) stage(stages, "ONBOARD").get("id"), interviewVersion);
+        assertThat(movedToOnboard.getStatusCode()).as("move: %s", movedToOnboard.getBody())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(map(movedToOnboard.getBody(), "candidate")).containsEntry("name", "Kasun Perera")
+                .containsEntry("email", candidate.email());
     }
 
     @Test
@@ -143,7 +183,7 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat((Map<String, Object>) blocked.getBody().get("details")).containsEntry("stageId", interviewId);
         assertThat((List<Map<String, Object>>) board(company.adminToken(), jobId, "?includeInactive=true")
                 .get("cards")).singleElement().satisfies(unchanged ->
-                        assertThat(unchanged.get("stageId")).isNotEqualTo(interviewId));
+                        assertThat(unchanged).doesNotContainEntry("stageId", interviewId));
 
         saveScorecard(company.adminToken(), jobId, interviewId);
         ResponseEntity<Map<String, Object>> moved = move(company.adminToken(), manualApplication, interviewId,
@@ -152,7 +192,6 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         Map<String, Object> application = map(moved.getBody(), "application");
         assertThat(application).containsEntry("reviewStatus", "ADVANCED_BY_RECRUITER")
                 .containsEntry("status", "SHORTLISTED");
-        long newVersion = ((Number) application.get("version")).longValue();
 
         // A stale version cannot overwrite the move.
         ResponseEntity<Map<String, Object>> stale = move(company.adminToken(), manualApplication, screeningId,
@@ -214,6 +253,58 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
     // ---------------------------------------------------------------- helpers
 
     private record Candidate(String fullName, String email, String token) {
+    }
+
+    private static void assertBoardColumns(Map<String, Object> board, Map<String, Object> screeningStage,
+                                           Map<String, Object> interviewStage) {
+        assertThat(screeningStage).containsEntry("count", 1).containsEntry("scorecardDefined", null);
+        assertThat(interviewStage).containsEntry("scorecardDefined", false);
+        assertThat(board).containsEntry("inactiveCount", 0);
+    }
+
+    private Map<String, Object> review(String token, Object applicationId) {
+        ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET,
+                "/api/v1/applications/" + applicationId + "/review", token, null);
+        assertThat(response.getStatusCode()).as("review: %s", response.getBody()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private List<Map<String, Object>> screeningList(String token, Object jobId) {
+        ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET,
+                "/api/v1/jobs/" + jobId + "/applications", token, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return list(response.getBody(), "content");
+    }
+
+    private List<Map<String, Object>> applicantRows(String token, Object jobId) {
+        ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET,
+                "/api/v1/jobs/" + jobId + "/applicants", token, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return list(response.getBody(), "content");
+    }
+
+    private static Map<String, Object> rowFor(List<Map<String, Object>> rows, Object applicationId) {
+        return rows.stream().filter(row -> applicationId.equals(row.get("id"))).findFirst().orElseThrow();
+    }
+
+    private static void assertMaskedReview(Map<String, Object> review) {
+        Map<String, Object> candidate = map(review, "candidate");
+        assertThat((String) candidate.get("name")).startsWith("Applicant #");
+        assertThat(candidate.get("email")).isNull();
+        assertThat(candidate.get("phone")).isNull();
+        assertThat(candidate.get("location")).isNull();
+    }
+
+    private static void assertMaskedScreening(Map<String, Object> row) {
+        Map<String, Object> applicant = map(row, "applicant");
+        assertThat((String) applicant.get("name")).startsWith("Anonymous Applicant #");
+        assertThat(applicant.get("email")).isNull();
+        assertThat((String) map(row, "screening").get("summary")).doesNotContain("Kasun Perera");
+    }
+
+    private static void assertMaskedApplicant(Map<String, Object> row) {
+        assertThat((String) row.get("candidateName")).startsWith("Applicant #");
+        assertThat(row.get("email")).isNull();
     }
 
     private Object vacancy(String title, boolean blind, boolean aiScreening) {
