@@ -613,6 +613,44 @@ deployed from GitHub Actions. Details are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
+## ADR-17 — What screening and blind mode mean for the candidate
+
+**Date:** 2026-12-24 · **Status:** Accepted
+
+### Context
+
+The recruiter's side of an application (`review_status`) and the candidate's
+side (`status`) could disagree. A candidate the AI rejected still read
+"Applied" and was never told. Blind mode hid the name but still served the
+original CV. A screening that was waiting when the application restarted was
+never done.
+
+### Decision
+
+- A screening verdict sets both sides. Below the manual threshold the
+  application is `REJECTED` and the candidate is emailed (BR-3); at or above
+  the auto threshold it is `SHORTLISTED`. A recruiter can overrule a
+  rejection.
+- Blind mode is on when the vacancy **or** the company switches it on, and
+  hides identity until Onboard (BR-9), not until shortlisting. The original CV
+  is refused; reviewers read its text with name, contact details and
+  university masked. `JobScreeningFacade.isBlindModeActive` is the one place
+  that decides.
+- Every few minutes `LostScreeningRecovery` picks up applications that have
+  been waiting for a screening too long. It locks the rows it takes, so
+  several instances can run it.
+
+### Consequences
+
+- Masking finds patterns: it can miss a nickname, an unusual school or a
+  postal address.
+- Rejection emails follow ADR-5: they are sent, but not stored as
+  notifications.
+- Applicants the AI rejected before this change are not emailed and keep the
+  status they had.
+
+---
+
 ## Standing conventions (not individually numbered)
 
 - **Deferred-work marker:** `// TODO(sprint2): ...` — grep for it at sprint

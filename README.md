@@ -14,6 +14,7 @@ The React SPA lives in a separate repository: **talentpipe-frontend**.
 |---|---|
 | Runtime | Java 17, Spring Boot 3.x (modular monolith) |
 | Persistence | Spring Data JPA / Hibernate, Flyway, PostgreSQL 15 (+ pgvector) |
+| AI service | Python 3.12, FastAPI, Gemini (`ai-service/`): reads CVs and scores them |
 | Security | Spring Security, JJWT (stateless), bcrypt |
 | Quality | JUnit 5, Testcontainers, JaCoCo, SonarQube/SonarCloud |
 | Infra | Docker Compose (`infra/`), GitHub Actions CI |
@@ -27,6 +28,7 @@ kernel and `security` infrastructure. Architectural ground rules and rationale:
 
 ```
 backend/          Spring Boot application, Flyway migrations, Dockerfile
+ai-service/       CV text extraction and AI screening (see its README)
 infra/            docker-compose.yml (local stack) + .env.example
 infra/terraform/  production on AWS (CloudFront, ECS Fargate, RDS, S3)
 docs/             API reference, architecture decisions, deployment, quality setup
@@ -61,6 +63,11 @@ $env:JWT_SECRET = "dev-only-secret-at-least-32-bytes-long-change-me"   # PowerSh
 
 API: `http://localhost:8080/api/v1`. Flyway migrates the schema on first boot.
 
+Started this way the API cannot reach the AI service, so CVs are not read and
+every applicant waits for manual review. Set `AI_SCREENING_MODE=stub` for
+made-up demo scores, or run the [AI service](ai-service/README.md) and set
+`AI_SERVICE_URL=http://localhost:8000`.
+
 To run everything (database, API and frontend) in Docker:
 
 ```bash
@@ -94,6 +101,9 @@ All settings come from environment variables (see `infra/.env.example`):
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | SPA origin |
 | `RESEND_API_KEY` | empty ⇒ console email mode | email transport |
 | `MAIL_FROM` | `onboarding@resend.dev` | sender address |
+| `AI_SCREENING_MODE` | `remote` | `remote` calls the AI service; `stub` makes up scores and refuses to start in production |
+| `AI_SERVICE_URL` / `AI_SERVICE_TIMEOUT` | `http://ai-service:8000` / `30` | where the AI service is, and seconds to wait for it |
+| `GEMINI_API_KEY` | empty | set on the AI service; without it scoring fails into manual review |
 | `FRONTEND_BASE_URL` | `http://localhost:5173` | base for emailed links |
 | `FORWARD_HEADERS_STRATEGY` / `CLIENT_IP_HEADER` | `none` / `X-Forwarded-For` | how to get the client IP behind a proxy (production uses `native` / `X-Viewer-Ip`) |
 
