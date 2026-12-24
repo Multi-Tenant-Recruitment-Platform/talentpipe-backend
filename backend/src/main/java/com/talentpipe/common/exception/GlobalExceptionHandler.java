@@ -232,7 +232,7 @@ public class GlobalExceptionHandler {
 
     // ------------------------------------------------------------------ 415
 
-    /** Uploaded file has an unsupported MIME type (e.g. not image/png, jpeg, svg, webp). */
+    /** Uploaded file has an unsupported MIME type (e.g. not image/png, jpeg, webp). */
     @ExceptionHandler(UnsupportedMediaException.class)
     public ResponseEntity<ErrorResponse> handleUnsupportedMedia(UnsupportedMediaException ex,
                                                                 HttpServletRequest request) {

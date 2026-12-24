@@ -106,7 +106,7 @@ public class TenantController {
 
     /**
      * Uploads (or replaces) the company logo. COMPANY_ADMIN only.
-     * Accepted types: image/png, image/jpeg, image/svg+xml, image/webp. Max 2 MB.
+     * Accepted types: image/png, image/jpeg, image/webp. Max 2 MB.
      * Returns the full profile with the new logoUrl so the frontend can
      * rehydrate state in a single round-trip.
      */
