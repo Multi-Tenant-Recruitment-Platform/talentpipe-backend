@@ -48,7 +48,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Rules:</p>
  * <ul>
  *   <li>An auto-advanced applicant moves straight to the vacancy's first
- *       interview stage; the others stay in screening.</li>
+ *       interview stage; the others stay in screening. If that round has no
+ *       scorecard yet, nobody may enter it: the applicant is still marked
+ *       advanced but stays in screening ({@code heldForScorecard} in the
+ *       history), and a recruiter moves them on once it is defined.</li>
  *   <li>A vacancy that does not screen with AI sends its applicants straight
  *       to manual review.</li>
  *   <li>A screening that fails sends the applicant to manual review too: a
@@ -70,13 +73,15 @@ public class ApplicationScreeningService {
     private final ApplicationHistoryRecorder history;
     private final ObjectProvider<ApplicationScreener> screeners;
     private final TransactionTemplate transactions;
+    private final StageScorecards scorecards;
 
     @SuppressWarnings("java:S107") // screening touches each of these once
     public ApplicationScreeningService(ApplicationRepository applications, ApplicationScoreRepository scores,
                                        JobVacancyRepository vacancies, CandidateCvRepository cvs,
                                        JobScreeningCriteriaRepository criteria, ApplicationHistoryRecorder history,
                                        ObjectProvider<ApplicationScreener> screeners,
-                                       PlatformTransactionManager transactionManager) {
+                                       PlatformTransactionManager transactionManager,
+                                       StageScorecards scorecards) {
         this.applications = applications;
         this.scores = scores;
         this.vacancies = vacancies;
@@ -85,6 +90,7 @@ public class ApplicationScreeningService {
         this.history = history;
         this.screeners = screeners;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.scorecards = scorecards;
     }
 
     /** What happened, for callers that report on it (the dev backfill, tests). */
@@ -187,9 +193,16 @@ public class ApplicationScreeningService {
             UUID fromStage = application.getCurrentStageId();
             ReviewStatus fromReview = application.getReviewStatus();
             // Auto-advanced applicants go straight on to interview; the rest stay in screening,
-            // where a person decides (manual review) or where they stopped (rejected).
-            UUID nextStage = stageOf(application,
-                    outcome == ScreeningOutcome.AUTO_ADVANCED ? StageType.INTERVIEW : StageType.SCREENING);
+            // where a person decides (manual review) or where they stopped (rejected). An
+            // interview round without its scorecard takes nobody: the applicant is still marked
+            // advanced, but waits in screening until a recruiter moves them once it is defined.
+            JobStage interview = outcome == ScreeningOutcome.AUTO_ADVANCED
+                    ? history.firstStageOfType(application.getJobId(), StageType.INTERVIEW).orElse(null)
+                    : null;
+            boolean heldForScorecard = interview != null && !scorecards.isDefinedFor(interview);
+            UUID nextStage = interview != null && !heldForScorecard
+                    ? interview.getId()
+                    : stageOf(application, StageType.SCREENING);
             application.applyScreening(outcome.reviewStatus(), nextStage);
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("score", result.overallScore());
@@ -198,6 +211,11 @@ public class ApplicationScreeningService {
             metadata.put("manualThreshold", bands.manual());
             metadata.put("thresholdsFromPipeline", bands.fromPipeline());
             metadata.put("modelVersion", result.modelVersion());
+            if (heldForScorecard) {
+                metadata.put("heldForScorecard", true);
+                log.info("Application {} was auto-advanced but held in screening: interview stage {} has no "
+                        + "scorecard yet", applicationId, interview.getId());
+            }
             history.recordScreening(application, StageEventType.AI_SCREENED, fromStage, fromReview, null, metadata);
             return Result.SCORED;
         });

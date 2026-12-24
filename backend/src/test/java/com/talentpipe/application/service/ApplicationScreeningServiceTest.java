@@ -58,8 +58,10 @@ class ApplicationScreeningServiceTest {
     private final ObjectProvider<ApplicationScreener> screeners = mock(ObjectProvider.class);
     private final ApplicationScreener screener = mock(ApplicationScreener.class);
 
+    private final StageScorecards scorecards = mock(StageScorecards.class);
+
     private final ApplicationScreeningService service = new ApplicationScreeningService(applications, scores,
-            vacancies, cvs, criteria, history, screeners, mock(PlatformTransactionManager.class));
+            vacancies, cvs, criteria, history, screeners, mock(PlatformTransactionManager.class), scorecards);
 
     private final UUID jobId = UUID.randomUUID();
     private final UUID cvId = UUID.randomUUID();
@@ -97,6 +99,8 @@ class ApplicationScreeningServiceTest {
         JobStage interview = stage(interviewStage);
         JobStage screening = stage(screeningStage);
         when(history.firstStageOfType(jobId, StageType.INTERVIEW)).thenReturn(Optional.of(interview));
+        // The vacancy's first interview round has its scorecard, unless a test says otherwise.
+        when(scorecards.isDefinedFor(interview)).thenReturn(true);
         when(history.firstStageOfType(jobId, StageType.SCREENING)).thenReturn(Optional.of(screening));
     }
 
@@ -184,7 +188,26 @@ class ApplicationScreeningServiceTest {
                 .containsEntry("score", 92)
                 .containsEntry("outcome", "AUTO_ADVANCED")
                 .containsEntry("thresholdsFromPipeline", false)
-                .containsEntry("modelVersion", "model-1");
+                .containsEntry("modelVersion", "model-1")
+                .doesNotContainKey("heldForScorecard");
+    }
+
+    @Test
+    void aHighScore_isHeldInScreening_whileTheInterviewRoundHasNoScorecard() {
+        when(scorecards.isDefinedFor(any())).thenReturn(false);
+        when(screener.screen(any())).thenReturn(scored(92));
+
+        assertThat(service.screen(id())).isEqualTo(ApplicationScreeningService.Result.SCORED);
+
+        // Still marked advanced, so a recruiter sees who passed; but nobody enters the round yet.
+        assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
+        assertThat(application.getCurrentStageId()).isEqualTo(screeningStage);
+        ArgumentCaptor<Map<String, Object>> metadata = ArgumentCaptor.forClass(Map.class);
+        verify(history).recordScreening(eq(application), eq(StageEventType.AI_SCREENED), isNull(),
+                eq(ReviewStatus.PENDING_SCREENING), isNull(), metadata.capture());
+        assertThat(metadata.getValue())
+                .containsEntry("outcome", "AUTO_ADVANCED")
+                .containsEntry("heldForScorecard", true);
     }
 
     @Test
