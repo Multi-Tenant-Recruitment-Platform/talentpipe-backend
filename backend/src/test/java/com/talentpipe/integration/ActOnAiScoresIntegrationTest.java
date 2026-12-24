@@ -72,35 +72,37 @@ class ActOnAiScoresIntegrationTest extends AbstractJobIntegrationTest {
     void scoresAtTheThresholdBoundaries_takeTheRightDecision() {
         Object jobId = scoredVacancy("Backend Engineer");
         int[] scores = {69, 70, 79, 80};
+        String[] names = {"Alpha", "Bravo", "Charlie", "Delta"};
         Candidate[] candidates = new Candidate[scores.length];
         Object[] applicationIds = new Object[scores.length];
 
         for (int i = 0; i < scores.length; i++) {
             final int score = scores[i];
             ai.answers(req -> response(score));
-            candidates[i] = register("Candidate " + score);
+            candidates[i] = register("Candidate " + names[i]);
             applicationIds[i] = apply(candidates[i], jobId);
             awaitOutcome(applicationIds[i]);
+            final String email = candidates[i].email();
+            if (score < 70) {
+                // Check while this candidate's message is still in the capture: the
+                // next registration clears it after verifying their own email.
+                await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                    List<EmailMessage> toRejected = messagesTo(email);
+                    assertThat(toRejected).hasSize(1);
+                    assertThat(toRejected.get(0).subject()).isEqualTo("Update on your application");
+                    assertThat(toRejected.get(0).html())
+                            .contains("Backend Engineer")
+                            .doesNotContain(Integer.toString(score));
+                });
+            } else {
+                assertThat(messagesTo(email)).isEmpty();
+            }
         }
 
         assertOutcome(applicationIds[0], "REJECTED", "REJECTED", "SCREENING");
         assertOutcome(applicationIds[1], "MANUAL_REVIEW", "IN_REVIEW", "SCREENING");
         assertOutcome(applicationIds[2], "MANUAL_REVIEW", "IN_REVIEW", "SCREENING");
         assertOutcome(applicationIds[3], "AUTO_ADVANCED", "SHORTLISTED", "INTERVIEW");
-
-        // Only the below-threshold candidate got mail: one message, naming the job
-        // and with no AI score in it.
-        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
-            List<EmailMessage> toRejected = messagesTo(candidates[0].email());
-            assertThat(toRejected).hasSize(1);
-            assertThat(toRejected.get(0).subject()).isEqualTo("Update on your application");
-            assertThat(toRejected.get(0).html())
-                    .contains("Backend Engineer")
-                    .doesNotContain("69");
-        });
-        assertThat(messagesTo(candidates[1].email())).isEmpty();
-        assertThat(messagesTo(candidates[2].email())).isEmpty();
-        assertThat(messagesTo(candidates[3].email())).isEmpty();
 
         // Candidate rejection mail is never written to the tenant-scoped table.
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE type = 'APPLICATION_REJECTED'",
