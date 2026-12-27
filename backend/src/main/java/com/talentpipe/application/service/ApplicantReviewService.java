@@ -4,14 +4,11 @@ import com.talentpipe.application.dto.ApplicantPage;
 import com.talentpipe.application.dto.ApplicantReview;
 import com.talentpipe.application.dto.HistoryOrigin;
 import com.talentpipe.application.entity.Application;
-import com.talentpipe.application.entity.ApplicationScore;
 import com.talentpipe.application.entity.ApplicationStageEvent;
-import com.talentpipe.application.entity.CriterionScore;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.entity.StageEventType;
 import com.talentpipe.application.repository.ApplicationRepository;
-import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.application.repository.ApplicationStageEventRepository;
 import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.auth.entity.User;
@@ -23,22 +20,20 @@ import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
-import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
-import com.talentpipe.job.entity.MatchingRequirement;
-import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import com.talentpipe.job.repository.JobStageRepository;
 import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
+import com.talentpipe.matching.SimilarityQueryPort;
+import com.talentpipe.matching.SimilarityQueryPort.ApplicationVectorScore;
 import com.talentpipe.pipeline.entity.StageType;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -68,8 +63,7 @@ public class ApplicantReviewService {
     private final ApplicationRepository applications;
     private final VacancyAccess vacancyAccess;
     private final CandidateRepository candidates;
-    private final ApplicationScoreRepository scores;
-    private final JobScreeningCriteriaRepository criteria;
+    private final SimilarityQueryPort similarityQueries;
     private final JobStageRepository stages;
     private final ApplicationStageEventRepository events;
     private final UserRepository users;
@@ -81,17 +75,15 @@ public class ApplicantReviewService {
 
     @SuppressWarnings("java:S107") // the panel draws on each of these once
     public ApplicantReviewService(ApplicationRepository applications, VacancyAccess vacancyAccess,
-                                  CandidateRepository candidates, ApplicationScoreRepository scores,
-                                  JobScreeningCriteriaRepository criteria, JobStageRepository stages,
-                                  ApplicationStageEventRepository events, UserRepository users,
-                                  CandidateCvRepository cvs, CandidateCvService cvService,
-                                  NamedParameterJdbcTemplate jdbc, StageScorecards scorecards,
-                                  JobScreeningFacade screeningFacade) {
+                                  CandidateRepository candidates, SimilarityQueryPort similarityQueries,
+                                  JobStageRepository stages, ApplicationStageEventRepository events,
+                                  UserRepository users, CandidateCvRepository cvs,
+                                  CandidateCvService cvService, NamedParameterJdbcTemplate jdbc,
+                                  StageScorecards scorecards, JobScreeningFacade screeningFacade) {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
         this.candidates = candidates;
-        this.scores = scores;
-        this.criteria = criteria;
+        this.similarityQueries = similarityQueries;
         this.stages = stages;
         this.events = events;
         this.users = users;
@@ -168,6 +160,10 @@ public class ApplicantReviewService {
         pipeline.forEach(stage -> stageNames.put(stage.getId(), stage.getName()));
 
         ScreeningBands bands = ScreeningBands.of(vacancy);
+        ApplicantReview.Score score = application.getCvId() == null ? null
+                : similarityQueries.findApplicationScore(application.getTenantId(), vacancy.getId(), application.getCvId())
+                        .map(vectorScore -> toScore(vectorScore, bands))
+                        .orElse(null);
         return new ApplicantReview(
                 candidate,
                 new ApplicantReview.Application(application.getId(), application.getCreatedAt(),
@@ -175,7 +171,7 @@ public class ApplicantReviewService {
                         application.getVersion(),
                         new ApplicantReview.Vacancy(vacancy.getId(), vacancy.getTitle(), vacancy.getStatus().name(),
                                 blind)),
-                scores.findByApplicationId(application.getId()).map(score -> score(score, vacancy)).orElse(null),
+                score,
                 new ApplicantPage.Thresholds(bands.auto(), bands.manual(), bands.fromPipeline()),
                 pipeline.stream().map(stage -> new ApplicantReview.Stage(stage.getId(), stage.getName(),
                         stage.getStageType().name(), stage.getPosition())).toList(),
@@ -239,24 +235,16 @@ public class ApplicantReviewService {
         return BlindMode.applicantLabel(seq == null ? 1 : seq);
     }
 
-    private ApplicantReview.Score score(ApplicationScore score, JobVacancy vacancy) {
-        Map<String, JobScreeningCriteria> weighted = new HashMap<>();
-        for (JobScreeningCriteria criterion : criteria.findAllByJobIdOrderByPositionAscNameAsc(vacancy.getId())) {
-            weighted.put(key(criterion.getName()), criterion);
-        }
-        List<ApplicantReview.Criterion> perCriterion = score.getCriterionScores().stream()
-                .map((CriterionScore c) -> {
-                    JobScreeningCriteria match = weighted.get(key(c.name()));
-                    return new ApplicantReview.Criterion(c.name(), c.score(), c.rationale(),
-                            match == null || match.getWeight() == null ? null : match.getWeight().doubleValue(),
-                            match == null ? null : match.getRequirement() == MatchingRequirement.MUST_HAVE);
-                })
-                .toList();
-        return new ApplicantReview.Score(score.getStatus().name(), score.getOverallScore(),
-                score.getOutcome() == null ? null : score.getOutcome().name(),
-                score.getAutoThresholdUsed(), score.getManualThresholdUsed(), score.getSummary(),
-                score.getStrengths(), score.getGaps(), score.getMatchedSkills(), score.getMissingSkills(),
-                perCriterion, score.getModelVersion(), score.getScoredAt(), score.getFailureReason());
+    private static ApplicantReview.Score toScore(ApplicationVectorScore vectorScore, ScreeningBands bands) {
+        int overallScore = (int) Math.round(vectorScore.score() * 100.0);
+        return new ApplicantReview.Score(
+                "SCORED",
+                overallScore,
+                bands.outcomeOf(overallScore).name(),
+                bands.auto(),
+                bands.manual(),
+                vectorScore.modelVersion(),
+                vectorScore.scoredAt());
     }
 
     private List<ApplicantReview.HistoryEntry> history(Application application, Map<UUID, String> stageNames) {
@@ -298,9 +286,5 @@ public class ApplicantReviewService {
 
     private static Integer scoreIn(Map<String, Object> metadata) {
         return metadata.get("score") instanceof Number number ? number.intValue() : null;
-    }
-
-    private static String key(String name) {
-        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
     }
 }

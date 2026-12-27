@@ -1,21 +1,16 @@
 package com.talentpipe.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import com.talentpipe.integration.ScreeningWorkflowIntegrationTest.MockAiConfig;
-import com.talentpipe.integration.ScreeningWorkflowIntegrationTest.MockAiConfig.FakeExtractor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -30,13 +25,15 @@ import org.springframework.util.MultiValueMap;
 
 /**
  * MRP-405: the live pipeline board and safe stage moves against real
- * PostgreSQL — stage columns with counts and scorecards, scores and days in
- * stage, blind labels hidden until Onboard, scorecard-blocked moves, stale
- * versions, ended applications, permissions and tenant isolation, and stage
- * history origins (System / Automatic / Manual).
+ * PostgreSQL — stage columns with counts and scorecards, live pgvector scores
+ * and days in stage, blind labels hidden until Onboard, scorecard-blocked
+ * moves, stale versions, ended applications, permissions and tenant isolation,
+ * and stage history origins (System / Automatic / Manual).
  */
-@Import(MockAiConfig.class)
 class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
+
+    private static final String MODEL = "gemini-embedding-001";
+    private static final int DIMS = 768;
 
     @TempDir
     static Path uploads;
@@ -44,17 +41,12 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("talentpipe.storage.upload-dir", () -> uploads.toString());
-        registry.add("talentpipe.ai.screening-mode", () -> "stub");
     }
-
-    @Autowired
-    private FakeExtractor extractor;
 
     private Workspace company;
 
     @BeforeEach
     void setUp() {
-        extractor.reset();
         company = newWorkspace("Acme Labs");
     }
 
@@ -63,16 +55,21 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         Object jobId = vacancy("Backend Engineer", true, true);
         Candidate candidate = register("Kasun Perera", true);
         Object applicationId = apply(candidate, jobId);
-        awaitScreened(applicationId);
+        seedVectorScore(jobId, applicationId, 80);
 
-        Map<String, Object> board = board(company.adminToken(), jobId, "?includeInactive=true");
-        List<Map<String, Object>> stages = list(board, "stages");
+        Map<String, Object> initialBoard = board(company.adminToken(), jobId, "?includeInactive=true");
+        List<Map<String, Object>> stages = list(initialBoard, "stages");
         assertThat(stages).extracting(stage -> stage.get("type"))
                 .containsExactly("POST_APPLICATION", "SCREENING", "INTERVIEW", "ONBOARD");
         Map<String, Object> screeningStage = stage(stages, "SCREENING");
         Map<String, Object> interviewStage = stage(stages, "INTERVIEW");
         Map<String, Object> onboardStage = stage(stages, "ONBOARD");
-        long version = assertHeldBoard(board, jobId, applicationId, screeningStage, interviewStage);
+        simulateHeldAutoAdvance(applicationId, (String) screeningStage.get("id"));
+
+        Map<String, Object> board = board(company.adminToken(), jobId, "?includeInactive=true");
+        List<Map<String, Object>> refreshedStages = list(board, "stages");
+        long version = assertHeldBoard(board, jobId, applicationId,
+                stage(refreshedStages, "SCREENING"), stage(refreshedStages, "INTERVIEW"));
 
         // Define the interview scorecard; the board now marks the round ready.
         saveScorecard(company.adminToken(), jobId, (String) interviewStage.get("id"));
@@ -108,13 +105,13 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     @Test
-    void companyWideBlindSetting_masksBoardMoveReviewAndLists_whenVacancyBlindIsOff() {
+    void companyWideBlindSetting_masksBoardMoveReviewAndApplicantsList_whenVacancyBlindIsOff() {
         assertThat(call(HttpMethod.PATCH, "/api/v1/tenant/settings", company.adminToken(),
                 Map.of("blindScreeningEnabled", true)).getStatusCode()).isEqualTo(HttpStatus.OK);
         Object jobId = vacancy("Company Blind Role", false, true);
         Candidate candidate = register("Kasun Perera", true);
         Object applicationId = apply(candidate, jobId);
-        awaitScreened(applicationId);
+        seedVectorScore(jobId, applicationId, 80);
 
         Map<String, Object> board = board(company.adminToken(), jobId, "");
         List<Map<String, Object>> stages = list(board, "stages");
@@ -133,7 +130,6 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         Map<String, Object> review = review(company.adminToken(), applicationId);
         assertThat(map(review, "application")).containsEntry("status", "SHORTLISTED");
         assertMaskedReview(review);
-        assertMaskedScreening(rowFor(screeningList(company.adminToken(), jobId), applicationId));
         assertMaskedApplicant(applicantRows(company.adminToken(), jobId).get(0));
 
         long interviewVersion = ((Number) map(review, "application").get("version")).longValue();
@@ -150,7 +146,6 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         Object jobId = vacancy("Manual Screen Role", false, false);
         Candidate manual = register("Manual Candidate", false);
         Object manualApplication = apply(manual, jobId);
-        awaitScreened(manualApplication);
 
         Map<String, Object> board = board(company.adminToken(), jobId, "?includeInactive=true");
         List<Map<String, Object>> stages = list(board, "stages");
@@ -224,7 +219,6 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
 
         Candidate candidate = register("Scoped Candidate", false);
         Object applicationId = apply(candidate, jobId);
-        awaitScreened(applicationId);
         long version = ((Number) list(board(company.adminToken(), jobId, ""), "cards").get(0).get("version")).longValue();
 
         ResponseEntity<Map<String, Object>> forbidden = move(interviewer.token(), applicationId, onboardId,
@@ -240,8 +234,8 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     private static long assertHeldBoard(Map<String, Object> board, Object jobId, Object applicationId,
-                                         Map<String, Object> screeningStage,
-                                         Map<String, Object> interviewStage) {
+                                        Map<String, Object> screeningStage,
+                                        Map<String, Object> interviewStage) {
         assertThat(board).containsEntry("jobId", jobId.toString()).containsEntry("blind", true);
         assertThat(map(board, "thresholds")).containsEntry("auto", 80).containsEntry("manual", 70)
                 .containsEntry("fromPipeline", true);
@@ -262,18 +256,53 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         return ((Number) card.get("version")).longValue();
     }
 
+    private void seedVectorScore(Object jobId, Object applicationId, int targetScore) {
+        UUID jobUuid = UUID.fromString(jobId.toString());
+        UUID cvId = jdbc.queryForObject("SELECT cv_id FROM applications WHERE id = ?::uuid", UUID.class, applicationId);
+        jdbc.update("""
+                INSERT INTO job_embeddings (job_id, tenant_id, embedding, content_hash, model_version)
+                VALUES (?, ?, CAST(? AS vector), ?, ?)
+                ON CONFLICT (job_id) DO UPDATE SET embedding = EXCLUDED.embedding
+                """, jobUuid, company.tenantId(), vectorFor(1.0, 0.0), "a".repeat(64), MODEL);
+        double x = targetScore / 100.0;
+        double y = Math.sqrt(Math.max(0.0, 1.0 - x * x));
+        jdbc.update("""
+                INSERT INTO cv_embeddings (cv_id, embedding, content_hash, model_version)
+                VALUES (?, CAST(? AS vector), ?, ?)
+                ON CONFLICT (cv_id) DO UPDATE SET embedding = EXCLUDED.embedding
+                """, cvId, vectorFor(x, y), "b".repeat(64), MODEL);
+    }
+
+    private void simulateHeldAutoAdvance(Object applicationId, String screeningStageId) {
+        UUID appId = UUID.fromString(applicationId.toString());
+        UUID stageId = UUID.fromString(screeningStageId);
+        jdbc.update("UPDATE applications SET review_status = 'AUTO_ADVANCED', current_stage_id = ? WHERE id = ?",
+                stageId, appId);
+        jdbc.update("""
+                INSERT INTO application_stage_events
+                    (application_id, tenant_id, event_type, to_stage_id, from_review_status, to_review_status, metadata)
+                VALUES (?, ?, 'AI_SCREENED', ?, 'PENDING_SCREENING', 'AUTO_ADVANCED',
+                        '{"score": 80, "heldForScorecard": true}'::jsonb)
+                """, appId, company.tenantId(), stageId);
+    }
+
+    private static String vectorFor(double first, double second) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < DIMS; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            double value = i == 0 ? first : (i == 1 ? second : 0.0);
+            sb.append(String.format(Locale.ROOT, "%.6f", value));
+        }
+        return sb.append(']').toString();
+    }
+
     private Map<String, Object> review(String token, Object applicationId) {
         ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET,
                 "/api/v1/applications/" + applicationId + "/review", token, null);
         assertThat(response.getStatusCode()).as("review: %s", response.getBody()).isEqualTo(HttpStatus.OK);
         return response.getBody();
-    }
-
-    private List<Map<String, Object>> screeningList(String token, Object jobId) {
-        ResponseEntity<Map<String, Object>> response = call(HttpMethod.GET,
-                "/api/v1/jobs/" + jobId + "/applications", token, null);
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        return list(response.getBody(), "content");
     }
 
     private List<Map<String, Object>> applicantRows(String token, Object jobId) {
@@ -283,23 +312,12 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         return list(response.getBody(), "content");
     }
 
-    private static Map<String, Object> rowFor(List<Map<String, Object>> rows, Object applicationId) {
-        return rows.stream().filter(row -> applicationId.equals(row.get("id"))).findFirst().orElseThrow();
-    }
-
     private static void assertMaskedReview(Map<String, Object> review) {
         Map<String, Object> candidate = map(review, "candidate");
         assertThat((String) candidate.get("name")).startsWith("Applicant #");
         assertThat(candidate.get("email")).isNull();
         assertThat(candidate.get("phone")).isNull();
         assertThat(candidate.get("location")).isNull();
-    }
-
-    private static void assertMaskedScreening(Map<String, Object> row) {
-        Map<String, Object> applicant = map(row, "applicant");
-        assertThat((String) applicant.get("name")).startsWith("Anonymous Applicant #");
-        assertThat(applicant.get("email")).isNull();
-        assertThat((String) map(row, "screening").get("summary")).doesNotContain("Kasun Perera");
     }
 
     private static void assertMaskedApplicant(Map<String, Object> row) {
@@ -329,22 +347,19 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
     private Candidate register(String fullName, boolean withCv) {
         String email = fullName.toLowerCase().replaceAll("[^a-z0-9]+", ".") + "-"
                 + UUID.randomUUID().toString().substring(0, 6) + "@example.com";
-        Object candidateId = call(HttpMethod.POST, "/api/v1/public/candidates/register", null, Map.of(
+        call(HttpMethod.POST, "/api/v1/public/candidates/register", null, Map.of(
                 "fullName", fullName,
                 "identityCardNumber", "200012345678",
                 "address", "Colombo",
                 "contactNumber", "+94 77 123 4567",
                 "email", email,
-                "password", PASSWORD)).getBody().get("id");
+                "password", PASSWORD));
         rest.postForEntity("/api/v1/auth/verify-email",
                 json(Map.of("token", tokenIn(emailCapture.lastVerificationLink())), null), String.class);
         emailCapture.clear();
         String token = (String) loginResponse(null, email, PASSWORD).getBody().get("accessToken");
         if (withCv) {
             uploadCv(token, fullName, email);
-            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.queryForObject(
-                    "SELECT extraction_status FROM candidate_cvs WHERE candidate_id = ?::uuid AND is_active LIMIT 1",
-                    String.class, candidateId)).isEqualTo("EXTRACTED"));
         }
         return new Candidate(fullName, email, token);
     }
@@ -378,11 +393,6 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
                 "/api/v1/applications/jobs/" + jobId, candidate.token(), null);
         assertThat(response.getStatusCode()).as("apply: %s", response.getBody()).isEqualTo(HttpStatus.CREATED);
         return response.getBody().get("id");
-    }
-
-    private void awaitScreened(Object applicationId) {
-        await().atMost(Duration.ofSeconds(10)).until(() -> !"PENDING_SCREENING".equals(jdbc.queryForObject(
-                "SELECT review_status FROM applications WHERE id = ?::uuid", String.class, applicationId)));
     }
 
     private Map<String, Object> board(String token, Object jobId, String query) {

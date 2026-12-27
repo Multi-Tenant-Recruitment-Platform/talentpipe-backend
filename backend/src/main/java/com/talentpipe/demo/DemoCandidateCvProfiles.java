@@ -5,8 +5,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Sample extracted resume texts for the demo candidates so AI screening runs
- * realistic evaluations across strong, moderate, and weak role fits.
+ * Sample extracted resume texts for IT-only demo candidates across Senior,
+ * Mid, and Intern levels so vector similarity and matching benchmarks run
+ * across realistic strong, adjacent, and mismatched IT role fits.
  */
 final class DemoCandidateCvProfiles {
 
@@ -22,94 +23,105 @@ final class DemoCandidateCvProfiles {
         if (profile != null) {
             return profile;
         }
-        return fullName + " — Candidate Resume\n"
-                + "Summary: Motivated professional with hands-on project delivery, stakeholder communication, "
-                + "and problem-solving experience across cross-functional Sri Lankan enterprise teams.";
+        return fullName + " — Software Engineering Candidate\n"
+                + "Summary: Information Technology professional with collaborative agile delivery, "
+                + "problem-solving, and software project experience.";
     }
 
     private static Map<String, String> buildProfiles() {
         Map<String, String> all = new HashMap<>();
-        all.putAll(engineeringAndProductProfiles());
-        all.putAll(domainSpecialistProfiles());
+        all.putAll(engineeringAndCloudProfiles());
+        all.putAll(specialistAndInternProfiles());
         return Map.copyOf(all);
     }
 
-    private static Map<String, String> engineeringAndProductProfiles() {
+    private static Map<String, String> engineeringAndCloudProfiles() {
         return Map.of(
                 "ashan.gunasekara@mail.test", """
-                        Ashan Gunasekara — Senior Software Engineer (Backend)
+                        Ashan Gunasekara — Senior Backend Engineer (Java / Spring Boot)
                         Education: BSc (Hons) in Computer Science, University of Moratuwa (2018)
-                        Certifications: AWS Certified Developer - Associate; Oracle Java SE 17 Foundation
+                        Certifications: AWS Certified Developer - Associate; Oracle Certified Professional: Java SE 17
                         Experience (6 years):
-                        - Lead Backend Engineer, LankaPay Core Services (2022–Present): Designed high-throughput Java 17 and Spring Boot 3 microservices handling 1,200+ TPS payment settlements. Tuned PostgreSQL schemas, composite indexes, and partitioned ledger tables; cut p99 latency by 42%. Built event-driven reconciliation pipelines using Apache Kafka. Standardized CI/CD with Docker, Git, and Jenkins.
-                        - Software Engineer, FinCore Colombo (2020–2022): Built REST APIs in Java, Spring Data JPA, and PostgreSQL with Testcontainers and JUnit 5 (>90% coverage).
-                        Core Skills: Java, Spring Boot, PostgreSQL, Microservices, Kafka, Docker, Git, Jenkins, REST APIs, Flyway.""",
+                        - Lead Backend Engineer, LankaPay Core Services (2022–Present): Designed high-throughput Java 17 and Spring Boot 3 microservices handling 1,200+ TPS payment settlements. Tuned PostgreSQL schemas, composite indexes, and partitioned ledger tables; cut p99 latency by 42%. Built event-driven reconciliation pipelines using Apache Kafka.
+                        - Software Engineer, FinCore Colombo (2020–2022): Built idempotent REST APIs in Java, Spring Data JPA, Flyway, and PostgreSQL with JUnit 5 and Testcontainers (>90% coverage).
+                        Core Skills: Java, Spring Boot, PostgreSQL, Microservices, Kafka, REST APIs, Flyway, Distributed Systems.""",
                 "mohamed.aadhil@mail.test", """
-                        Mohamed Aadhil — Cloud & Platform Engineer / Backend Developer
+                        Mohamed Aadhil — Senior DevOps & Cloud Platform Engineer
                         Education: BSc in Software Engineering, SLIIT (2020)
-                        Certifications: AWS Certified Solutions Architect - Associate
-                        Experience (4 years):
-                        - Senior DevOps & Platform Engineer, CloudBridge Colombo (2023–Present): Automated multi-service AWS ECS deployments with Terraform, Docker containers, Git workflows, and Jenkins pipelines. Administered PostgreSQL RDS clusters, query performance diagnostics, and zero-downtime failover. Built internal Java 17 and Spring Boot microservice health aggregators.
-                        - Junior Software Engineer, Dialog Digital (2021–2023): Maintained Java REST endpoints and SQL reporting jobs; assisted with basic RabbitMQ message queues (no production Kafka experience yet).
-                        Core Skills: AWS, Docker, Terraform, Jenkins, Git, Java, Spring Boot, PostgreSQL, Microservices.""",
-                "hiruni.wijesinghe@mail.test", """
-                        Hiruni Wijesinghe — Final-Year Software Engineering Undergraduate
-                        Education: BSc (Hons) in Information Technology & Software Engineering (Expected 2027)
-                        Experience (8 months academic & internship projects):
-                        - Software Engineering Trainee (Part-Time Project Team, 2026): Built a campus event portal UI in React, TypeScript, Tailwind CSS, and Node.js Express backed by MySQL.
-                        - Coursework: Object-oriented programming basics in Java and Git version control for university assignments. Eager to start a software engineering internship or entry-level engineering career; no production Spring Boot, PostgreSQL tuning, Kafka, or Docker deployment experience yet.
-                        Core Skills: React, TypeScript, JavaScript, HTML, CSS, Git, Basic Java, MySQL.""",
-                "tharushi.perera@mail.test", """
-                        Tharushi Perera — Senior Frontend & Test Automation Engineer
-                        Education: BSc in Computer Science, UCSC (University of Colombo School of Computing) (2019)
-                        Certifications: ISTQB Certified Tester - Foundation Level
+                        Certifications: AWS Certified SysOps Administrator - Associate; Certified Kubernetes Administrator (CKA)
                         Experience (5 years):
-                        - Senior Frontend Engineer, Ceylon Commerce (2022–Present): Built React 18, TypeScript, Next.js, and Tailwind CSS storefronts with TanStack Query and Redux Toolkit. Partnered on Playwright accessibility and automated regression suites.
-                        - QA Automation Engineer, Virtusa Colombo (2020–2022): Developed Selenium, Java, and REST Assured API regression frameworks integrated with Jenkins CI.
-                        Core Skills: React, TypeScript, Next.js, Tailwind CSS, Java, Selenium, REST Assured, Cypress, Accessibility.""",
+                        - Senior DevOps Engineer, CloudBridge Colombo (2023–Present): Operated multi-region AWS EKS Kubernetes clusters, Terraform infrastructure-as-code modules, Argo CD GitOps delivery, and Jenkins CI/CD pipelines. Built Prometheus and Grafana observability dashboards and led post-incident reviews.
+                        - Cloud Platform Engineer, Dialog Digital (2021–2023): Automated Docker container builds, Linux server hardening, shell scripting, and zero-downtime blue/green deployments on AWS and GCP.
+                        Core Skills: AWS, Kubernetes, Terraform, CI/CD, Docker, Jenkins, Git, Linux, Prometheus, Grafana, Argo CD, Bash.""",
+                "tharushi.perera@mail.test", """
+                        Tharushi Perera — Senior Frontend Engineer (React & TypeScript)
+                        Education: BSc in Computer Science, UCSC (2019)
+                        Experience (5 years):
+                        - Senior Frontend Engineer, Ceylon Commerce (2022–Present): Led customer-facing React 18, TypeScript, Next.js, and Tailwind CSS storefronts serving 400k monthly users. Maintained a shared Storybook component library with WCAG 2.1 AA accessibility and Core Web Vitals optimization.
+                        - Frontend Developer, CreativeSoft Colombo (2020–2022): Built accessible SPAs in React, CSS, TanStack Query, Testing Library, and Playwright end-to-end checks.
+                        Core Skills: React, TypeScript, Next.js, CSS, Tailwind CSS, Testing Library, Storybook, Playwright, Accessibility.""",
+                "dinesh.rajendran@mail.test", """
+                        Dinesh Kumar Rajendran — Full-Stack Engineer (Node.js & React)
+                        Education: BSc (Hons) in Software Engineering, University of Kelaniya (2020)
+                        Experience (5 years):
+                        - Senior Full-Stack Engineer, CommerceGrid (2022–Present): Shipped multi-tenant e-commerce APIs and merchant dashboards using Node.js, NestJS, TypeScript, React, PostgreSQL, Redis, and RabbitMQ. Deployed containerized services with Docker Compose behind Nginx.
+                        - Full-Stack Developer, LankaCart (2020–2022): Developed REST/GraphQL order webhooks, Stripe/PayHere payment integrations, JWT RBAC authentication, and automated integration tests.
+                        Core Skills: Node.js, NestJS, Express, React, TypeScript, PostgreSQL, Redis, RabbitMQ, Docker, REST APIs, GraphQL.""",
+                "hiruni.wijesinghe@mail.test", """
+                        Hiruni Wijesinghe — QA Automation Engineer
+                        Education: BSc (Hons) in Information Technology, SLIIT (2022)
+                        Certifications: ISTQB Certified Tester - Foundation Level
+                        Experience (3 years):
+                        - QA Automation Engineer, VeracityLabs Colombo (2023–Present): Designed Selenium, Cypress, and REST Assured automated regression frameworks in Java and TypeScript for web and API releases. Integrated test suites into CI pipelines and tracked defect metrics.
+                        - Associate QA Engineer, Virtusa Colombo (2022–2023): Authored risk-based test plans, API contract checks in Postman, JMeter load scripts, and exploratory accessibility tests.
+                        Core Skills: Selenium, Cypress, REST Assured, Java, Playwright, Test Design, JMeter, Postman, API Testing.""");
+    }
+
+    private static Map<String, String> specialistAndInternProfiles() {
+        return Map.of(
                 "kavindya.silva@mail.test", """
                         Kavindya Silva — Product Designer (UI/UX) & Design Systems Lead
                         Education: BA (Hons) in Interaction Design & Multimedia (2021)
                         Experience (4 years):
-                        - Product Designer, FinUX Studio Colombo (2023–Present): Led user research, usability interviews, information architecture, and high-fidelity Figma prototypes for mobile banking and web applications. Built multi-brand component design systems meeting WCAG AA accessibility standards.
-                        - UI Developer, PixelCraft (2021–2023): Translated Figma specs into responsive React, HTML, and CSS components with TypeScript.
-                        Core Skills: Figma, User Research, Prototyping, Design Systems, Interaction Design, Accessibility, React.""");
-    }
-
-    private static Map<String, String> domainSpecialistProfiles() {
-        return Map.of(
+                        - Product Designer, FinUX Studio Colombo (2023–Present): Led user research interviews, usability testing, journey mapping, wireframes, and high-fidelity Figma prototypes for mobile banking apps. Built multi-brand Figma design systems adhering to WCAG AA accessibility.
+                        - UI Designer, PixelCraft (2021–2023): Crafted responsive mobile and web interface specs, interactive prototypes, and design handoff documentation.
+                        Core Skills: Figma, User Research, Prototyping, Interaction Design, Design Systems, Usability Testing, Accessibility.""",
                 "shalini.ramanathan@mail.test", """
-                        Shalini Ramanathan — Technical Writer & Data Analytics Specialist
+                        Shalini Ramanathan — Technical Writer & Developer Documentation Specialist
                         Education: BSc in Management & Information Technology (2020)
                         Experience (4 years):
-                        - Technical Writer, APIFlow Systems (2022–Present): Authored OpenAPI 3.0 specifications, developer onboarding tutorials, release notes, and Markdown documentation portals using Docs-as-Code Git workflows for Java and REST microservice teams.
-                        - Junior Data Analyst, FinEdge Analytics (2020–2022): Built SQL reporting queries, Python data validation scripts, and Power BI KPI dashboards across fintech lending cohorts.
-                        Core Skills: Technical Writing, OpenAPI, Docs-as-Code, Markdown, Git, SQL, Python, Power BI.""",
-                "yohan.fernando@mail.test", """
-                        Yohan Fernando — Data Analyst (Fintech) & Trade Compliance Coordinator
-                        Education: BSc in Applied Statistics & Business Analytics (2019)
-                        Experience (5 years):
-                        - Fintech Data Analyst, PayGrid Holdings (2022–Present): Built SQL cohort models, Python pandas data pipelines, and executive Power BI dashboards tracking loan repayment, churn, and fraud anomalies. Automated daily ETL reconciliation workflows.
-                        - Trade Operations Analyst, Negombo Export Services (2019–2022): Prepared customs tariff filings and shipping schedules in ERP systems.
-                        Core Skills: SQL, Python, pandas, Power BI, Financial Modeling, Data Warehousing, Customs Documentation.""",
+                        - Technical Writer, APIFlow Systems (2022–Present): Authored OpenAPI 3.0 specifications, developer onboarding guides, SDK tutorials, and release notes using Markdown and Docs-as-Code Git workflows for REST APIs.
+                        - Developer Relations Associate, CloudDocs Lanka (2020–2022): Produced architecture walkthroughs, changelog articles, and interactive API quickstarts for developer communities.
+                        Core Skills: Technical Writing, OpenAPI, Markdown, REST APIs, Docs-as-Code, Git, Developer Guides, Content Strategy.""",
                 "nuwan.jayawardena@mail.test", """
-                        Nuwan Jayawardena — Registered Intensive Care Nurse
-                        Education: BSc in Nursing (2019)
-                        Certifications: Sri Lanka Nursing Council Registration; Basic Life Support (BLS); ACLS
-                        Experience (5 years): Managed ventilated acute-care ICU patients, haemodynamic monitoring, medication administration, and clinical ward education.""",
+                        Nuwan Jayawardena — Cloud & DevOps Undergraduate (Intern Candidate)
+                        Education: BSc (Hons) in Computer Science, University of Colombo (Expected 2027)
+                        Certifications: AWS Cloud Practitioner Essentials (Coursework)
+                        Academic & Project Experience (6 months):
+                        - Built a containerised web app lab using Docker, Docker Compose, GitHub Actions CI/CD, and Nginx on an AWS EC2 free-tier instance.
+                        - Completed Terraform infrastructure-as-code exercises, basic Kubernetes pod deployments, Linux shell scripting, and Python monitoring scripts. Seeking a full-time DevOps internship.
+                        Core Skills: Docker, Git, GitHub Actions, CI/CD, AWS, Terraform, Kubernetes Basics, Linux, Python, Bash.""",
                 "sachini.dias@mail.test", """
-                        Sachini Dias — Registered Pharmacist & Clinical Care Specialist
-                        Education: Bachelor of Pharmacy (BPharm) (2021)
-                        Certifications: Sri Lanka Medical Council (Pharmacy) Registration
-                        Experience (3 years): Outpatient prescription dispensing, patient counselling, controlled-drug inventory governance, and acute ward pharmacy support.""",
-                "dinesh.rajendran@mail.test", """
-                        Dinesh Kumar Rajendran — Logistics & E-Commerce Fulfilment Lead
-                        Education: Diploma in Supply Chain & Freight Management (2016)
-                        Experience (6 years): Directed 3PL freight forwarding, Colombo port customs clearance, WMS/TMS dispatching, and 99.2% SLA last-mile warehouse fulfilment.""",
+                        Sachini Dias — Full-Stack Software Engineering Undergraduate (Intern Candidate)
+                        Education: BSc (Hons) in Software Engineering, University of Westminster / IIT (Expected 2027)
+                        Academic & Project Experience (8 months):
+                        - Developed a campus booking portal and e-commerce storefront using React, Next.js, Node.js, Express, and MongoDB with Git version control.
+                        - Used Docker Compose locally for project packaging and wrote basic Python scripts for coursework. No Terraform, Kubernetes, Jenkins, or AWS production experience yet.
+                        Core Skills: React, Next.js, Node.js, Express, MongoDB, JavaScript, TypeScript, Git, Docker Basics, Python.""",
+                "yohan.fernando@mail.test", """
+                        Yohan Fernando — Data Analyst (Fintech) & BI Engineer
+                        Education: BSc in Applied Statistics & Data Science (2020)
+                        Experience (4 years):
+                        - Fintech Data Analyst, PayGrid Holdings (2022–Present): Built SQL cohort models, Python pandas pipelines, dbt transformations, and executive Power BI dashboards tracking loan repayment, churn, and fraud anomalies.
+                        - Junior BI Analyst, LankaFin Analytics (2020–2022): Automated daily ETL reconciliation workflows, KPI reporting tables, and statistical A/B test evaluations in PostgreSQL and Python.
+                        Core Skills: SQL, Python, pandas, Power BI, dbt, Statistics, Data Warehousing, ETL, PostgreSQL, Financial Analytics.""",
                 "sanduni.karunaratne@talentconsult.test", """
-                        Sanduni Karunaratne — Consultant Cardiologist
-                        Education: MD in Medicine; Board Certification in Cardiology
-                        Certifications: Sri Lanka Medical Council Specialist Registration
-                        Experience (10 years): Interventional cardiology, echocardiography, heart failure clinic leadership, and clinical supervision of registrars.""");
+                        Sanduni Karunaratne — Principal Cloud Security Architect
+                        Education: MSc in Information Security, University of Moratuwa (2018); BSc in Computer Science (2014)
+                        Certifications: CISSP; AWS Certified Security - Specialty; CCSP
+                        Experience (10 years):
+                        - Principal Cloud Security Architect, CyberShield Asia (2021–Present): Designed Zero Trust AWS and Kubernetes security architectures, IAM least-privilege guardrails, KMS envelope encryption, Terraform policy-as-code, SIEM detection rules, and SOC 2 / ISO 27001 controls.
+                        - Security Engineer, FinGuard Lanka (2017–2021): Led application threat modeling, OWASP penetration tests, SAST/DAST pipeline gates, and incident response playbooks.
+                        Core Skills: AWS Security, Zero Trust, IAM, Kubernetes Security, Terraform, SIEM, OWASP, Threat Modeling, ISO 27001, CISSP.""");
     }
 }

@@ -39,6 +39,8 @@ jobs:
           ./mvnw -B clean verify
         env:
           JWT_SECRET: ci-only-secret-at-least-32-bytes-long-0123456789
+          # Docker Engine 29+ requires API >= 1.40; Testcontainers 1.20.6 defaults to 1.32.
+          JAVA_TOOL_OPTIONS: -Dapi.version=1.44
 
   # Infrastructure as code: the same checks as on a developer's machine
   # (docs/DEPLOYMENT.md), with pinned tool versions. Nothing here talks to AWS:
@@ -108,3 +110,5 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           JWT_SECRET: ci-only-secret-at-least-32-bytes-long-0123456789
+          # Docker Engine 29+ requires API >= 1.40; Testcontainers 1.20.6 defaults to 1.32.
+          JAVA_TOOL_OPTIONS: -Dapi.version=1.44

@@ -130,6 +130,22 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final String NOTICE = "What is your notice period?";
     private static final String SKILL_JAVA = "Java";
     private static final String SKILL_SPRING_BOOT = "Spring Boot";
+    private static final String INDUSTRY_IT = "Information Technology";
+    private static final String SIZE_201_500 = "201–500 employees";
+    private static final String DEPT_PLATFORM = "Platform";
+    private static final String DEPT_API_PLATFORM = "API Platform";
+    private static final String STAGE_OFFER_ONBOARDING = "Offer and onboarding";
+    private static final String SKILL_MICROSERVICES = "Microservices";
+    private static final String SKILL_POSTGRESQL = "PostgreSQL";
+    private static final String SKILL_REST_APIS = "REST APIs";
+    private static final String SKILL_KAFKA = "Kafka";
+    private static final String SKILL_KUBERNETES = "Kubernetes";
+    private static final String SKILL_DOCKER = "Docker";
+    private static final String SKILL_JENKINS = "Jenkins";
+    private static final String SKILL_LINUX = "Linux";
+    private static final String SKILL_TERRAFORM = "Terraform";
+    private static final String SKILL_PYTHON = "Python";
+    private static final String SKILL_REDIS = "Redis";
 
     private final TenantService tenantService;
     private final TenantRoleService tenantRoleService;
@@ -238,7 +254,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         tenantService.updateProfile(lumora.tenantId, new UpdateCompanyProfileRequest(
                 "Lumora Technologies",
                 "Engineering the software that runs Sri Lankan business",
-                "Information Technology", "Private limited company", "201–500 employees", 2014,
+                INDUSTRY_IT, "Private limited company", SIZE_201_500, 2014,
                 "Lumora Technologies builds cloud platforms for banks, insurers and retailers across "
                         + "South Asia. From our engineering centre in Colombo, 280 engineers, designers and "
                         + "product people ship software used by more than two million customers every day. "
@@ -254,7 +270,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 List.of(BENEFIT_REMOTE_HYBRID, BENEFIT_FLEXIBLE_HOURS, BENEFIT_HEALTH_INSURANCE, BENEFIT_TRAINING,
                         BENEFIT_PERFORMANCE_BONUS, "CAREER_DEVELOPMENT"),
                 List.of("Colombo 03 (headquarters)", "Kandy"),
-                List.of(DEPT_ENGINEERING, "Platform", "Quality Engineering", "Design", "Data", DEPT_PRODUCT),
+                List.of(DEPT_ENGINEERING, DEPT_PLATFORM, "Quality Engineering", "Design", "Data", DEPT_PRODUCT),
                 List.of("Finance & Banking")));
         tenantService.updateSettings(lumora.tenantId, new UpdateTenantSettingsRequest(false, true, true));
 
@@ -285,13 +301,13 @@ public class DemoDataSeeder implements ApplicationRunner {
                 stage(StageType.SCREENING, "Recruiter screen", null),
                 stage(StageType.INTERVIEW, "Technical interview", 70),
                 stage(StageType.INTERVIEW, "Team and values interview", 60),
-                stage(StageType.ONBOARD, "Offer and onboarding", null));
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
         template(lumora, "Graduate and internship programme",
                 "For interns and graduate engineers: an aptitude test and one panel interview.", 70, 45, false,
                 stage(StageType.POST_APPLICATION, STAGE_APP_RECEIVED, null),
                 stage(StageType.SCREENING, "Aptitude test", null),
                 stage(StageType.INTERVIEW, "Panel interview", 60),
-                stage(StageType.ONBOARD, "Offer and onboarding", null));
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
 
         List<String> perks = List.of(BENEFIT_REMOTE_HYBRID, BENEFIT_FLEXIBLE_HOURS, BENEFIT_HEALTH_INSURANCE, BENEFIT_TRAINING,
                 BENEFIT_PERFORMANCE_BONUS);
@@ -316,9 +332,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Model transactional PostgreSQL schemas, indexes, and high-throughput Kafka event flows",
                         "Lead technical design for resilient payment REST APIs and idempotent webhooks",
                         "Review code, uphold high test coverage, and mentor two to three engineers")
-                .skills(List.of(SKILL_JAVA, SKILL_SPRING_BOOT, "PostgreSQL", "REST APIs", "Microservices"),
-                        List.of("Kafka", "Kubernetes", "AWS"))
-                .tools("Docker", "Git", "Jenkins")
+                .skills(List.of(SKILL_JAVA, SKILL_SPRING_BOOT, SKILL_POSTGRESQL, SKILL_REST_APIS, SKILL_MICROSERVICES),
+                        List.of(SKILL_KAFKA, SKILL_KUBERNETES, "AWS"))
+                .tools(SKILL_DOCKER, "Git", SKILL_JENKINS)
                 .experience(5, "Bachelor’s degree")
                 .certifications("AWS Certified Developer – Associate", "Oracle Certified Professional: Java SE 17")
                 .otherRequirements("Hands-on experience debugging production JVMs and PostgreSQL slow queries.")
@@ -334,13 +350,13 @@ public class DemoDataSeeder implements ApplicationRunner {
                                         MatchingCategory.TECHNICAL_SKILL, SKILL_SPRING_BOOT, 25,
                                         MatchingRequirement.MUST_HAVE),
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "PostgreSQL", 20,
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_POSTGRESQL, 20,
                                         MatchingRequirement.MUST_HAVE),
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "Microservices", 15,
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_MICROSERVICES, 15,
                                         MatchingRequirement.PREFERRED),
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "Kafka", 10,
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_KAFKA, 10,
                                         MatchingRequirement.PREFERRED)),
                         List.of("Computer Science", "Software Engineering"),
                         List.of("AWS Certified Developer – Associate",
@@ -372,7 +388,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .recruitedBy(shanaya, arjun).withTeamMembers(nimesha));
 
         Posted devops = post(lumora, kasun, DemoVacancy.live("DevOps Engineer", 12)
-                .in("Platform", LOC_COLOMBO_03)
+                .in(DEPT_PLATFORM, LOC_COLOMBO_03)
                 .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(20)
                 .about("Run the AWS and Kubernetes platform that every Lumora team deploys to.",
                         "The Platform team gives product teams a paved road to production: CI/CD, "
@@ -383,9 +399,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Manage infrastructure with Terraform",
                         "Build dashboards and alerts that teams actually use",
                         "Lead blameless post-incident reviews")
-                .skills(List.of("AWS", "Kubernetes", "Terraform", "CI/CD", "Linux"),
+                .skills(List.of("AWS", SKILL_KUBERNETES, SKILL_TERRAFORM, "CI/CD", SKILL_LINUX),
                         List.of("Prometheus", "Grafana", "Argo CD"))
-                .tools("Docker", "Git", "Azure", "Jenkins")
+                .tools(SKILL_DOCKER, "Git", "Azure", SKILL_JENKINS)
                 .experience(4, DEGREE_IT).certifications("AWS Certified SysOps Administrator (preferred)")
                 .pays(LKR, 400_000, 550_000L, PayPeriod.MONTHLY).benefits(perks).pipeline(PIPELINE_TECHNICAL)
                 .screening(RIGHT_TO_WORK, NOTICE)
@@ -428,19 +444,26 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .screening("Portfolio link")
                 .recruitedBy(shanaya, null));
 
-        Posted intern = post(lumora, kasun, DemoVacancy.live("Software Engineering Intern", 3)
-                .in(DEPT_ENGINEERING, LOC_COLOMBO_03).openings(6)
-                .as(EmploymentType.INTERNSHIP, WorkplaceType.ON_SITE).closesInDays(35)
-                .about("A six-month paid internship on a real product team, with a mentor from day one.",
-                        "Interns at Lumora ship code to production. You will join a product team, pair with "
-                                + "a mentor and finish with a project you can show. Many of our engineers "
-                                + "started here.")
+        Posted intern = post(lumora, kasun, DemoVacancy.live("Intern - DevOps", 3)
+                .in(DEPT_PLATFORM, LOC_COLOMBO_03).openings(3)
+                .as(EmploymentType.INTERNSHIP, WorkplaceType.HYBRID).closesInDays(35)
+                .about("Full-time DevOps internship supporting CI/CD pipelines, AWS/GCP cloud automation, "
+                                + "infrastructure as code, containers, and system monitoring.",
+                        """
+                        Join the Platform squad to learn modern cloud operations hands-on alongside \
+                        experienced DevOps engineers. You will help maintain build and deployment \
+                        pipelines, containerise services, automate routine tasks, and monitor service \
+                        reliability in a collaborative Agile team.""")
                 .responsibilities(
-                        "Build and test features with your team",
-                        "Take part in code reviews and stand-ups",
-                        "Present your project at the end of the internship")
-                .skills(List.of("Java or JavaScript", "Data structures", "Git"), List.of(SKILL_SPRING_BOOT, "React"))
-                .experience(0, "Undergraduate in Computer Science or Software Engineering")
+                        "Assist in implementing and improving CI/CD pipelines",
+                        "Support deployment and automation of cloud-based systems (AWS, GCP)",
+                        "Apply best practices for infrastructure as code and containerization",
+                        "Help monitor system performance, troubleshoot issues, and document configs",
+                        "Explore automation and scripting improvements in Agile sprints")
+                .skills(List.of("Cloud Computing", "CI/CD", "Infrastructure as Code", "Containerization", SKILL_LINUX),
+                        List.of("AWS", "GCP", SKILL_PYTHON, "Bash"))
+                .tools("Git", SKILL_JENKINS, SKILL_TERRAFORM, SKILL_DOCKER, SKILL_KUBERNETES, "AWS", "GCP")
+                .experience(0, "Undergraduate pursuing a BSc in Computer Science, IT, or Software Engineering")
                 .pays(LKR, 60_000, 80_000L, PayPeriod.MONTHLY).benefits(List.of(BENEFIT_TRAINING, BENEFIT_MEALS))
                 .screening("When can you start, and for how long?")
                 .recruitedBy(kasun, nimesha));
@@ -455,7 +478,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Build dashboards and recurring reports",
                         "Analyse transaction trends with SQL and Python",
                         "Present findings to client stakeholders")
-                .skills(List.of("SQL", "Python", "Power BI", "Statistics"), List.of("dbt", "Banking domain"))
+                .skills(List.of("SQL", SKILL_PYTHON, "Power BI", "Statistics"), List.of("dbt", "Banking domain"))
                 .experience(2, "Degree in Statistics, Mathematics, Economics or Computing")
                 .pays(LKR, 250_000, 350_000L, PayPeriod.MONTHLY).benefits(perks)
                 .screening(RIGHT_TO_WORK)
@@ -476,7 +499,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .about("Write the developer documentation for our banking APIs.",
                         "Part-time role writing guides, API references and release notes.")
                 .responsibilities("Write and maintain API documentation", "Edit release notes")
-                .skills(List.of("Technical writing", "Markdown", "REST APIs"), List.of("OpenAPI"))
+                .skills(List.of("Technical writing", "Markdown", SKILL_REST_APIS), List.of("OpenAPI"))
                 .experience(2, "Degree in English, Communication or Computing")
                 .pays(LKR, 1_500, 2_200L, PayPeriod.HOURLY)
                 .recruitedBy(shanaya, null));
@@ -492,44 +515,44 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .recruitedBy(kasun, arjun));
 
         apply(c.ashan, backend, ApplicationStatus.SHORTLISTED, 1);
-        apply(c.aadhil, backend, ApplicationStatus.IN_REVIEW, 2);
-        apply(c.hiruni, backend, ApplicationStatus.REJECTED, 3);
-        apply(c.kavindya, frontend, ApplicationStatus.IN_REVIEW, 1);
-        apply(c.tharushi, frontend, ApplicationStatus.APPLIED, 4);
+        apply(c.dinesh, backend, ApplicationStatus.IN_REVIEW, 2);
+        apply(c.sachini, backend, ApplicationStatus.REJECTED, 3);
+        apply(c.tharushi, frontend, ApplicationStatus.SHORTLISTED, 1);
+        apply(c.sachini, frontend, ApplicationStatus.APPLIED, 4);
         apply(c.aadhil, devops, ApplicationStatus.SHORTLISTED, 2);
-        apply(c.tharushi, qa, ApplicationStatus.SHORTLISTED, 1);
-        apply(c.hiruni, qa, ApplicationStatus.APPLIED, 2);
+        apply(c.hiruni, qa, ApplicationStatus.SHORTLISTED, 1);
+        apply(c.tharushi, qa, ApplicationStatus.APPLIED, 2);
         apply(c.kavindya, designer, ApplicationStatus.SHORTLISTED, 3);
-        apply(c.hiruni, intern, ApplicationStatus.IN_REVIEW, 1);
-        apply(c.shalini, analyst, ApplicationStatus.SHORTLISTED, 2);
+        apply(c.nuwan, intern, ApplicationStatus.IN_REVIEW, 1);
+        apply(c.sachini, intern, ApplicationStatus.APPLIED, 2);
         apply(c.yohan, analyst, ApplicationStatus.IN_REVIEW, 3);
-        apply(c.tharushi, writer, ApplicationStatus.REJECTED, 4);
+        apply(c.shalini, writer, ApplicationStatus.SHORTLISTED, 4);
 
         finishLifecycles(lumora);
     }
 
-    // -------------------------------------------------------------- Serendib
+    // --------------------------------------------------------- Serendib Cloud
 
     private void seedSerendib(Candidates c) {
-        Company serendib = company("Serendib Health Partners", "serendib-health",
+        Company serendib = company("Serendib Cloud Labs", "serendib-health",
                 "Ruwan", "Abeysekera", "ruwan.abeysekera@serendibhealth.test");
         tenantService.updateProfile(serendib.tenantId, new UpdateCompanyProfileRequest(
-                "Serendib Health Partners",
-                "Compassionate care, clinical excellence",
-                "Healthcare", "Public limited company", "500+ employees", 2006,
-                "Serendib Health Partners runs three multi-specialty hospitals and a school of nursing in "
-                        + "Colombo and Kandy. Our 1,400 clinicians and support staff care for more than "
-                        + "250,000 patients a year, and we train the next generation of nurses on site.",
-                "To give every patient the care we would want for our own families.",
-                "To be the hospital group Sri Lanka trusts most, for care and for careers.",
-                "Serendib Health Partners PLC", "PQ 2291",
+                "Serendib Cloud Labs",
+                "Resilient cloud infrastructure and security engineering",
+                INDUSTRY_IT, "Public limited company", SIZE_201_500, 2016,
+                "Serendib Cloud Labs builds managed Kubernetes platforms, zero-trust security controls, "
+                        + "and observability tooling for enterprises across South Asia. Our engineering teams "
+                        + "in Colombo and Kandy keep mission-critical SaaS workloads fast, reliable, and compliant.",
+                "To make cloud reliability and security simple for every engineering team.",
+                "To be the cloud platform engineering partner Sri Lankan tech companies trust most.",
+                "Serendib Cloud Labs PLC", "PQ 2291",
                 TIMEZONE_COLOMBO, LKR, LANG_ENGLISH,
                 "hello@serendibhealth.test", "careers@serendibhealth.test", "+94 11 268 9900", null,
                 "https://serendibhealth.test", null, null, null, null,
                 COLOMBO_CITY, PROVINCE_WESTERN, "00500", SRI_LANKA,
                 List.of(BENEFIT_HEALTH_INSURANCE, BENEFIT_PAID_LEAVE, "PARENTAL_LEAVE", BENEFIT_TRAINING, BENEFIT_MEALS, BENEFIT_TRANSPORT),
                 List.of("Colombo 05", "Kandy"),
-                List.of("Nursing", "Medical", "Pharmacy", "Clinical Education", "Patient Services", "Laboratory"),
+                List.of("Cloud Reliability", "Security", "Platform Support", "Developer Relations", "Databases", "Systems"),
                 List.of("Education")));
         // Reviewers see applications without names until a shortlist.
         tenantService.updateSettings(serendib.tenantId, new UpdateTenantSettingsRequest(true, false, true));
@@ -538,140 +561,143 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "priyanka.nadarajah@serendibhealth.test");
         UUID hashan = member(serendib, SystemRole.INTERVIEWER, "Hashan", "Weerasekara",
                 "hashan.weerasekara@serendibhealth.test");
-        TenantRole panel = customRole(serendib, "Clinical Panel",
-                "Senior clinicians who review applicants and sit on interview panels.",
+        TenantRole panel = customRole(serendib, "Architecture Panel",
+                "Senior engineers who review applicants and sit on interview panels.",
                 Permission.APPLICATIONS_VIEW_ALL, Permission.INTERVIEWS_CONDUCT);
         UUID malini = member(serendib, panel, "Malini", "Rodrigo", "malini.rodrigo@serendibhealth.test");
         UUID sanduni = member(serendib, SystemRole.RECRUITER, "Sanduni", "Karunaratne", CONSULTANT_EMAIL);
 
-        template(serendib, "Clinical hiring",
-                "Credential check, a clinical panel and a practical assessment on the ward.", 80, 55, false,
+        template(serendib, "Platform hiring",
+                "Systems screen, an architecture panel and a hands-on troubleshooting lab.", 80, 55, false,
                 stage(StageType.POST_APPLICATION, STAGE_APP_RECEIVED, null),
-                stage(StageType.SCREENING, "Licence and credential check", null),
-                stage(StageType.INTERVIEW, "Clinical panel", 70),
-                stage(StageType.INTERVIEW, "Practical assessment", 75),
-                stage(StageType.ONBOARD, "Offer and induction", null));
+                stage(StageType.SCREENING, "Systems and security screen", null),
+                stage(StageType.INTERVIEW, "Architecture panel", 70),
+                stage(StageType.INTERVIEW, "Troubleshooting lab", 75),
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
 
-        List<String> care = List.of(BENEFIT_HEALTH_INSURANCE, BENEFIT_PAID_LEAVE, "PARENTAL_LEAVE", BENEFIT_TRAINING, BENEFIT_MEALS);
+        List<String> cloudPerks = List.of(BENEFIT_HEALTH_INSURANCE, BENEFIT_PAID_LEAVE, "PARENTAL_LEAVE", BENEFIT_TRAINING, BENEFIT_MEALS);
         List<WeekDay> rota = List.of(WeekDay.MON, WeekDay.TUE, WeekDay.WED, WeekDay.THU, WeekDay.FRI,
                 WeekDay.SAT, WeekDay.SUN);
 
-        Posted nurse = post(serendib, priyanka, DemoVacancy.live("Registered Nurse – Intensive Care", 5)
-                .in("Nursing", LOC_COLOMBO_05).openings(4)
+        Posted sre = post(serendib, priyanka, DemoVacancy.live("Site Reliability Engineer (SRE)", 5)
+                .in("Cloud Reliability", LOC_COLOMBO_05).openings(3)
                 .as(EmploymentType.FULL_TIME, WorkplaceType.ON_SITE).closesInDays(25)
-                .about("Care for critically ill patients in our 18-bed adult intensive care unit.",
-                        "You will join a team of 60 ICU nurses working alongside intensivists, "
-                                + "physiotherapists and pharmacists. We offer a structured critical-care "
-                                + "induction and funded post-basic training.")
+                .about("Keep multi-region Kubernetes clusters and payment workloads reliable 24/7.",
+                        "You will partner with platform squads on SLOs, automated failover, incident response, "
+                                + "observability pipelines, and Terraform infrastructure governance.")
                 .responsibilities(
-                        "Deliver and document nursing care for ventilated patients",
-                        "Monitor patients and respond to deterioration",
-                        "Support families and educate patients on discharge")
-                .skills(List.of("Critical care nursing", "Patient monitoring", "Basic Life Support"),
-                        List.of("Advanced Cardiac Life Support", "Ventilator management"))
-                .experience(2, "Diploma or BSc in Nursing")
-                .certifications("Sri Lanka Nursing Council registration", "Basic Life Support")
+                        "Manage Kubernetes EKS clusters, Prometheus alerts, and Grafana SLO dashboards",
+                        "Automate infrastructure provisioning and rollback workflows with Terraform",
+                        "Lead on-call incident triage and blameless postmortems")
+                .skills(List.of(SKILL_KUBERNETES, SKILL_TERRAFORM, "AWS", SKILL_LINUX, "Observability"),
+                        List.of("Prometheus", "Grafana", "Argo CD"))
+                .tools(SKILL_DOCKER, "Git", SKILL_JENKINS, SKILL_TERRAFORM, SKILL_KUBERNETES)
+                .experience(3, DEGREE_IT)
+                .certifications("Certified Kubernetes Administrator (preferred)")
                 .languages(LANG_ENGLISH, "Sinhala", "Tamil")
-                .pays(LKR, 150_000, 220_000L, PayPeriod.MONTHLY).benefits(care)
-                .schedule(rota, "12-hour rotating shifts", ShiftType.ROTATING, 48).pipeline("STANDARD")
-                .screening("Are you registered with the Sri Lanka Nursing Council?", NOTICE)
+                .pays(LKR, 320_000, 480_000L, PayPeriod.MONTHLY).benefits(cloudPerks)
+                .schedule(rota, "On-call rotating shifts", ShiftType.ROTATING, 40).pipeline("STANDARD")
+                .screening("Describe a production outage you helped resolve.", NOTICE)
                 .recruitedBy(priyanka, hashan).withTeamMembers(malini));
 
-        Posted cardiologist = post(serendib, priyanka, DemoVacancy.live("Consultant Cardiologist", 11)
-                .in("Medical", LOC_COLOMBO_05)
-                .as(EmploymentType.FULL_TIME, WorkplaceType.ON_SITE).closesInDays(40)
-                .about("Lead the cardiology service at our flagship Colombo hospital.",
-                        "You will lead a team of three cardiologists and a cath lab, and help us expand "
-                                + "our heart failure clinic.")
+        Posted security = post(serendib, priyanka, DemoVacancy.live("Cloud Security Architect", 11)
+                .in("Security", LOC_COLOMBO_05)
+                .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(40)
+                .about("Lead zero-trust cloud security and compliance across our SaaS estate.",
+                        "You will own IAM architecture, Kubernetes hardening, threat modeling, SIEM detection, "
+                                + "and ISO 27001 / SOC 2 security readiness across engineering teams.")
                 .responsibilities(
-                        "Run outpatient clinics and ward rounds",
-                        "Perform and supervise interventional procedures",
-                        "Teach registrars and nursing staff")
-                .skills(List.of("Interventional cardiology", "Echocardiography", "Clinical leadership"),
-                        List.of("Heart failure management"))
-                .experience(8, "MD (Medicine) with board certification in Cardiology")
-                .certifications("Sri Lanka Medical Council registration")
+                        "Design least-privilege IAM, KMS encryption, and Zero Trust network boundaries",
+                        "Review architecture threat models and CI/CD SAST/DAST gates",
+                        "Guide ISO 27001 audits and lead security incident simulations")
+                .skills(List.of("AWS Security", "Zero Trust", "IAM", "Kubernetes Security", "Threat Modeling"),
+                        List.of("SIEM", SKILL_TERRAFORM, "ISO 27001", "OWASP"))
+                .experience(7, DEGREE_IT)
+                .certifications("CISSP or AWS Certified Security - Specialty")
                 .pipeline("EXECUTIVE")
-                .screening("Are you registered with the Sri Lanka Medical Council?")
+                .screening("Which cloud security certifications do you hold?")
                 .recruitedBy(priyanka, null).withTeamMembers(hashan));
 
-        Posted pharmacist = post(serendib, sanduni, DemoVacancy.live("Pharmacist", 8)
-                .in("Pharmacy", "Kandy, Sri Lanka")
-                .as(EmploymentType.PART_TIME, WorkplaceType.ON_SITE).closesInDays(18)
-                .about("Run the outpatient pharmacy at our Kandy hospital, four days a week.",
-                        "You will dispense prescriptions, counsel patients and keep stock safe and "
-                                + "compliant.")
-                .responsibilities("Dispense and check prescriptions", "Counsel patients on their medicines",
-                        "Manage controlled-drug records")
-                .skills(List.of("Dispensing", "Patient counselling", "Inventory management"), List.of())
-                .experience(1, "BPharm or equivalent")
-                .certifications("Registration with the Sri Lanka Medical Council (Pharmacy)")
-                .pays(LKR, 120_000, 160_000L, PayPeriod.MONTHLY).benefits(care)
+        Posted devAdvocate = post(serendib, sanduni, DemoVacancy.live("Developer Advocate – Cloud", 8)
+                .in("Developer Relations", "Kandy, Sri Lanka").industry("Education")
+                .as(EmploymentType.PART_TIME, WorkplaceType.REMOTE).closesInDays(18)
+                .about("Create tutorials, OpenAPI guides, and workshops for cloud developers.",
+                        "You will translate complex platform capabilities into clear documentation, "
+                                + "hands-on lab guides, and developer onboarding content.")
+                .responsibilities(
+                        "Author OpenAPI specs, quickstart guides, and Markdown docs-as-code tutorials",
+                        "Run online developer workshops and gather API feedback",
+                        "Maintain release notes and sample starter repositories")
+                .skills(List.of("Technical Writing", "OpenAPI", SKILL_REST_APIS, "Markdown", "Git"),
+                        List.of("Cloud Computing", "Developer Education"))
+                .experience(2, "BSc in Computing, IT or equivalent experience")
+                .pays(LKR, 150_000, 220_000L, PayPeriod.MONTHLY).benefits(cloudPerks)
                 .schedule(List.of(WeekDay.MON, WeekDay.TUE, WeekDay.THU, WeekDay.SAT), "8:00 AM – 4:00 PM",
                         ShiftType.DAY, 32)
                 .recruitedBy(sanduni, null));
 
-        Posted educator = post(serendib, priyanka, DemoVacancy.live("Clinical Training Coordinator", 13)
-                .in("Clinical Education", LOC_COLOMBO_05).industry("Education")
+        Posted support = post(serendib, priyanka, DemoVacancy.live("Platform Support Engineer", 13)
+                .in("Platform Support", LOC_COLOMBO_05)
                 .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(16)
-                .about("Plan and run the training programme of our school of nursing.",
-                        "You will design the timetable, coordinate clinical placements and track student "
-                                + "progress for 120 nursing students a year.")
-                .responsibilities("Plan the training calendar", "Coordinate ward placements",
-                        "Report on student progress")
-                .skills(List.of("Curriculum planning", "Nursing education", "Stakeholder management"),
-                        List.of("Learning management systems"))
-                .experience(4, "BSc in Nursing; a teaching qualification is an advantage")
-                .pays(LKR, 180_000, 240_000L, PayPeriod.MONTHLY).benefits(care)
+                .about("Troubleshoot customer API, container, and Linux deployment tickets.",
+                        "You will reproduce issues, inspect logs and metrics, coordinate fixes with platform "
+                                + "engineers, and build automation scripts for recurring tasks.")
+                .responsibilities(
+                        "Investigate Docker, Linux, and REST API incidents reported by customers",
+                        "Write Python and Bash diagnostic helpers to speed up triage",
+                        "Document runbooks and escalation steps in Git")
+                .skills(List.of(SKILL_LINUX, SKILL_DOCKER, SKILL_REST_APIS, "Troubleshooting", "Git"),
+                        List.of(SKILL_PYTHON, "AWS", "SQL"))
+                .experience(2, DEGREE_IT)
+                .pays(LKR, 200_000, 290_000L, PayPeriod.MONTHLY).benefits(cloudPerks)
                 .recruitedBy(priyanka, null));
 
-        post(serendib, priyanka, DemoVacancy.draft("Medical Laboratory Technologist", 1)
-                .in("Laboratory", LOC_COLOMBO_05)
-                .about("Run haematology and biochemistry tests in our accredited laboratory.", ""));
-        Posted frontOffice = post(serendib, priyanka, DemoVacancy.closed("Front Office Executive", 29)
-                .in("Patient Services", LOC_COLOMBO_05)
+        post(serendib, priyanka, DemoVacancy.draft("Database Reliability Engineer", 1)
+                .in("Databases", LOC_COLOMBO_05)
+                .about("Scale PostgreSQL clusters, backups, replication, and query tuning.", ""));
+        Posted sysAdmin = post(serendib, priyanka, DemoVacancy.closed("Junior Systems Administrator", 29)
+                .in("Systems", LOC_COLOMBO_05)
                 .as(EmploymentType.FULL_TIME, WorkplaceType.ON_SITE).closesInDays(5)
-                .about("Welcome patients and manage admissions at our Colombo hospital.",
-                        "Front-desk role handling admissions, billing questions and appointments.")
-                .responsibilities("Admit and register patients", "Handle appointment bookings")
-                .skills(List.of("Customer service", "Hospital information systems"), List.of())
-                .experience(1, "GCE A/L or diploma in Hospitality or Business")
-                .pays(LKR, 85_000, 110_000L, PayPeriod.MONTHLY)
+                .about("Maintain developer laptops, Linux servers, VPN access, and office networks.",
+                        "Entry-level IT systems role managing access controls and server patching.")
+                .responsibilities("Manage Linux patching and backups", "Handle IAM onboarding and hardware setup")
+                .skills(List.of(SKILL_LINUX, "Networking", "Git"), List.of(SKILL_DOCKER))
+                .experience(1, "BSc or diploma in Information Technology")
+                .pays(LKR, 110_000, 150_000L, PayPeriod.MONTHLY)
                 .recruitedBy(priyanka, null));
 
-        apply(c.nuwan, nurse, ApplicationStatus.SHORTLISTED, 1);
-        apply(c.sachini, nurse, ApplicationStatus.REJECTED, 2);
-        apply(c.sachini, pharmacist, ApplicationStatus.IN_REVIEW, 1);
-        apply(c.nuwan, educator, ApplicationStatus.APPLIED, 3);
-        apply(c.consultant, cardiologist, ApplicationStatus.IN_REVIEW, 2);
-        apply(c.yohan, frontOffice, ApplicationStatus.REJECTED, 2);
+        apply(c.aadhil, sre, ApplicationStatus.SHORTLISTED, 1);
+        apply(c.nuwan, sre, ApplicationStatus.REJECTED, 2);
+        apply(c.shalini, devAdvocate, ApplicationStatus.IN_REVIEW, 1);
+        apply(c.nuwan, support, ApplicationStatus.APPLIED, 3);
+        apply(c.consultant, security, ApplicationStatus.IN_REVIEW, 2);
+        apply(c.yohan, sysAdmin, ApplicationStatus.REJECTED, 2);
 
         finishLifecycles(serendib);
     }
 
-    // ----------------------------------------------------------- Harbourline
+    // ------------------------------------------------------ Harbourline Digital
 
     private void seedHarbourline(Candidates c) {
-        Company harbourline = company("Harbourline Logistics", "harbourline",
+        Company harbourline = company("Harbourline Digital", "harbourline",
                 "Imran", "Marikar", "imran.marikar@harbourline.test");
         tenantService.updateProfile(harbourline.tenantId, new UpdateCompanyProfileRequest(
-                "Harbourline Logistics",
-                "Moving Sri Lanka's trade, on time",
-                "Logistics & Transport", "Private limited company", "201–500 employees", 2011,
-                "Harbourline Logistics handles freight forwarding, warehousing and last-mile delivery for "
-                        + "exporters and online retailers. We operate from the Port of Colombo, the "
-                        + "Katunayake export processing zone and six regional depots, with a fleet of 140 "
-                        + "vehicles.",
-                "To make shipping as simple and predictable for a small exporter as for a multinational.",
-                "The most reliable link between Sri Lankan businesses and their customers.",
-                "Harbourline Logistics (Private) Limited", "PV 87310",
+                "Harbourline Digital",
+                "Commerce platforms, APIs, and logistics software",
+                INDUSTRY_IT, "Private limited company", SIZE_201_500, 2018,
+                "Harbourline Digital builds high-volume e-commerce storefronts, payment gateways, and "
+                        + "real-time dispatch APIs for retail brands across Sri Lanka. Our product teams "
+                        + "ship Node.js, React, PostgreSQL, and cloud-native services weekly.",
+                "To give every online merchant fast, dependable commerce technology.",
+                "To be South Asia's leading engineering team for digital commerce platforms.",
+                "Harbourline Digital (Private) Limited", "PV 87310",
                 TIMEZONE_COLOMBO, LKR, LANG_ENGLISH,
                 "hello@harbourline.test", "careers@harbourline.test", "+94 11 252 3400", null,
                 "https://harbourline.test", null, null, null, null,
                 COLOMBO_CITY, PROVINCE_WESTERN, "01500", SRI_LANKA,
                 List.of(BENEFIT_TRANSPORT, BENEFIT_MEALS, BENEFIT_HEALTH_INSURANCE, BENEFIT_PERFORMANCE_BONUS, BENEFIT_PAID_LEAVE),
                 List.of("Colombo 15 (headquarters)", "Katunayake", "Kurunegala"),
-                List.of("Operations", "Fleet", "Fulfilment", "Customs & Compliance", "Warehousing"),
+                List.of(DEPT_ENGINEERING, DEPT_API_PLATFORM, "Data Engineering", "QA & Support", "Mobile"),
                 List.of("Retail & E-commerce")));
 
         UUID chamari = member(harbourline, SystemRole.RECRUITER, "Chamari", "Dissanayake",
@@ -680,82 +706,91 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "roshan.desilva@harbourline.test");
         UUID sanduni = member(harbourline, SystemRole.INTERVIEWER, "Sanduni", "Karunaratne", CONSULTANT_EMAIL);
 
-        template(harbourline, "Operations hiring",
-                "A phone screen and one interview with the operations lead.", 70, 50, false,
+        template(harbourline, "Digital engineering hiring",
+                "A technical screen and one architecture interview with the engineering lead.", 70, 50, false,
                 stage(StageType.POST_APPLICATION, STAGE_APP_RECEIVED, null),
-                stage(StageType.SCREENING, "Phone screen", null),
-                stage(StageType.INTERVIEW, "Operations interview", 60),
-                stage(StageType.ONBOARD, "Offer and induction", null));
+                stage(StageType.SCREENING, "Recruiter tech screen", null),
+                stage(StageType.INTERVIEW, "Engineering interview", 60),
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
 
         List<String> perks = List.of(BENEFIT_TRANSPORT, BENEFIT_MEALS, BENEFIT_HEALTH_INSURANCE, BENEFIT_PERFORMANCE_BONUS);
         List<WeekDay> sixDays = List.of(WeekDay.MON, WeekDay.TUE, WeekDay.WED, WeekDay.THU, WeekDay.FRI,
                 WeekDay.SAT);
 
-        Posted coordinator = post(harbourline, chamari, DemoVacancy.live("Logistics Coordinator", 2)
-                .in("Operations", "Colombo 15, Sri Lanka").openings(3)
-                .as(EmploymentType.FULL_TIME, WorkplaceType.ON_SITE).closesInDays(22)
-                .about("Plan and track export shipments from booking to delivery.",
-                        "You will coordinate bookings with shipping lines, prepare documents and keep "
-                                + "customers updated until their cargo arrives.")
-                .responsibilities("Book and track shipments", "Prepare shipping documents",
-                        "Update customers on cargo status")
-                .skills(List.of("Freight forwarding", "MS Excel", "Customer communication"),
-                        List.of("CargoWise"))
-                .experience(2, "Diploma or degree in Logistics or Business")
+        Posted fullStack = post(harbourline, chamari, DemoVacancy.live("Full-Stack Engineer (Node.js & React)", 2)
+                .in(DEPT_ENGINEERING, "Colombo 15, Sri Lanka").openings(3)
+                .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(22)
+                .about("Build multi-tenant e-commerce APIs and merchant dashboards in Node.js and React.",
+                        "You will ship end-to-end features across NestJS/Express APIs, PostgreSQL, Redis, "
+                                + "RabbitMQ events, and React TypeScript frontends.")
+                .responsibilities(
+                        "Develop Node.js, NestJS, and REST/GraphQL commerce APIs",
+                        "Build responsive merchant dashboards in React and TypeScript",
+                        "Containerize services with Docker Compose and write automated tests")
+                .skills(List.of("Node.js", "React", "TypeScript", SKILL_POSTGRESQL, SKILL_REST_APIS),
+                        List.of("NestJS", SKILL_REDIS, "RabbitMQ", SKILL_DOCKER))
+                .experience(3, DEGREE_IT)
                 .languages(LANG_ENGLISH, "Sinhala")
-                .pays(LKR, 120_000, 180_000L, PayPeriod.MONTHLY).benefits(perks)
-                .schedule(sixDays, "8:00 AM – 5:00 PM", ShiftType.DAY, 48).pipeline("STANDARD")
+                .pays(LKR, 320_000, 460_000L, PayPeriod.MONTHLY).benefits(perks)
+                .schedule(sixDays, "8:30 AM – 5:30 PM", ShiftType.DAY, 45).pipeline("STANDARD")
                 .screening(RIGHT_TO_WORK, NOTICE)
                 .recruitedBy(chamari, roshan).withTeamMembers(sanduni));
 
-        Posted fleet = post(harbourline, chamari, DemoVacancy.live("Fleet Operations Manager", 10)
-                .in("Fleet", "Colombo 15, Sri Lanka")
-                .as(EmploymentType.FULL_TIME, WorkplaceType.ON_SITE).closesInDays(30)
-                .about("Run our 140-vehicle fleet: routing, maintenance, safety and drivers.",
-                        "You will own fleet performance across six depots and lead a team of five "
-                                + "supervisors.")
-                .responsibilities("Plan routes and vehicle utilisation", "Manage maintenance schedules",
-                        "Lead depot supervisors and driver safety")
-                .skills(List.of("Fleet management", "Route planning", "People management"),
-                        List.of("Telematics"))
-                .experience(6, "Degree in Logistics, Engineering or Management")
-                .pays(LKR, 350_000, 480_000L, PayPeriod.MONTHLY).benefits(perks)
+        Posted engManager = post(harbourline, chamari, DemoVacancy.live("API Platform Engineering Lead", 10)
+                .in(DEPT_API_PLATFORM, "Colombo 15, Sri Lanka")
+                .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(30)
+                .about("Lead the backend engineers building high-volume payment and order APIs.",
+                        "You will own reliability, API design, database scaling, and engineering growth "
+                                + "across two backend squads.")
+                .responsibilities(
+                        "Architect scalable PostgreSQL-backed REST microservices and webhooks",
+                        "Coach backend engineers through design reviews and hiring",
+                        "Improve deployment safety, rate limiting, and observability")
+                .skills(List.of("Java", SKILL_SPRING_BOOT, SKILL_POSTGRESQL, SKILL_MICROSERVICES, "Technical Leadership"),
+                        List.of(SKILL_KAFKA, SKILL_REDIS, "AWS"))
+                .experience(6, DEGREE_IT)
+                .pays(LKR, 500_000, 680_000L, PayPeriod.MONTHLY).benefits(perks)
                 .pipeline("EXECUTIVE")
                 .recruitedBy(chamari, roshan));
 
-        Posted fulfilment = post(harbourline, chamari, DemoVacancy.live("E-commerce Fulfilment Lead", 6)
-                .in("Fulfilment", "Katunayake, Sri Lanka").industry("Retail & E-commerce")
+        Posted apiEngineer = post(harbourline, chamari, DemoVacancy.live("E-commerce API Engineer", 6)
+                .in(DEPT_API_PLATFORM, "Katunayake, Sri Lanka").industry("Retail & E-commerce")
                 .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(19)
-                .about("Run same-day order fulfilment for our online-retail clients.",
-                        "You will lead the pick-pack-ship team at our Katunayake fulfilment centre and "
-                                + "keep same-day dispatch above 98%.")
-                .responsibilities("Lead the pick, pack and dispatch team", "Track and improve dispatch times",
-                        "Work with retail clients on peak-season plans")
-                .skills(List.of("Warehouse operations", "Team leadership", "WMS"), List.of("Lean"))
-                .experience(3, "Degree or diploma in Logistics or Supply Chain")
-                .pays(LKR, 200_000, 280_000L, PayPeriod.MONTHLY).benefits(perks)
+                .about("Build checkout, payment-gateway, and courier-tracking APIs for online retail.",
+                        "You will integrate Stripe/PayHere webhooks, Redis caching, RabbitMQ queues, and "
+                                + "PostgreSQL order ledgers with high availability.")
+                .responsibilities(
+                        "Implement idempotent payment webhooks and order state APIs",
+                        "Tune PostgreSQL queries and Redis caching for flash-sale peaks",
+                        "Collaborate with frontend teams on API contracts")
+                .skills(List.of("Node.js", SKILL_REST_APIS, SKILL_POSTGRESQL, SKILL_REDIS, "Payment Integration"),
+                        List.of("NestJS", "RabbitMQ", SKILL_DOCKER))
+                .experience(3, DEGREE_IT)
+                .pays(LKR, 280_000, 400_000L, PayPeriod.MONTHLY).benefits(perks)
                 .recruitedBy(chamari, null));
 
-        Posted customs = post(harbourline, chamari, DemoVacancy.live("Customs Documentation Officer", 1)
-                .in("Customs & Compliance", "Colombo 01, Sri Lanka").openings(2)
+        Posted techSupport = post(harbourline, chamari, DemoVacancy.live("Technical QA & Release Support", 1)
+                .in("QA & Support", "Colombo 01, Sri Lanka").openings(2)
                 .as(EmploymentType.TEMPORARY, WorkplaceType.ON_SITE).closesInDays(12)
-                .about("Six-month temporary role preparing customs declarations for the year-end peak.",
-                        "You will prepare and lodge declarations with Sri Lanka Customs and resolve queries.")
-                .responsibilities("Prepare customs declarations", "Resolve documentation queries")
-                .skills(List.of("Customs procedures", "ASYCUDA", "Attention to detail"), List.of())
-                .experience(1, "GCE A/L; a customs or shipping diploma is an advantage")
-                .pays(LKR, 1_200, 1_500L, PayPeriod.HOURLY)
+                .about("Six-month role running API regression tests and peak-season release checks.",
+                        "You will execute Postman/Cypress smoke suites, log reproducible bugs, and assist "
+                                + "engineers during high-traffic retail campaigns.")
+                .responsibilities("Run automated Postman and Cypress regression suites",
+                        "Triage production checkout defects and verify hotfixes")
+                .skills(List.of("API Testing", "Postman", "Cypress", "Bug Triage"), List.of("SQL", "Selenium"))
+                .experience(1, "BSc or diploma in IT or Software Engineering")
+                .pays(LKR, 1_500, 2_000L, PayPeriod.HOURLY)
                 .recruitedBy(chamari, null));
 
-        post(harbourline, chamari, DemoVacancy.draft("Warehouse Supervisor", 1)
-                .in("Warehousing", "Kurunegala, Sri Lanka")
-                .about("Supervise inbound and outbound operations at our Kurunegala depot.", ""));
+        post(harbourline, chamari, DemoVacancy.draft("Data Platform Engineer", 1)
+                .in("Data Engineering", "Kurunegala, Sri Lanka")
+                .about("Build SQL, dbt, and Python ETL pipelines for merchant analytics.", ""));
 
-        apply(c.dinesh, coordinator, ApplicationStatus.SHORTLISTED, 1);
-        apply(c.shalini, coordinator, ApplicationStatus.APPLIED, 1);
-        apply(c.dinesh, fulfilment, ApplicationStatus.IN_REVIEW, 2);
-        apply(c.yohan, customs, ApplicationStatus.APPLIED, 0);
-        apply(c.ashan, fleet, ApplicationStatus.REJECTED, 3);
+        apply(c.dinesh, fullStack, ApplicationStatus.SHORTLISTED, 1);
+        apply(c.shalini, fullStack, ApplicationStatus.APPLIED, 1);
+        apply(c.dinesh, apiEngineer, ApplicationStatus.IN_REVIEW, 2);
+        apply(c.hiruni, techSupport, ApplicationStatus.APPLIED, 0);
+        apply(c.ashan, engManager, ApplicationStatus.SHORTLISTED, 3);
 
         finishLifecycles(harbourline);
     }
