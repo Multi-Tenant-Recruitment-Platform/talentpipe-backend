@@ -62,7 +62,7 @@ public class ApplicantQueryService {
     /** Every application of the vacancy, numbered in the order they arrived (the blind-mode label). */
     private static final String RANKED_FROM_WHERE = """
             WITH ranked AS (
-                SELECT a.id, a.candidate_id, a.created_at, a.review_status, a.current_stage_id,
+                SELECT a.id, a.candidate_id, a.cv_id, a.created_at, a.review_status, a.current_stage_id,
                        row_number() OVER (ORDER BY a.created_at, a.id) AS seq
                 FROM applications a
                 WHERE a.tenant_id = :tenantId AND a.job_id = :jobId
@@ -70,7 +70,10 @@ public class ApplicantQueryService {
             %s
             FROM ranked r
             JOIN candidates c ON c.id = r.candidate_id
-            LEFT JOIN application_scores s ON s.application_id = r.id AND s.tenant_id = :tenantId
+            LEFT JOIN job_embeddings je
+              ON je.job_id = :jobId AND je.tenant_id = :tenantId
+            LEFT JOIN cv_embeddings ce
+              ON ce.cv_id = r.cv_id AND ce.model_version = je.model_version
             LEFT JOIN job_stages st ON st.id = r.current_stage_id AND st.tenant_id = :tenantId
             WHERE (:allBands OR r.review_status IN (:statuses))
               AND (CAST(:q AS text) IS NULL
@@ -78,13 +81,18 @@ public class ApplicantQueryService {
                    OR lower(c.email) LIKE CAST(:q AS text) ESCAPE '\\')
             """;
 
+    private static final String SCORE_EXPR =
+            "CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL "
+                    + "THEN ROUND(GREATEST(0.0, LEAST(1.0, 1.0 - (ce.embedding <=> je.embedding))) * 100)::integer END";
+
     private static final String COUNT_SQL = RANKED_FROM_WHERE.formatted("SELECT count(*)");
 
     private static final String PAGE_SQL = RANKED_FROM_WHERE.formatted("""
             SELECT r.id, r.seq, r.created_at, r.review_status,
                    c.full_name, c.email,
-                   s.status AS score_status, s.overall_score,
-                   st.id AS stage_id, st.name AS stage_name, st.stage_type""") + """
+                   CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
+                   %s AS overall_score,
+                   st.id AS stage_id, st.name AS stage_name, st.stage_type""".formatted(SCORE_EXPR)) + """
             ORDER BY
                 CASE WHEN :sort = 'DEFAULT' THEN
                     CASE r.review_status
@@ -96,9 +104,9 @@ public class ApplicantQueryService {
                         ELSE 4
                     END
                 END ASC,
-                CASE WHEN :sort = 'DEFAULT' THEN s.overall_score END DESC NULLS LAST,
-                CASE WHEN :sort = 'SCORE' AND :ascending THEN s.overall_score END ASC NULLS LAST,
-                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN s.overall_score END DESC NULLS LAST,
+                CASE WHEN :sort = 'DEFAULT' THEN %1$s END DESC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND :ascending THEN %1$s END ASC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN %1$s END DESC NULLS LAST,
                 CASE WHEN :sort = 'APPLIED_AT' AND :ascending THEN r.created_at END ASC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.created_at END DESC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.id END DESC,
@@ -108,7 +116,7 @@ public class ApplicantQueryService {
                 CASE WHEN :sort = 'NAME' AND NOT :ascending AND NOT :blind THEN lower(c.full_name) END DESC,
                 r.created_at ASC, r.id ASC
             LIMIT :limit OFFSET :offset
-            """;
+            """.formatted(SCORE_EXPR);
 
     private final VacancyAccess vacancyAccess;
     private final NamedParameterJdbcTemplate jdbc;
@@ -232,18 +240,24 @@ public class ApplicantQueryService {
                 longOf(row, "manual"), longOf(row, "pending"), longOf(row, "rejected"), longOf(row, "withdrawn"));
     }
 
-    /** The latest change to any of the vacancy's applications, their scores or their histories. */
+    /** The latest change to any of the vacancy's applications, their histories, or their embeddings; null when empty. */
     private Instant lastChangedAt(UUID tenantId, UUID jobId) {
         Timestamp at = jdbc.queryForObject("""
-                SELECT greatest(
+                SELECT CASE WHEN EXISTS (
+                    SELECT 1 FROM applications a
+                    WHERE a.tenant_id = :tenantId AND a.job_id = :jobId)
+                THEN greatest(
                     (SELECT max(a.updated_at) FROM applications a
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
-                    (SELECT max(s.updated_at) FROM application_scores s
-                     JOIN applications a ON a.id = s.application_id
+                    (SELECT max(je.updated_at) FROM job_embeddings je
+                     WHERE je.tenant_id = :tenantId AND je.job_id = :jobId),
+                    (SELECT max(ce.updated_at) FROM cv_embeddings ce
+                     JOIN applications a ON a.cv_id = ce.cv_id
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
                     (SELECT max(e.created_at) FROM application_stage_events e
                      JOIN applications a ON a.id = e.application_id
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId))
+                END
                 """, scope(tenantId, jobId),
                 Timestamp.class);
         return at == null ? null : at.toInstant();

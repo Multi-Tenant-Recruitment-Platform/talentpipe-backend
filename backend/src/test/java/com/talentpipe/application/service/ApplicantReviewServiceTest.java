@@ -12,14 +12,10 @@ import static org.mockito.Mockito.when;
 
 import com.talentpipe.application.dto.ApplicantReview;
 import com.talentpipe.application.entity.Application;
-import com.talentpipe.application.entity.ApplicationScore;
 import com.talentpipe.application.entity.ApplicationStageEvent;
-import com.talentpipe.application.entity.CriterionScore;
 import com.talentpipe.application.entity.ReviewStatus;
-import com.talentpipe.application.entity.ScreeningResult;
 import com.talentpipe.application.entity.StageEventType;
 import com.talentpipe.application.repository.ApplicationRepository;
-import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.application.repository.ApplicationStageEventRepository;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
@@ -31,17 +27,15 @@ import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
-import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
-import com.talentpipe.job.entity.MatchingRequirement;
 import com.talentpipe.job.entity.VacancyStatus;
-import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import com.talentpipe.job.repository.JobStageRepository;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
+import com.talentpipe.matching.SimilarityQueryPort;
+import com.talentpipe.matching.SimilarityQueryPort.ApplicationVectorScore;
 import com.talentpipe.pipeline.entity.StageType;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -61,8 +55,7 @@ class ApplicantReviewServiceTest {
     private final ApplicationRepository applications = mock(ApplicationRepository.class);
     private final VacancyAccess vacancyAccess = mock(VacancyAccess.class);
     private final CandidateRepository candidates = mock(CandidateRepository.class);
-    private final ApplicationScoreRepository scores = mock(ApplicationScoreRepository.class);
-    private final JobScreeningCriteriaRepository criteria = mock(JobScreeningCriteriaRepository.class);
+    private final SimilarityQueryPort similarityQueries = mock(SimilarityQueryPort.class);
     private final JobStageRepository stages = mock(JobStageRepository.class);
     private final ApplicationStageEventRepository events = mock(ApplicationStageEventRepository.class);
     private final UserRepository users = mock(UserRepository.class);
@@ -71,7 +64,7 @@ class ApplicantReviewServiceTest {
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
 
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
-            candidates, scores, criteria, stages, events, users, cvs, cvService, jdbc);
+            candidates, similarityQueries, stages, events, users, cvs, cvService, jdbc);
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID jobId = UUID.randomUUID();
@@ -115,7 +108,7 @@ class ApplicantReviewServiceTest {
         when(cv.getFileSizeBytes()).thenReturn(1024L);
         when(cvs.findById(cvId)).thenReturn(Optional.of(cv));
 
-        when(scores.findByApplicationId(application.getId())).thenReturn(Optional.empty());
+        when(similarityQueries.findApplicationScore(tenantId, jobId, cvId)).thenReturn(Optional.empty());
         when(events.findAllByApplicationIdOrderByCreatedAtAscIdAsc(application.getId())).thenReturn(List.of());
         when(users.findAllById(any())).thenReturn(List.of());
     }
@@ -176,24 +169,15 @@ class ApplicantReviewServiceTest {
     }
 
     @Test
-    void theScore_carriesEachCriterionWithItsWeight_whenTheVacancyStillWeighsIt() {
-        ScreeningResult result = new ScreeningResult(78, "Solid", List.of("Java"), List.of("Kafka"),
-                List.of(new CriterionScore("Java", 90, "Years of it"), new CriterionScore("Kafka", 40, "None")),
-                "model-1", "p1", false);
-        when(scores.findByApplicationId(application.getId())).thenReturn(Optional.of(
-                ApplicationScore.createScored(application.getId(), tenantId, result, Instant.now())));
-        JobScreeningCriteria java = mock(JobScreeningCriteria.class);
-        when(java.getName()).thenReturn(" java ");
-        when(java.getWeight()).thenReturn(new BigDecimal("0.6"));
-        when(java.getRequirement()).thenReturn(MatchingRequirement.MUST_HAVE);
-        when(criteria.findAllByJobIdOrderByPositionAscNameAsc(jobId)).thenReturn(List.of(java));
+    void theScore_reflectsLiveVectorSimilarityAndCurrentThresholds() {
+        Instant scoredAt = Instant.parse("2026-12-26T10:00:00Z");
+        when(similarityQueries.findApplicationScore(tenantId, jobId, cvId))
+                .thenReturn(Optional.of(new ApplicationVectorScore(0.78, "gemini-embedding-001", scoredAt)));
 
         ApplicantReview.Score score = service.review(viewer, application.getId()).score();
 
-        assertThat(score.overallScore()).isEqualTo(78);
-        assertThat(score.criteria()).containsExactly(
-                new ApplicantReview.Criterion("Java", 90, "Years of it", 0.6, true),
-                new ApplicantReview.Criterion("Kafka", 40, "None", null, null));
+        assertThat(score).isEqualTo(new ApplicantReview.Score(
+                "SCORED", 78, "MANUAL_REVIEW", 85, 65, "gemini-embedding-001", scoredAt));
     }
 
     @Test
