@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.dependencies import get_embedding_service
-from app.exceptions import EmbeddingGenerationError
+from app.exceptions import EmbeddingGenerationError, InvalidEmbeddingInputError
 from app.models.embedding_request import EmbeddingRequest
 from app.models.embedding_response import EmbeddingResponse
 from app.services.embedding_service import EmbeddingService
@@ -27,6 +27,11 @@ async def generate_embedding(
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             return await service.generate(request)
+        except InvalidEmbeddingInputError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"error": "INVALID_INPUT", "message": str(exc)},
+            ) from exc
         except EmbeddingGenerationError as exc:
             last_error = exc
             logger.warning(
@@ -42,5 +47,8 @@ async def generate_embedding(
     logger.error("All %d embedding attempts failed", MAX_ATTEMPTS, exc_info=last_error)
     raise HTTPException(
         status_code=502,
-        detail={"error": "EMBEDDING_FAILED", "message": "Embedding generation failed after retries."},
+        detail={
+            "error": "EMBEDDING_FAILED",
+            "message": "Embedding generation failed after retries.",
+        },
     )

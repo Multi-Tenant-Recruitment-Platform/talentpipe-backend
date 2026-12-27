@@ -6,6 +6,7 @@ from app.extraction.extractor import DocumentExtractorFactory
 from app.extraction.pdf_extractor import PdfLayoutExtractor
 from app.extraction.text_normalizer import CvTextNormalizer
 from app.llm.gemini_embedding_provider import GeminiEmbeddingProvider
+from app.safety.embedding_cache import EmbeddingCache
 from app.safety.injection_guard import PromptInjectionGuard
 from app.safety.pii_redactor import CvPiiRedactor
 from app.services.embedding_service import (
@@ -39,18 +40,21 @@ def get_embedding_service() -> EmbeddingService:
         model_name=settings.gemini_embedding_model_name,
         output_dimensions=settings.gemini_embedding_dimensions,
     )
+    pii_redactor = CvPiiRedactor()
     injection_guard = PromptInjectionGuard()
     registry = EmbeddingPreparationRegistry(
         {
             "cv": CvPreparationStrategy(
-                pii_redactor=CvPiiRedactor(),
+                pii_redactor=pii_redactor,
                 injection_guard=injection_guard,
                 max_chars=settings.max_embedding_input_chars,
             ),
             "job": JobPreparationStrategy(
+                pii_redactor=pii_redactor,
                 injection_guard=injection_guard,
                 max_chars=settings.max_embedding_input_chars,
             ),
         }
     )
-    return EmbeddingService(provider=provider, preparation_registry=registry)
+    cache = EmbeddingCache(max_size=settings.embedding_cache_max_size)
+    return EmbeddingService(provider=provider, preparation_registry=registry, cache=cache)

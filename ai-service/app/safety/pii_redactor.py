@@ -166,8 +166,8 @@ class NameHeaderRule:
         return True
 
 
-def _privacy_rules() -> tuple[RedactionRule, ...]:
-    # Order matters: emails and URLs precede names so domain/profile tokens never linger.
+def _contact_rules() -> tuple[RedactionRule, ...]:
+    # Shared by CVs and job adverts without masking capitalized job titles.
     return (
         RegexRule.from_pattern(
             r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
@@ -188,12 +188,31 @@ def _privacy_rules() -> tuple[RedactionRule, ...]:
             r"\b(?:\d{9}[VvXx]|(?:19|20)\d{10})\b",
             "[NIC_REDACTED]",
         ),
+    )
+
+
+def _privacy_rules() -> tuple[RedactionRule, ...]:
+    # Order matters: emails and URLs precede names so domain/profile tokens never linger.
+    return (
+        *_contact_rules(),
         RegexRule.from_pattern(
             r"(?:\b(?:male|female|he/him|she/her|they/them|non-binary)\b|\b(?:mr|mrs|ms)\.)",
             "[GENDER_REDACTED]",
             flags=re.IGNORECASE,
         ),
         NameHeaderRule(),
+    )
+
+
+def _job_contact_rules() -> tuple[RedactionRule, ...]:
+    # Redact labeled contact names without touching capitalized job titles.
+    return (
+        *_contact_rules(),
+        RegexRule.from_pattern(
+            r"(?im)(\b(?:contact|hiring manager|recruiter|apply to|reach out to)\s*:\s*)"
+            r"[A-Z][A-Za-z'.-]+(?:\s+[A-Z][A-Za-z'.-]+){0,3}",
+            r"\1[NAME_REDACTED]",
+        ),
     )
 
 
@@ -207,11 +226,20 @@ class CvPiiRedactor:
 
     def __init__(self, extra_rules: Sequence[RedactionRule] = ()):
         self._rules: tuple[RedactionRule, ...] = (*_privacy_rules(), *extra_rules)
+        self._job_rules: tuple[RedactionRule, ...] = (*_job_contact_rules(), *extra_rules)
 
     def redact(self, cv_text: str, *, blind_mode: bool = True) -> str:
         """Mask direct personal and contact identifiers while keeping education and timelines."""
         _ = blind_mode
-        sanitized = cv_text
-        for rule in self._rules:
-            sanitized = rule.apply(sanitized)
-        return sanitized
+        return _apply_rules(self._rules, cv_text)
+
+    def redact_job_contacts(self, job_text: str) -> str:
+        """Mask emails, phone numbers, URLs, NICs, and labeled contact names in job adverts."""
+        return _apply_rules(self._job_rules, job_text)
+
+
+def _apply_rules(rules: tuple[RedactionRule, ...], text: str) -> str:
+    sanitized = text
+    for rule in rules:
+        sanitized = rule.apply(sanitized)
+    return sanitized
