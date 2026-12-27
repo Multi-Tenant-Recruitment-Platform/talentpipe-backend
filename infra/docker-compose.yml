@@ -53,9 +53,11 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       # Empty key = console email mode (links go to the backend log).
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      # Who scores applications: remote (AI service), stub (local demos) or off.
-      AI_SCREENING_MODE: ${AI_SCREENING_MODE:-remote}
-      AI_SCREENING_BACKFILL: ${AI_SCREENING_BACKFILL:-false}
+      # Embedding generation: remote (AI service), stub (local demos) or off.
+      AI_EMBEDDING_MODE: ${AI_EMBEDDING_MODE:-remote}
+      AI_EMBEDDING_BACKFILL: ${AI_EMBEDDING_BACKFILL:-false}
+      GEMINI_EMBEDDING_MODEL_NAME: ${GEMINI_EMBEDDING_MODEL_NAME:-gemini-embedding-001}
+      GEMINI_EMBEDDING_DIMENSIONS: ${GEMINI_EMBEDDING_DIMENSIONS:-768}
       MAIL_FROM: ${MAIL_FROM:-onboarding@resend.dev}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
       # Storage — 'local' for dev, 's3' for production.
@@ -86,11 +88,11 @@ services:
     restart: unless-stopped
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL_NAME: ${GEMINI_MODEL_NAME:-gemini-3.5-flash}
+      GEMINI_EMBEDDING_MODEL_NAME: ${GEMINI_EMBEDDING_MODEL_NAME:-gemini-embedding-001}
+      GEMINI_EMBEDDING_DIMENSIONS: ${GEMINI_EMBEDDING_DIMENSIONS:-768}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-25.0}
       MAX_CV_UPLOAD_BYTES: ${MAX_CV_UPLOAD_BYTES:-5242880}
       MAX_DOCX_UNCOMPRESSED_BYTES: ${MAX_DOCX_UNCOMPRESSED_BYTES:-26214400}
-      CACHE_MAX_SIZE: ${CACHE_MAX_SIZE:-1000}
       LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
     ports:
       - "${AI_SERVICE_PORT:-8000}:8000"

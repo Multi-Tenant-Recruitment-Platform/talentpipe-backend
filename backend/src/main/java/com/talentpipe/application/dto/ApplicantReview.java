@@ -45,20 +45,13 @@ public record ApplicantReview(
     }
 
     /**
-     * @param outcome  AUTO_ADVANCED, MANUAL_REVIEW or AUTO_REJECTED; null when not scored
-     * @param criteria the score on each thing the vacancy screens for
+     * Live vector-similarity score computed from {@code cv_embeddings} and {@code job_embeddings}.
+     *
+     * @param status  SCORED when both embeddings share the same model version
+     * @param outcome AUTO_ADVANCED, MANUAL_REVIEW or AUTO_REJECTED relative to current thresholds
      */
     public record Score(String status, Integer overallScore, String outcome, Integer autoThresholdUsed,
-                        Integer manualThresholdUsed, String summary, List<String> strengths, List<String> gaps,
-                        List<String> matchedSkills, List<String> missingSkills, List<Criterion> criteria,
-                        String modelVersion, Instant scoredAt, String failureReason) {
-    }
-
-    /**
-     * @param weight   its share of the score, 0 to 1; null when the vacancy weighs no criteria
-     * @param mustHave null when the vacancy weighs no criteria
-     */
-    public record Criterion(String name, int score, String rationale, Double weight, Boolean mustHave) {
+                        Integer manualThresholdUsed, String modelVersion, Instant scoredAt) {
     }
 
     public record Stage(UUID id, String name, String type, int position) {

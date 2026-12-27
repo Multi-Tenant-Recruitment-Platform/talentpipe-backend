@@ -3,11 +3,13 @@ package com.talentpipe.candidate.extraction;
 import com.talentpipe.ai.ExtractedCvResult;
 import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.entity.CvExtractionStatus;
+import com.talentpipe.candidate.event.CvTextExtractedEvent;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,9 +32,11 @@ public class CvExtractionRecorder {
             List.of(CvExtractionStatus.EXTRACTED, CvExtractionStatus.EMPTY_OR_SCANNED);
 
     private final CandidateCvRepository cvRepository;
+    private final ApplicationEventPublisher events;
 
-    public CvExtractionRecorder(CandidateCvRepository cvRepository) {
+    public CvExtractionRecorder(CandidateCvRepository cvRepository, ApplicationEventPublisher events) {
         this.cvRepository = cvRepository;
+        this.events = events;
     }
 
     /** What the extractor needs to know about a stored CV. */
@@ -55,6 +59,7 @@ public class CvExtractionRecorder {
                 cvRepository.findFirstByFileHashSha256AndExtractionStatusIn(cv.getFileHashSha256(), READ);
         if (identical.isPresent()) {
             cv.copyExtractionFrom(identical.get());
+            publishIfExtracted(cvId, cv);
             return Optional.empty();
         }
         return Optional.of(new CvFile(cv.getStorageKey(), cv.getFileName(), cv.getMimeType()));
@@ -63,14 +68,22 @@ public class CvExtractionRecorder {
     /** Stores what was found in the CV. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordExtracted(UUID cvId, ExtractedCvResult result) {
-        findPending(cvId).ifPresent(cv ->
-                cv.recordExtraction(result.text(), result.emptyOrScanned(), Instant.now()));
+        findPending(cvId).ifPresent(cv -> {
+            cv.recordExtraction(result.text(), result.emptyOrScanned(), Instant.now());
+            publishIfExtracted(cvId, cv);
+        });
     }
 
     /** Marks the CV as one that cannot be read. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordUnreadable(UUID cvId) {
         findPending(cvId).ifPresent(CandidateCv::recordExtractionFailure);
+    }
+
+    private void publishIfExtracted(UUID cvId, CandidateCv cv) {
+        if (cv.getExtractionStatus() == CvExtractionStatus.EXTRACTED) {
+            events.publishEvent(new CvTextExtractedEvent(cvId));
+        }
     }
 
     private Optional<CandidateCv> findPending(UUID cvId) {

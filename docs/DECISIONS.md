@@ -622,17 +622,16 @@ deployed from GitHub Actions. Details are in [DEPLOYMENT.md](DEPLOYMENT.md).
 The recruiter's side of an application (`review_status`) and the candidate's
 side (`status`) could disagree. A candidate the AI rejected still read
 "Applied" and was never told. Blind mode hid the name but still served the
-original CV. A screening that was waiting when the application restarted was
-never done.
+original CV.
 
 ### Decision
 
-- A screening verdict sets both sides. Below the manual threshold the
-  application is `REJECTED` and the candidate is emailed (BR-3); between the
-  thresholds it is `IN_REVIEW`. An auto-advanced applicant keeps the status
-  they had until a recruiter shortlists them or moves them on. A recruiter can
-  overrule a rejection. `RejectionNotifier` sends every rejection email,
-  whether the AI or a recruiter decided.
+- A decision sets both sides, and a rejection emails the candidate (BR-3)
+  through `RejectionNotifier`. A recruiter can take a rejection back.
+- The match score decides nothing by itself. Since 2026-12-27 it is the live
+  similarity of the CV's and the vacancy's embeddings (V34), which replaced the
+  LLM's score (V35). New applications stay `PENDING_SCREENING` until a recruiter
+  acts; advancing and rejecting by score wait until the thresholds are tuned.
 - Shortlisting by status moves an applicant to the first interview round, so
   it needs that round's scorecard (`422 SCORECARD_REQUIRED`), like every other
   move into an interview.
@@ -642,9 +641,6 @@ never done.
   university masked. `JobScreeningFacade.effectiveBlindMode` decides whether
   blind mode is on, and `BlindMode.hidesIdentity` whether it still hides an
   applicant at their current stage.
-- Every few minutes `LostScreeningRecovery` picks up applications that have
-  been waiting for a screening too long. It locks the rows it takes, so
-  several instances can run it.
 
 ### Consequences
 
@@ -654,6 +650,8 @@ never done.
   notifications.
 - Applicants the AI rejected before this change are not emailed and keep the
   status they had.
+- An embedding lost to a restart is not retried by itself; start once with
+  `AI_EMBEDDING_BACKFILL=true` to fill the gaps.
 
 ---
 

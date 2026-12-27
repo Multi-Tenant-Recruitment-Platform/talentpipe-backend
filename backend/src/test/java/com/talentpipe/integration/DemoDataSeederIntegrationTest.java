@@ -1,34 +1,20 @@
 package com.talentpipe.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
-
-import com.talentpipe.ai.AiScreeningClient;
-import com.talentpipe.ai.dto.AiScreeningResponse;
-import com.talentpipe.application.screening.ScreeningConfig;
 import com.talentpipe.demo.DemoDataSeeder;
 import com.talentpipe.security.Permission;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executor;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -38,7 +24,6 @@ import org.springframework.test.context.DynamicPropertySource;
  * logins in {@code docs/DEMO.md} work the way the presentation relies on.
  */
 @ActiveProfiles("demo")
-@Import(DemoDataSeederIntegrationTest.FastDemoAiConfig.class)
 @SuppressWarnings("unchecked")
 class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
 
@@ -48,33 +33,6 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
     @DynamicPropertySource
     static void configureUploads(DynamicPropertyRegistry registry) {
         registry.add("talentpipe.storage.upload-dir", () -> uploads.toString());
-        // Screen seeded submissions through the (faked) AI service; the suite default is 'off'.
-        registry.add("talentpipe.ai.screening-mode", () -> "remote");
-    }
-
-    @TestConfiguration
-    static class FastDemoAiConfig {
-
-        @Bean
-        @Primary
-        AiScreeningClient fastStubAiClient() {
-            return request -> {
-                List<AiScreeningResponse.CriterionScore> criteria = request.criteriaWeights() == null
-                        ? List.of(new AiScreeningResponse.CriterionScore("Overall Role Fit", 82, "Matched CV"))
-                        : request.criteriaWeights().stream()
-                                .map(w -> new AiScreeningResponse.CriterionScore(w.name(), 88, "Matched CV"))
-                                .toList();
-                return new AiScreeningResponse(
-                        88,
-                        "Strong match against seeded role requirements.",
-                        List.of("Relevant production stack"),
-                        List.of(),
-                        criteria,
-                        "gemini-2.5-flash",
-                        "v1",
-                        false);
-            };
-        }
     }
 
     @Autowired
@@ -82,20 +40,6 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
 
     @Value("${talentpipe.demo.password}")
     private String demoPassword;
-
-    @Autowired
-    @Qualifier(ScreeningConfig.SCREENING_EXECUTOR)
-    private Executor screeningExecutor;
-
-    /** The startup seed is still being screened in the background; truncating under it deadlocks. */
-    @Override
-    @BeforeEach
-    void cleanDatabase() {
-        ThreadPoolTaskExecutor pool = (ThreadPoolTaskExecutor) screeningExecutor;
-        await().atMost(Duration.ofSeconds(30)).until(() ->
-                pool.getActiveCount() == 0 && pool.getThreadPoolExecutor().getQueue().isEmpty());
-        super.cleanDatabase();
-    }
 
     @Test
     void theDemo_loadsOnce_andEveryKindOfLoginWorks() {
@@ -125,7 +69,9 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
         assertThat(callForList("/api/v1/applications/tenant", kasun).getBody()).hasSize(13);
 
         // Lumora's Senior Backend Engineer carries an AI screening profile with 100% weighted skills.
-        Map<String, Object> backendJob = ((List<Map<String, Object>>) lumoraJobs.get("content")).stream()
+        List<Map<String, Object>> lumoraContent = (List<Map<String, Object>>) lumoraJobs.get("content");
+        assertThat(lumoraContent).extracting(job -> job.get("title")).contains("Intern - DevOps");
+        Map<String, Object> backendJob = lumoraContent.stream()
                 .filter(job -> "Senior Backend Engineer".equals(job.get("title")))
                 .findFirst()
                 .orElseThrow();
@@ -148,15 +94,10 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
                         org.assertj.core.groups.Tuple.tuple("Microservices", 0.15),
                         org.assertj.core.groups.Tuple.tuple("Kafka", 0.1));
 
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
-            Map<String, Object> backendApplications = call(HttpMethod.GET,
-                    "/api/v1/jobs/" + backendJob.get("id") + "/applications?sort=score", kasun, null).getBody();
-            List<Map<String, Object>> items = (List<Map<String, Object>>) backendApplications.get("content");
-            assertThat(items).hasSize(3);
-            assertThat(items)
-                    .extracting(item -> ((Map<String, Object>) item.get("screening")).get("status"))
-                    .containsOnly("SCORED");
-        });
+        Map<String, Object> backendApplicants = call(HttpMethod.GET,
+                "/api/v1/jobs/" + backendJob.get("id") + "/applicants?sort=score", kasun, null).getBody();
+        List<Map<String, Object>> items = (List<Map<String, Object>>) backendApplicants.get("content");
+        assertThat(items).hasSize(3);
 
         // A candidate sees their own applications and can download their seeded PDF CV.
         String ashan = (String) signIn("ashan.gunasekara@mail.test").get("accessToken");
