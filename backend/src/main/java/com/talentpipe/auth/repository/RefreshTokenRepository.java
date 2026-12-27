@@ -14,6 +14,14 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
     /**
+     * Spends a token. The check and the change are one statement, so of two
+     * requests bringing the same token at once only one gets a count of 1.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE RefreshToken t SET t.revokedAt = :now WHERE t.id = :id AND t.revokedAt IS NULL")
+    int revokeIfActive(UUID id, Instant now);
+
+    /**
      * Bulk-revokes all non-revoked refresh tokens for a user. Called after a
      * successful password reset so every existing session is immediately
      * invalidated. Uses a JPQL update to avoid loading entities into memory.

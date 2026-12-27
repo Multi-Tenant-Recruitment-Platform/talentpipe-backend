@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.actuate.autoconfigure.availability.AvailabilityHealthContributorAutoConfiguration;
 import org.springframework.boot.actuate.autoconfigure.availability.AvailabilityProbesAutoConfiguration;
@@ -23,6 +25,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -104,6 +107,28 @@ class SecurityConfigWebTest {
         }
         mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isTooManyRequests());
+    }
+
+    /** Each of these creates accounts, sends mail or tests a token, so none may be hammered. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/api/v1/auth/register", "/api/v1/auth/verify-email", "/api/v1/auth/password-reset/confirm",
+            "/api/v1/auth/accept-invite", "/api/v1/public/candidates/register"})
+    void publicAccountEndpointsAreRateLimited(String path) throws Exception {
+        String ip = "10.1.1." + Math.floorMod(path.hashCode(), 250);
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            mvc.perform(post(path).with(from(ip)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotEqualTo(429));
+        }
+        mvc.perform(post(path).with(from(ip)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    private static RequestPostProcessor from(String ip) {
+        return request -> {
+            request.setRemoteAddr(ip);
+            return request;
+        };
     }
 
     @RestController

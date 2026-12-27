@@ -114,3 +114,33 @@ def test_name_header_rule_masks_name_following_redacted_honorific():
     result = redactor.redact("\n\nMr. Kasun Silva\n6 years Python")
 
     assert result == "\n\n[GENDER_REDACTED] [NAME_REDACTED]\n6 years Python"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "**Nimal Perera**",
+        "# Nimal Perera",
+        "# **NIMAL PERERA**",
+        "## **Nimal** **Perera**",
+        "**Nimal Perera** Backend Engineer",
+        "# Mr. Nimal Perera",
+        "Name: Nimal Perera",
+        "**Full Name:** Nimal Perera",
+        "# José Muñoz",
+    ],
+)
+def test_name_header_rule_masks_names_the_pdf_extractor_marks_up(header: str):
+    """PDF text arrives as Markdown, where a name is usually bold or a heading."""
+    result = CvPiiRedactor().redact(f"{header}\n6 years Spring Boot")
+
+    assert "[NAME_REDACTED]" in result
+    for part in ("nimal", "perera", "josé", "muñoz"):
+        assert part not in result.casefold()
+    assert "6 years Spring Boot" in result
+
+
+def test_name_header_rule_keeps_marked_up_headings():
+    cv_text = "# **Curriculum Vitae**\n## Senior Java Engineer\n**Skills**"
+
+    assert CvPiiRedactor().redact(cv_text) == cv_text

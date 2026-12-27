@@ -29,6 +29,10 @@ public interface CandidateCvRepository extends JpaRepository<CandidateCv, UUID> 
     Optional<CandidateCv> findFirstByFileHashSha256AndExtractionStatusIn(
             String fileHashSha256, Collection<CvExtractionStatus> statuses);
 
+    /** The candidate's own copy of this exact file, whether or not it is the active one. */
+    Optional<CandidateCv> findFirstByCandidateIdAndFileHashSha256OrderByUploadedAtDesc(
+            UUID candidateId, String fileHashSha256);
+
     /** Counts all historical CV uploads for the candidate. */
     int countByCandidateId(UUID candidateId);
 }

@@ -3,6 +3,7 @@ package com.talentpipe.candidate.validator;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
 import com.talentpipe.common.storage.StorageProperties;
 import java.io.IOException;
@@ -44,7 +45,7 @@ class CandidateCvValidatorTest {
                 new byte[0]);
 
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("CV file is empty");
     }
 
@@ -61,7 +62,7 @@ class CandidateCvValidatorTest {
                 bigData);
 
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("exceeds the maximum limit");
     }
 
@@ -92,7 +93,7 @@ class CandidateCvValidatorTest {
         };
 
         assertThatThrownBy(() -> validator.validate(faultyFile))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Could not read CV file header");
     }
 

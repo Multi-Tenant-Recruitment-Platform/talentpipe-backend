@@ -7,6 +7,7 @@ import com.talentpipe.candidate.repository.CandidateCvRepository;
 import com.talentpipe.candidate.validator.CandidateCvValidator;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.common.storage.FileStorageService;
+import com.talentpipe.common.util.TransactionOutcome;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -104,13 +105,7 @@ public class CandidateCvService {
     public CandidateCv uploadCv(Candidate candidate, MultipartFile file) {
         cvValidator.validate(file);
 
-        byte[] bytes;
-        try {
-            bytes = file.getBytes();
-        } catch (IOException e) {
-            throw new IllegalArgumentException("Failed to read CV file bytes", e);
-        }
-
+        byte[] bytes = bytesOf(file);
         String sha256 = calculateSha256(bytes);
         Optional<CandidateCv> currentActive = findActiveCv(candidate.getId());
 
@@ -126,17 +121,12 @@ public class CandidateCvService {
         if (currentActive.isPresent()) {
             CandidateCv oldCv = currentActive.get();
             oldCv.archive(now);
-            cvRepository.save(oldCv);
+            // Written before the new one is inserted: only one CV may be active (uq_candidate_active_cv).
+            cvRepository.saveAndFlush(oldCv);
             nextVersion = oldCv.getVersion() + 1;
         }
 
-        String storedKey = storageService.store(
-                "candidate",
-                candidate.getId(),
-                CV_CATEGORY,
-                file.getOriginalFilename(),
-                bytes,
-                file.getContentType());
+        String storedKey = storeFile(candidate.getId(), file, bytes);
 
         try {
             CandidateCv newCv = new CandidateCv(
@@ -157,6 +147,50 @@ public class CandidateCvService {
             storageService.delete(storedKey);
             throw e;
         }
+    }
+
+    /**
+     * Keeps the CV a candidate sent with one application and returns its id.
+     *
+     * <p>It belongs to that application only: the CV on the candidate's profile stays
+     * the active one, and sending a CV to one company does not join the Talent Pool.
+     * A file the candidate has already stored is used again rather than stored twice.</p>
+     */
+    @Transactional
+    public UUID storeForApplication(UUID candidateId, MultipartFile file) {
+        cvValidator.validate(file);
+
+        byte[] bytes = bytesOf(file);
+        String sha256 = calculateSha256(bytes);
+        Optional<CandidateCv> stored =
+                cvRepository.findFirstByCandidateIdAndFileHashSha256OrderByUploadedAtDesc(candidateId, sha256);
+        if (stored.isPresent()) {
+            return stored.get().getId();
+        }
+
+        String storedKey = storeFile(candidateId, file, bytes);
+        // The application is saved in the same transaction; if that fails, the file must not stay behind.
+        TransactionOutcome.afterRollback(() -> storageService.delete(storedKey));
+
+        CandidateCv cv = new CandidateCv(candidateId, file.getOriginalFilename(), storedKey, file.getContentType(),
+                file.getSize(), sha256, cvRepository.countByCandidateId(candidateId) + 1);
+        cv.archive(Instant.now());
+        CandidateCv saved = cvRepository.save(cv);
+        events.publishEvent(new CvUploadedEvent(saved.getId()));
+        return saved.getId();
+    }
+
+    private static byte[] bytesOf(MultipartFile file) {
+        try {
+            return file.getBytes();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Failed to read CV file bytes", e);
+        }
+    }
+
+    private String storeFile(UUID candidateId, MultipartFile file, byte[] bytes) {
+        return storageService.store("candidate", candidateId, CV_CATEGORY, file.getOriginalFilename(), bytes,
+                file.getContentType());
     }
 
     /**

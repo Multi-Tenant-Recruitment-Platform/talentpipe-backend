@@ -68,10 +68,10 @@ public class ResendEmailService implements EmailService {
             }
 
             Object messageId = response.getBody() == null ? null : response.getBody().get("id");
-            // Recipient and subject only — the body carries a single-use token
-            // and must never reach the logs.
-            log.info("Email delivered via Resend (messageId={}, to={}, subject='{}')",
-                    messageId, message.to(), message.subject());
+            // Neither the recipient (personal data) nor the body (it carries a
+            // single-use token) may reach the logs; the message id finds both in Resend.
+            log.info("Email delivered via Resend (messageId={}, subject='{}')",
+                    messageId, message.subject());
 
         } catch (RestClientException ex) {
             // Covers 4xx/5xx from Resend as well as connect/read timeouts.

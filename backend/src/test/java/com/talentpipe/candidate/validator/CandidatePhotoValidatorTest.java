@@ -3,6 +3,7 @@ package com.talentpipe.candidate.validator;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
 import com.talentpipe.common.storage.StorageProperties;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,7 +46,7 @@ class CandidatePhotoValidatorTest {
                 new byte[0]);
 
         assertThatThrownBy(() -> validator.validate(emptyFile))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Photo file is empty");
     }
 
@@ -62,7 +63,7 @@ class CandidatePhotoValidatorTest {
                 bigData);
 
         assertThatThrownBy(() -> validator.validate(oversized))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("exceeds the maximum limit");
     }
 

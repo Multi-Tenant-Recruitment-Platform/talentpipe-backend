@@ -1,8 +1,11 @@
 package com.talentpipe.tenant.service;
 
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
 import com.talentpipe.common.storage.FileStorageService;
 import com.talentpipe.common.storage.StorageProperties;
+import com.talentpipe.common.util.ImageFormat;
+import com.talentpipe.common.util.TransactionOutcome;
 import com.talentpipe.tenant.dto.CompanyProfileResponse;
 import java.io.IOException;
 import java.util.Set;
@@ -16,10 +19,11 @@ import org.springframework.web.multipart.MultipartFile;
  *
  * <p>Responsibilities:</p>
  * <ol>
- *   <li>Validate MIME type against the allowed set.</li>
+ *   <li>Accept only PNG, JPEG and WebP, judged by the content and not by what
+ *       the client says it is (see {@link ImageFormat}).</li>
  *   <li>Validate file size against per-category limits.</li>
  *   <li>Delegate storage to {@link FileStorageService} (local or S3).</li>
- *   <li>Delete the old file when replacing an existing image.</li>
+ *   <li>Delete the old file once the replacement is committed.</li>
  *   <li>Update the tenant entity's URL field via {@link TenantService}.</li>
  *   <li>Return the full {@link CompanyProfileResponse} after update so the
  *       frontend can rehydrate state in a single round-trip.</li>
@@ -41,9 +45,10 @@ public class TenantMediaService {
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/png",
             "image/jpeg",
-            "image/svg+xml",
             "image/webp"
     );
+
+    private static final String ALLOWED = "Allowed types: image/png, image/jpeg, image/webp";
 
     private final FileStorageService storageService;
     private final TenantService tenantService;
@@ -64,8 +69,8 @@ public class TenantMediaService {
      * @param tenantId owning tenant (from JWT)
      * @param file     the uploaded multipart file
      * @return the full company profile with the new {@code logoUrl}
-     * @throws UnsupportedMediaException if the MIME type is not allowed
-     * @throws IllegalArgumentException  if the file exceeds the logo size limit
+     * @throws UnsupportedMediaException if the file is not a PNG, JPEG or WebP image
+     * @throws InvalidRequestException   if the file exceeds the logo size limit
      */
     @Transactional
     public CompanyProfileResponse uploadLogo(UUID tenantId, MultipartFile file) {
@@ -73,13 +78,9 @@ public class TenantMediaService {
         validateMimeType(file);
         validateSize(file, storageProperties.maxLogoBytes(), "Logo");
 
-        // Delete existing logo before storing the new one.
-        CompanyProfileResponse current = tenantService.getProfile(tenantId);
-        if (current.logoUrl() != null) {
-            storageService.delete(current.logoUrl());
-        }
-
+        String previous = tenantService.getProfile(tenantId).logoUrl();
         String url = storeFile(tenantId, "logo", file);
+        deleteOnCommit(previous);
         return tenantService.updateLogoUrl(tenantId, url);
     }
 
@@ -97,12 +98,9 @@ public class TenantMediaService {
         validateMimeType(file);
         validateSize(file, storageProperties.maxCoverBytes(), "Cover image");
 
-        CompanyProfileResponse current = tenantService.getProfile(tenantId);
-        if (current.coverImageUrl() != null) {
-            storageService.delete(current.coverImageUrl());
-        }
-
+        String previous = tenantService.getProfile(tenantId).coverImageUrl();
         String url = storeFile(tenantId, "cover", file);
+        deleteOnCommit(previous);
         return tenantService.updateCoverImageUrl(tenantId, url);
     }
 
@@ -114,10 +112,7 @@ public class TenantMediaService {
     @Transactional
     public void deleteLogo(UUID tenantId) {
         tenantService.assertProfileEditable(tenantId);
-        CompanyProfileResponse current = tenantService.getProfile(tenantId);
-        if (current.logoUrl() != null) {
-            storageService.delete(current.logoUrl());
-        }
+        deleteOnCommit(tenantService.getProfile(tenantId).logoUrl());
         tenantService.clearLogoUrl(tenantId);
     }
 
@@ -129,10 +124,7 @@ public class TenantMediaService {
     @Transactional
     public void deleteCover(UUID tenantId) {
         tenantService.assertProfileEditable(tenantId);
-        CompanyProfileResponse current = tenantService.getProfile(tenantId);
-        if (current.coverImageUrl() != null) {
-            storageService.delete(current.coverImageUrl());
-        }
+        deleteOnCommit(tenantService.getProfile(tenantId).coverImageUrl());
         tenantService.clearCoverImageUrl(tenantId);
     }
 
@@ -143,28 +135,37 @@ public class TenantMediaService {
         if (contentType == null || !ALLOWED_MIME_TYPES.contains(contentType)) {
             throw new UnsupportedMediaException(
                     "Unsupported file type: '" + contentType
-                    + "'. Allowed types: image/png, image/jpeg, image/svg+xml, image/webp");
+                    + "'. " + ALLOWED);
         }
     }
 
     private void validateSize(MultipartFile file, long maxBytes, String label) {
         if (file.getSize() > maxBytes) {
             long maxMb = maxBytes / (1024 * 1024);
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     label + " file exceeds the " + maxMb + " MB limit");
         }
     }
 
     private String storeFile(UUID tenantId, String category, MultipartFile file) {
+        byte[] data;
         try {
-            return storageService.store(
-                    tenantId,
-                    category,
-                    file.getOriginalFilename(),
-                    file.getBytes(),
-                    file.getContentType());
+            data = file.getBytes();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read uploaded file", e);
+        }
+        ImageFormat format = ImageFormat.detect(data)
+                .orElseThrow(() -> new UnsupportedMediaException("This file is not a valid image. " + ALLOWED));
+        String url = storageService.store(
+                tenantId, category, category + format.extension(), data, format.contentType());
+        TransactionOutcome.afterRollback(() -> storageService.delete(url));
+        return url;
+    }
+
+    /** The old file goes only once nothing points at it any more. */
+    private void deleteOnCommit(String url) {
+        if (url != null) {
+            TransactionOutcome.afterCommit(() -> storageService.delete(url));
         }
     }
 }

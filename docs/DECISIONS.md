@@ -613,6 +613,48 @@ deployed from GitHub Actions. Details are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
+## ADR-17 — What screening and blind mode mean for the candidate
+
+**Date:** 2026-12-24 · **Status:** Accepted
+
+### Context
+
+The recruiter's side of an application (`review_status`) and the candidate's
+side (`status`) could disagree. A candidate the AI rejected still read
+"Applied" and was never told. Blind mode hid the name but still served the
+original CV.
+
+### Decision
+
+- A decision sets both sides, and a rejection emails the candidate (BR-3)
+  through `RejectionNotifier`. A recruiter can take a rejection back.
+- The match score decides nothing by itself. Since 2026-12-27 it is the live
+  similarity of the CV's and the vacancy's embeddings (V34), which replaced the
+  LLM's score (V35). New applications stay `PENDING_SCREENING` until a recruiter
+  acts; advancing and rejecting by score wait until the thresholds are tuned.
+- Shortlisting by status moves an applicant to the first interview round, so
+  it needs that round's scorecard (`422 SCORECARD_REQUIRED`), like every other
+  move into an interview.
+- Blind mode is on when the vacancy **or** the company switches it on, and
+  hides identity until Onboard (BR-9), not until shortlisting. The original CV
+  is refused; reviewers read its text with name, contact details and
+  university masked. `JobScreeningFacade.effectiveBlindMode` decides whether
+  blind mode is on, and `BlindMode.hidesIdentity` whether it still hides an
+  applicant at their current stage.
+
+### Consequences
+
+- Masking finds patterns: it can miss a nickname, an unusual school or a
+  postal address.
+- Rejection emails follow ADR-5: they are sent, but not stored as
+  notifications.
+- Applicants the AI rejected before this change are not emailed and keep the
+  status they had.
+- An embedding lost to a restart is not retried by itself; start once with
+  `AI_EMBEDDING_BACKFILL=true` to fill the gaps.
+
+---
+
 ## Standing conventions (not individually numbered)
 
 - **Deferred-work marker:** `// TODO(sprint2): ...` — grep for it at sprint

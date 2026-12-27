@@ -1,5 +1,6 @@
 import math
 
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -52,7 +53,7 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             raise EmbeddingGenerationError(
                 f"Gemini embedding API error ({exc.code}): {exc.message}"
             ) from exc
-        except (TimeoutError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, TimeoutError, OSError, ValueError) as exc:
             raise EmbeddingGenerationError(
                 f"Gemini embedding transport/response failure: {type(exc).__name__}"
             ) from exc
