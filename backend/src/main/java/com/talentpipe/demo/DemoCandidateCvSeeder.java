@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Persists extracted active CV records and valid single-page PDF documents for
- * seeded demo candidates so AI screening evaluations run end to end.
+ * seeded demo candidates so embedding generation and vector matching run end to end.
  */
 @Component
 @Profile("demo")
