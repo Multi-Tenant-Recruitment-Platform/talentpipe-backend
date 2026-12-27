@@ -8,7 +8,7 @@ from app.llm.embedding_provider import EmbeddingProvider
 from app.models.embedding_request import EmbeddingRequest
 from app.safety.embedding_cache import EmbeddingCache
 from app.safety.injection_guard import PromptInjectionGuard
-from app.safety.pii_redactor import CvPiiRedactor
+from app.safety.pii_redactor import CvPiiRedactor, JobContactRedactor
 from app.services.embedding_service import (
     CvPreparationStrategy,
     EmbeddingPreparationRegistry,
@@ -31,12 +31,13 @@ def _build_service(
     max_chars: int = 8_000,
     cache: EmbeddingCache | None = None,
 ) -> EmbeddingService:
-    redactor = CvPiiRedactor()
+    cv_redactor = CvPiiRedactor()
+    job_redactor = JobContactRedactor()
     guard = PromptInjectionGuard()
     registry = EmbeddingPreparationRegistry(
         {
-            "cv": CvPreparationStrategy(redactor, guard, max_chars=max_chars),
-            "job": JobPreparationStrategy(redactor, guard, max_chars=max_chars),
+            "cv": CvPreparationStrategy(cv_redactor, guard, max_chars=max_chars),
+            "job": JobPreparationStrategy(job_redactor, guard, max_chars=max_chars),
         }
     )
     return EmbeddingService(provider=provider, preparation_registry=registry, cache=cache)

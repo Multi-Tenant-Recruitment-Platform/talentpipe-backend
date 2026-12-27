@@ -7,7 +7,7 @@ from app.models.embedding_request import EmbeddingRequest
 from app.models.embedding_response import EmbeddingResponse
 from app.safety.embedding_cache import EmbeddingCache, EmbeddingCacheKey
 from app.safety.injection_guard import PromptInjectionGuard
-from app.safety.pii_redactor import CvPiiRedactor
+from app.safety.pii_redactor import TextRedactor
 
 DEFAULT_MAX_INPUT_CHARS = 8_000
 
@@ -32,16 +32,16 @@ class CvPreparationStrategy:
 
     def __init__(
         self,
-        pii_redactor: CvPiiRedactor,
+        redactor: TextRedactor,
         injection_guard: PromptInjectionGuard,
         max_chars: int = DEFAULT_MAX_INPUT_CHARS,
     ):
-        self._pii_redactor = pii_redactor
+        self._redactor = redactor
         self._injection_guard = injection_guard
         self._max_chars = max_chars
 
     def prepare(self, raw_text: str) -> PreparedEmbeddingInput:
-        redacted = self._pii_redactor.redact(raw_text, blind_mode=True)
+        redacted = self._redactor.redact(raw_text)
         sanitized = self._injection_guard.sanitize_cv(redacted)
         return PreparedEmbeddingInput(
             text=_normalize_and_bound(sanitized, self._max_chars),
@@ -54,16 +54,16 @@ class JobPreparationStrategy:
 
     def __init__(
         self,
-        pii_redactor: CvPiiRedactor,
+        redactor: TextRedactor,
         injection_guard: PromptInjectionGuard,
         max_chars: int = DEFAULT_MAX_INPUT_CHARS,
     ):
-        self._pii_redactor = pii_redactor
+        self._redactor = redactor
         self._injection_guard = injection_guard
         self._max_chars = max_chars
 
     def prepare(self, raw_text: str) -> PreparedEmbeddingInput:
-        redacted = self._pii_redactor.redact_job_contacts(raw_text)
+        redacted = self._redactor.redact(raw_text)
         sanitized = self._injection_guard.sanitize_job_description(redacted)
         return PreparedEmbeddingInput(
             text=_normalize_and_bound(sanitized, self._max_chars),

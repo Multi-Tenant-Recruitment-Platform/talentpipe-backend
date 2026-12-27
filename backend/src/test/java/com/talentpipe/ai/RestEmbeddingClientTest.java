@@ -117,4 +117,31 @@ class RestEmbeddingClientTest {
                 .isInstanceOf(EmbeddingUnavailableException.class);
         mockServer.verify();
     }
+
+    @Test
+    void embed_rejectsMismatchedDimensionsWrongLengthAndBlankModelVersion() {
+        mockServer.expect(requestTo(EMBED_PATH))
+                .andRespond(withSuccess(
+                        "{\"embedding\":[3.0,4.0],\"model_version\":\"gemini-embedding-001\",\"dimensions\":3}",
+                        MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> client.embed("Java", EmbeddingKind.JOB))
+                .isInstanceOf(EmbeddingUnavailableException.class);
+
+        mockServer.reset();
+        mockServer.expect(requestTo(EMBED_PATH))
+                .andRespond(withSuccess(
+                        "{\"embedding\":[1.0,2.0,3.0],\"model_version\":\"gemini-embedding-001\",\"dimensions\":2}",
+                        MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> client.embed("Java", EmbeddingKind.JOB))
+                .isInstanceOf(EmbeddingUnavailableException.class);
+
+        mockServer.reset();
+        mockServer.expect(requestTo(EMBED_PATH))
+                .andRespond(withSuccess(
+                        "{\"embedding\":[3.0,4.0],\"model_version\":\"   \",\"dimensions\":2}",
+                        MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> client.embed("Java", EmbeddingKind.JOB))
+                .isInstanceOf(EmbeddingUnavailableException.class);
+        mockServer.verify();
+    }
 }

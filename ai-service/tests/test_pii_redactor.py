@@ -1,6 +1,6 @@
 import pytest
 
-from app.safety.pii_redactor import CvPiiRedactor, RegexRule
+from app.safety.pii_redactor import CvPiiRedactor, JobContactRedactor, RegexRule
 
 
 def test_redactor_masks_contact_identity_while_keeping_university_and_degree():
@@ -114,3 +114,71 @@ def test_name_header_rule_masks_name_following_redacted_honorific():
     result = redactor.redact("\n\nMr. Kasun Silva\n6 years Python")
 
     assert result == "\n\n[GENDER_REDACTED] [NAME_REDACTED]\n6 years Python"
+
+
+@pytest.mark.parametrize(
+    ("raw_text", "secret", "placeholder"),
+    [
+        ("Name: Kasun Perera\nJava developer", "Kasun Perera", "[NAME_REDACTED]"),
+        ("Full Name: Nimali Fernando\nBSc CS", "Nimali Fernando", "[NAME_REDACTED]"),
+        ("Summary\nLine 2\nLine 3\nContact: Nimal Silva", "Nimal Silva", "[NAME_REDACTED]"),
+        ("DOB: 1998-05-12", "1998-05-12", "[DOB_REDACTED]"),
+        ("Date of Birth: 12 May 1998", "12 May 1998", "[DOB_REDACTED]"),
+        ("Address: 123 Galle Road, Colombo 03", "123 Galle Road", "[ADDRESS_REDACTED]"),
+        ("Home address: 45 Kandy Road", "45 Kandy Road", "[ADDRESS_REDACTED]"),
+        ("Passport No: N1234567", "N1234567", "[PASSPORT_REDACTED]"),
+        ("Passport: N7654321", "N7654321", "[PASSPORT_REDACTED]"),
+    ],
+)
+def test_cv_redactor_masks_labeled_personal_details(raw_text: str, secret: str, placeholder: str):
+    redactor = CvPiiRedactor()
+
+    result = redactor.redact(raw_text)
+
+    assert secret not in result
+    assert placeholder in result
+
+
+@pytest.mark.parametrize(
+    ("raw_text", "secret", "placeholder"),
+    [
+        ("Email hr@company.test for info", "hr@company.test", "[EMAIL_REDACTED]"),
+        ("Call +94 11 245 7800", "+94 11 245 7800", "[PHONE_REDACTED]"),
+        ("Visit https://company.test/jobs", "https://company.test/jobs", "[URL_REDACTED]"),
+        ("Ref NIC 199812345678", "199812345678", "[NIC_REDACTED]"),
+        ("Name: Kasun Perera", "Kasun Perera", "[NAME_REDACTED]"),
+        ("Full Name: Jane Doe", "Jane Doe", "[NAME_REDACTED]"),
+        ("Hiring manager: Amal Silva", "Amal Silva", "[NAME_REDACTED]"),
+        ("Recruiter: Nimali Fernando", "Nimali Fernando", "[NAME_REDACTED]"),
+        ("Apply to: Ruwan Perera", "Ruwan Perera", "[NAME_REDACTED]"),
+        ("Reach out to: Maya De Silva", "Maya De Silva", "[NAME_REDACTED]"),
+        ("Send your CV to: Kasun Perera", "Kasun Perera", "[NAME_REDACTED]"),
+        ("Send CV to: Sahan Jayawardena", "Sahan Jayawardena", "[NAME_REDACTED]"),
+        ("Attn: Tharindu Silva", "Tharindu Silva", "[NAME_REDACTED]"),
+        ("Email to: Dilini Perera", "Dilini Perera", "[NAME_REDACTED]"),
+    ],
+)
+def test_job_redactor_masks_contacts_and_labeled_names(
+    raw_text: str,
+    secret: str,
+    placeholder: str,
+):
+    redactor = JobContactRedactor()
+
+    result = redactor.redact(raw_text)
+
+    assert secret not in result
+    assert placeholder in result
+
+
+def test_job_redactor_preserves_role_title_location_and_allows_extra_rules():
+    custom_rule = RegexRule.from_pattern(r"\bREQ-\d{4}\b", "[REQ_REDACTED]")
+    redactor = JobContactRedactor(extra_rules=(custom_rule,))
+    job_text = "Product Designer\nLocation: Colombo\nReq: REQ-2045\nContact: Kasun Perera"
+
+    result = redactor.redact(job_text)
+
+    assert "Product Designer" in result
+    assert "Location: Colombo" in result
+    assert "[REQ_REDACTED]" in result
+    assert "Kasun Perera" not in result

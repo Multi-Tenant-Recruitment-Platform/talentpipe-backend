@@ -96,6 +96,13 @@ _NAME_TOKEN_PATTERN = re.compile(r"^[A-Z][A-Za-z'.-]*$")
 _SEGMENT_SPLIT_PATTERN = re.compile(r"[,|/\u2022]|(?:\s+-\s+)")
 
 
+class TextRedactor(Protocol):
+    """Minimal contract shared by CV and job-advert privacy redactors."""
+
+    def redact(self, text: str) -> str:
+        """Return text with this policy's target personal details masked."""
+
+
 class RedactionRule(Protocol):
     """Strategy contract for a single ordered PII redaction step."""
 
@@ -191,6 +198,35 @@ def _contact_rules() -> tuple[RedactionRule, ...]:
     )
 
 
+_CV_NAME_LABELS = r"name|full\s+name|contact"
+_JOB_NAME_LABELS = (
+    r"name|full\s+name|contact|hiring\s+manager|recruiter"
+    r"|apply\s+to|reach\s+out\s+to|send\s+(?:your\s+)?cv\s+to|email\s+to|attn"
+)
+
+
+def _labeled_name_rule(labels: str) -> RedactionRule:
+    return RegexRule.from_pattern(
+        rf"(?im)(\b(?:{labels})\s*:\s*)"
+        r"[A-Z][A-Za-z'.-]+(?:\s+[A-Z][A-Za-z'.-]+){0,3}",
+        r"\1[NAME_REDACTED]",
+    )
+
+
+def _labeled_line_rule(labels: str, placeholder: str) -> RedactionRule:
+    return RegexRule.from_pattern(
+        rf"(?im)(\b(?:{labels})\s*:\s*)[^\r\n]+",
+        rf"\1{placeholder}",
+    )
+
+
+def _labeled_token_rule(labels: str, placeholder: str) -> RedactionRule:
+    return RegexRule.from_pattern(
+        rf"(?im)(\b(?:{labels})\s*:\s*)[A-Za-z0-9-]+",
+        rf"\1{placeholder}",
+    )
+
+
 def _privacy_rules() -> tuple[RedactionRule, ...]:
     # Order matters: emails and URLs precede names so domain/profile tokens never linger.
     return (
@@ -200,6 +236,10 @@ def _privacy_rules() -> tuple[RedactionRule, ...]:
             "[GENDER_REDACTED]",
             flags=re.IGNORECASE,
         ),
+        _labeled_name_rule(_CV_NAME_LABELS),
+        _labeled_line_rule(r"(?:home\s+|residential\s+)?address", "[ADDRESS_REDACTED]"),
+        _labeled_line_rule(r"dob|date\s+of\s+birth", "[DOB_REDACTED]"),
+        _labeled_token_rule(r"passport(?:\s+(?:no|number))?", "[PASSPORT_REDACTED]"),
         NameHeaderRule(),
     )
 
@@ -208,11 +248,7 @@ def _job_contact_rules() -> tuple[RedactionRule, ...]:
     # Redact labeled contact names without touching capitalized job titles.
     return (
         *_contact_rules(),
-        RegexRule.from_pattern(
-            r"(?im)(\b(?:contact|hiring manager|recruiter|apply to|reach out to)\s*:\s*)"
-            r"[A-Z][A-Za-z'.-]+(?:\s+[A-Z][A-Za-z'.-]+){0,3}",
-            r"\1[NAME_REDACTED]",
-        ),
+        _labeled_name_rule(_JOB_NAME_LABELS),
     )
 
 
@@ -226,16 +262,22 @@ class CvPiiRedactor:
 
     def __init__(self, extra_rules: Sequence[RedactionRule] = ()):
         self._rules: tuple[RedactionRule, ...] = (*_privacy_rules(), *extra_rules)
-        self._job_rules: tuple[RedactionRule, ...] = (*_job_contact_rules(), *extra_rules)
 
     def redact(self, cv_text: str, *, blind_mode: bool = True) -> str:
         """Mask direct personal and contact identifiers while keeping education and timelines."""
         _ = blind_mode
         return _apply_rules(self._rules, cv_text)
 
-    def redact_job_contacts(self, job_text: str) -> str:
-        """Mask emails, phone numbers, URLs, NICs, and labeled contact names in job adverts."""
-        return _apply_rules(self._job_rules, job_text)
+
+class JobContactRedactor:
+    """Masks contact identifiers and labeled names in job adverts without altering role titles."""
+
+    def __init__(self, extra_rules: Sequence[RedactionRule] = ()):
+        self._rules: tuple[RedactionRule, ...] = (*_job_contact_rules(), *extra_rules)
+
+    def redact(self, text: str) -> str:
+        """Mask emails, phone numbers, URLs, NICs, and labeled contact names."""
+        return _apply_rules(self._rules, text)
 
 
 def _apply_rules(rules: tuple[RedactionRule, ...], text: str) -> str:
