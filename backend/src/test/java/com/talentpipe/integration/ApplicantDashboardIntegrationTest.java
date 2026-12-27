@@ -366,9 +366,23 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     @Test
-    void onlyManualReviewApplicants_canBeSentToInterview() {
+    void aNewApplicant_canBeSentToInterview() {
         Object applicationId = apply(newCandidate("Nimal Perera"));
-        for (String status : List.of("AUTO_ADVANCED", "REJECTED", "PENDING_SCREENING")) {
+        long version = ((Number) ((Map<?, ?>) review(company.adminToken(), applicationId).get("application"))
+                .get("version")).longValue();
+
+        ResponseEntity<Map<String, Object>> response = advance(company.adminToken(), applicationId, version);
+
+        assertThat(response.getStatusCode()).as("advance: %s", response.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(((Map<?, ?>) response.getBody().get("application")).get("reviewStatus"))
+                .isEqualTo("ADVANCED_BY_RECRUITER");
+        assertThat(stageTypeOf(response.getBody())).isEqualTo("INTERVIEW");
+    }
+
+    @Test
+    void applicantsAlreadyDecidedOn_cannotBeSentToInterview() {
+        Object applicationId = apply(newCandidate("Nimal Perera"));
+        for (String status : List.of("AUTO_ADVANCED", "ADVANCED_BY_RECRUITER", "REJECTED", "WITHDRAWN")) {
             jdbc.update("UPDATE applications SET review_status = ? WHERE id = ?::uuid", status, applicationId);
             long version = jdbc.queryForObject("SELECT version FROM applications WHERE id = ?::uuid", Long.class,
                     applicationId);

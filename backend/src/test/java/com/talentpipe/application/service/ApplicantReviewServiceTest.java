@@ -360,7 +360,19 @@ class ApplicantReviewServiceTest {
     }
 
     @Test
-    void anApplicantNotInManualReview_cannotBeSentToInterview() {
+    void aNewApplicant_isSentToTheFirstInterviewStage() {
+        ApplicantReview review = service.advanceToInterview(viewer, UUID.randomUUID(), application.getId(), 0);
+
+        assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(review.currentStageId()).isEqualTo(interviewStageId);
+        ArgumentCaptor<ApplicationStageEvent> line = ArgumentCaptor.forClass(ApplicationStageEvent.class);
+        verify(events).save(line.capture());
+        assertThat(line.getValue().getFromReviewStatus()).isEqualTo(ReviewStatus.PENDING_SCREENING);
+    }
+
+    @Test
+    void anApplicantAlreadyDecidedOn_cannotBeSentToInterview() {
+        application.applyScreening(ReviewStatus.REJECTED, screeningStageId);
         UUID applicationId = application.getId();
         UUID actor = UUID.randomUUID();
 
