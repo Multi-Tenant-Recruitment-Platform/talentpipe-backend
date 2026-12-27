@@ -651,7 +651,8 @@ original CV.
 - Applicants the AI rejected before this change are not emailed and keep the
   status they had.
 - An embedding lost to a restart is not retried by itself; start once with
-  `AI_EMBEDDING_BACKFILL=true` to fill the gaps.
+  `AI_EMBEDDING_BACKFILL=true` to fill the gaps. That backfill also reads the
+  CVs still `PENDING` because the AI service was down when they were uploaded.
 
 ---
 
