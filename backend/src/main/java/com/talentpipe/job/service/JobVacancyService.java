@@ -12,6 +12,7 @@ import com.talentpipe.job.dto.VacancyFeaturesRequest;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.entity.VacancyContent;
 import com.talentpipe.job.entity.VacancyStatus;
+import com.talentpipe.job.event.VacancyPublishedOrUpdatedEvent;
 import com.talentpipe.job.mapper.JobVacancyMapper;
 import com.talentpipe.job.repository.JobVacancyRepository;
 import com.talentpipe.job.repository.VacancySpecifications;
@@ -34,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -96,7 +98,9 @@ public class JobVacancyService {
     private final InterviewPanelService interviewPanels;
     private final IdealMatchingService idealMatching;
     private final JobVacancyMapper mapper;
+    private final ApplicationEventPublisher events;
 
+    @SuppressWarnings("java:S107") // pre-existing orchestrator collaborators; event publisher added for embeddings
     public JobVacancyService(JobVacancyRepository vacancyRepository,
                              VacancyAccess access,
                              VacancyHiringTeamService hiringTeam,
@@ -111,7 +115,8 @@ public class JobVacancyService {
                              PipelineSnapshotService pipelineSnapshots,
                              InterviewPanelService interviewPanels,
                              IdealMatchingService idealMatching,
-                             JobVacancyMapper mapper) {
+                             JobVacancyMapper mapper,
+                             ApplicationEventPublisher events) {
         this.vacancyRepository = vacancyRepository;
         this.access = access;
         this.hiringTeam = hiringTeam;
@@ -127,6 +132,7 @@ public class JobVacancyService {
         this.interviewPanels = interviewPanels;
         this.idealMatching = idealMatching;
         this.mapper = mapper;
+        this.events = events;
     }
 
     // ------------------------------------------------------------------ reads
@@ -263,6 +269,7 @@ public class JobVacancyService {
         if (request.idealMatching() != null) {
             idealMatching.store(saved, criteria);
         }
+        publishEmbeddingEventIfLive(saved);
         return respond(saved);
     }
 
@@ -343,6 +350,7 @@ public class JobVacancyService {
                 idealMatching.requireComplete(saved, IdealMatchingService.MUST_STAY_COMPLETE);
             }
         }
+        publishEmbeddingEventIfLive(saved);
         return respond(saved);
     }
 
@@ -364,7 +372,9 @@ public class JobVacancyService {
         interviewPanels.requireComplete(vacancy, InterviewPanelService.NOT_READY_TO_PUBLISH);
         idealMatching.requireComplete(vacancy, IdealMatchingService.NOT_READY_TO_PUBLISH);
         vacancy.publish(calendar.now(), today);
-        return stored(vacancy, viewer, "published");
+        JobVacancy saved = save(vacancy, viewer, "published");
+        publishEmbeddingEventIfLive(saved);
+        return respond(saved);
     }
 
     /**
@@ -518,6 +528,12 @@ public class JobVacancyService {
         log.info("Vacancy {} {} [tenant={}, user={}, status={}]",
                 saved.getId(), action, viewer.tenantId(), viewer.userId(), saved.getStatus());
         return saved;
+    }
+
+    private void publishEmbeddingEventIfLive(JobVacancy saved) {
+        if (saved.getStatus() == VacancyStatus.PUBLISHED) {
+            events.publishEvent(new VacancyPublishedOrUpdatedEvent(saved.getId(), saved.getTenantId()));
+        }
     }
 
     /**

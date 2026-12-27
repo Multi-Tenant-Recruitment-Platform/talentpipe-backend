@@ -72,6 +72,7 @@ import org.mockito.Captor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -133,6 +134,9 @@ class JobVacancyServiceTest {
     @Mock
     private JobScreeningCriteriaRepository criteriaRepository;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @Captor
     private ArgumentCaptor<JobVacancy> savedVacancy;
 
@@ -170,7 +174,8 @@ class JobVacancyServiceTest {
                 new InterviewPanelService(access, stageRepository, panelRepository, interviewerRepository,
                         userDirectory),
                 new IdealMatchingService(access, criteriaRepository),
-                mapper);
+                mapper,
+                events);
 
         // Every request is created from this template (80/70, blind mode off) unless a test says otherwise.
         lenient().when(templates.get(TENANT, VacancyFixtures.PIPELINE_TEMPLATE, true))

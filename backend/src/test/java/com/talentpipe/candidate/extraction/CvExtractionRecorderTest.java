@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.talentpipe.ai.ExtractedCvResult;
 import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.entity.CvExtractionStatus;
+import com.talentpipe.candidate.event.CvTextExtractedEvent;
 import com.talentpipe.candidate.extraction.CvExtractionRecorder.CvFile;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import java.time.Instant;
@@ -21,12 +22,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class CvExtractionRecorderTest {
 
     @Mock
     private CandidateCvRepository cvRepository;
+
+    @Mock
+    private ApplicationEventPublisher events;
 
     private final UUID cvId = UUID.randomUUID();
 
@@ -36,7 +41,7 @@ class CvExtractionRecorderTest {
     @BeforeEach
     void setUp() {
         cv = cv();
-        recorder = new CvExtractionRecorder(cvRepository);
+        recorder = new CvExtractionRecorder(cvRepository, events);
     }
 
     private static CandidateCv cv() {
@@ -84,6 +89,7 @@ class CvExtractionRecorderTest {
         assertThat(recorder.findFileToExtract(cvId)).isEmpty();
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
         assertThat(cv.getExtractedText()).isEqualTo("Backend engineer");
+        verify(events).publishEvent(new CvTextExtractedEvent(cvId));
     }
 
     @Test
@@ -95,6 +101,7 @@ class CvExtractionRecorderTest {
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
         assertThat(cv.getExtractedText()).isEqualTo("Backend engineer");
         assertThat(cv.getTextExtractedAt()).isNotNull();
+        verify(events).publishEvent(new CvTextExtractedEvent(cvId));
     }
 
     @Test
@@ -104,6 +111,7 @@ class CvExtractionRecorderTest {
         recorder.recordExtracted(cvId, new ExtractedCvResult("", 0, 2, true));
 
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.EMPTY_OR_SCANNED);
+        verify(events, never()).publishEvent(any());
     }
 
     @Test
@@ -113,6 +121,7 @@ class CvExtractionRecorderTest {
         recorder.recordUnreadable(cvId);
 
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.FAILED);
+        verify(events, never()).publishEvent(any());
     }
 
     @Test
@@ -125,5 +134,6 @@ class CvExtractionRecorderTest {
 
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
         assertThat(cv.getExtractedText()).isEqualTo("first");
+        verify(events, never()).publishEvent(any());
     }
 }
