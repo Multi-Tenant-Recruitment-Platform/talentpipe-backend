@@ -30,9 +30,8 @@ import org.testcontainers.utility.DockerImageName;
                 // rate limit so the suite is deterministic. Dedicated lockout /
                 // rate-limit tests can still assert the behavior explicitly.
                 "talentpipe.security.login-rate-limit.max-per-minute=10000",
-                // No AI service runs under test: applications wait unscreened unless a
-                // test switches a screener on for itself.
-                "talentpipe.ai.screening-mode=off"
+                // No AI service runs under test unless a test supplies its own EmbeddingClient.
+                "talentpipe.ai.embedding.mode=off"
         })
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class AbstractIntegrationTest {

@@ -3,16 +3,10 @@ package com.talentpipe.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.talentpipe.application.entity.ApplicationScore;
-import com.talentpipe.application.entity.CriterionScore;
-import com.talentpipe.application.entity.ScreeningResult;
-import com.talentpipe.application.entity.ScreeningStatus;
-import com.talentpipe.application.repository.ApplicationScoreRepository;
 import com.talentpipe.common.tenant.TenantContext;
 import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.repository.JobScreeningCriteriaRepository;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,12 +25,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * V26 as PostgreSQL enforces it — constraints, what deleting does, Row-Level
- * Security, and that it applies to a database already holding CVs and
- * applications — and its two new tables as the ORM maps and scopes them.
- *
- * <p>The schema rules are tested with plain SQL on purpose: they hold even for a
- * write that never went through the service layer.</p>
+ * Verifies V26's retained schema ({@code candidate_cvs} extraction columns, application
+ * {@code cv_id} FK, and {@code job_screening_criteria} constraints/RLS) and confirms V33
+ * dropped the retired {@code application_scores} table.
  */
 class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
 
@@ -45,9 +36,6 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
-
-    @Autowired
-    private ApplicationScoreRepository scores;
 
     @Autowired
     private JobScreeningCriteriaRepository criteria;
@@ -125,85 +113,19 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void deletingACandidate_deletesTheirCvsApplicationsAndScores() {
+    void deletingACandidate_deletesTheirCvsAndApplications() {
         jdbc.update("UPDATE applications SET cv_id = ? WHERE id = ?", newCv(candidate), application);
-        insertFailedScore(tenant, application);
 
         jdbc.update("DELETE FROM candidates WHERE id = ?", candidate);
 
         assertThat(count("candidate_cvs")).isZero();
         assertThat(count("applications")).isZero();
-        assertThat(count("application_scores")).isZero();
-    }
-
-    // ------------------------------------------------------------------ scores
-
-    @Test
-    void anApplicationHasOneScoreAtMost() {
-        insertFailedScore(tenant, application);
-
-        assertThatThrownBy(() -> insertFailedScore(tenant, application))
-                .isInstanceOf(DuplicateKeyException.class)
-                .hasMessageContaining("uq_application_scores_application");
     }
 
     @Test
-    void aScoreCannotBelongToAnotherCompanyThanItsApplication() {
-        UUID otherTenant = newTenant(jdbc);
-
-        assertThatThrownBy(() -> insertFailedScore(otherTenant, application))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("fk_application_scores_application");
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {-1, 101})
-    void aScoreOffTheScale_isRefused(int overallScore) {
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO application_scores (application_id, tenant_id, status, "
-                + "overall_score) VALUES (?, ?, 'SCORING_FAILED', ?)", application, tenant, overallScore))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("overall_score");
-    }
-
-    @Test
-    void anUnknownScoreStatus_isRefused() {
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO application_scores (application_id, tenant_id, status) "
-                + "VALUES (?, ?, 'DONE')", application, tenant))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("application_scores_status_check");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"overall_score", "summary", "model_version", "scored_at"})
-    void aScoredApplication_hasAScore_andSaysWhereItCameFrom(String column) {
-        jdbc.update("INSERT INTO application_scores (application_id, tenant_id, status, overall_score, summary, "
-                + "model_version, scored_at) VALUES (?, ?, 'SCORED', 80, 'Fine', 'gemini-x', now())",
-                application, tenant);
-
-        assertThatThrownBy(() -> jdbc.update(
-                "UPDATE application_scores SET " + column + " = NULL WHERE application_id = ?", application))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("chk_application_scores_state");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"strengths", "gaps", "criterion_scores"})
-    void anythingButAList_isRefusedWhereAListBelongs(String column) {
-        insertFailedScore(tenant, application);
-
-        assertThatThrownBy(() -> jdbc.update(
-                "UPDATE application_scores SET " + column + " = '{}'::jsonb WHERE application_id = ?", application))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("chk_application_scores_lists");
-    }
-
-    @Test
-    void deletingAnApplication_deletesItsScore() {
-        insertFailedScore(tenant, application);
-
-        jdbc.update("DELETE FROM applications WHERE id = ?", application);
-
-        assertThat(count("application_scores")).isZero();
+    void v33_dropsLegacyApplicationScoresTable() {
+        assertThat(jdbc.queryForObject(
+                "SELECT to_regclass('public.application_scores')", String.class)).isNull();
     }
 
     // ---------------------------------------------------------------- criteria
@@ -247,28 +169,24 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
 
     // ------------------------------------------------------------ row security
 
-    @ParameterizedTest
-    @ValueSource(strings = {"application_scores", "job_screening_criteria"})
-    void rowLevelSecurity_isOn_withATenantIsolationPolicy(String table) {
+    @Test
+    void rowLevelSecurity_isOnForCriteria_withATenantIsolationPolicy() {
+        String table = "job_screening_criteria";
         assertThat(jdbc.queryForObject("SELECT relrowsecurity FROM pg_class WHERE oid = ?::regclass",
                 Boolean.class, table)).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_policies WHERE tablename = ? AND policyname = ? "
                 + "AND cmd = 'ALL'", Long.class, table, "tenant_isolation_" + table)).isOne();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"application_scores", "job_screening_criteria"})
-    void rowLevelSecurity_showsARoleOnlyTheRowsOfTheTenantInContext(String table) {
-        insertFailedScore(tenant, application);
+    @Test
+    void rowLevelSecurity_showsARoleOnlyTheCriteriaOfTheTenantInContext() {
+        String table = "job_screening_criteria";
         insertCriterion(tenant, vacancy, "Java", "0.5");
         UUID otherTenant = newTenant(jdbc);
         UUID otherVacancy = newVacancy(jdbc, otherTenant);
-        insertFailedScore(otherTenant, newApplication(jdbc, otherVacancy, newCandidate(jdbc), otherTenant));
-        insertFailedScore(otherTenant, newApplication(jdbc, otherVacancy, newCandidate(jdbc), otherTenant));
         insertCriterion(otherTenant, otherVacancy, "Java", "0.5");
         insertCriterion(otherTenant, otherVacancy, "Kafka", "0.5");
 
-        // The table owner bypasses RLS, so the check runs as a plain role.
         String probe = "rls_probe_" + UUID.randomUUID().toString().replace("-", "");
         jdbc.execute("CREATE ROLE " + probe + " NOLOGIN");
         try {
@@ -289,39 +207,6 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
     // --------------------------------------------------------------------- ORM
 
     @Test
-    void aScore_isReadBackAsItWasStored_andScreeningAgainUpdatesTheSameRow() {
-        ScreeningResult result = new ScreeningResult(82, "A strong backend engineer.",
-                List.of("Java", "\"Quoted\" & unicode: ශ්‍රී"), List.of(),
-                List.of(new CriterionScore("Java", 90, "Seven years"), new CriterionScore("Kafka", 40, "None")),
-                "gemini-x", "v3", false);
-        Instant scoredAt = Instant.parse("2026-11-26T08:00:00Z");
-        UUID id = inTransaction(() ->
-                scores.save(ApplicationScore.createScored(application, tenant, result, scoredAt)).getId());
-
-        ApplicationScore stored = inTransaction(() -> scores.findByApplicationId(application).orElseThrow());
-        assertThat(stored.getId()).isEqualTo(id);
-        assertThat(stored.getStatus()).isEqualTo(ScreeningStatus.SCORED);
-        assertThat(stored.getOverallScore()).isEqualTo(82);
-        assertThat(stored.getStrengths()).containsExactlyElementsOf(result.strengths());
-        assertThat(stored.getGaps()).isEmpty();
-        assertThat(stored.getCriterionScores()).containsExactlyElementsOf(result.criterionScores());
-        assertThat(stored.getScoredAt()).isEqualTo(scoredAt);
-
-        inTransaction(() -> {
-            scores.findByApplicationId(application).orElseThrow().recordFailure("Service unavailable");
-            return null;
-        });
-
-        assertThat(jdbc.queryForMap("SELECT id, status, overall_score, strengths::text AS strengths, failure_reason "
-                + "FROM application_scores"))
-                .containsEntry("id", id)
-                .containsEntry("status", "SCORING_FAILED")
-                .containsEntry("overall_score", null)
-                .containsEntry("strengths", "[]")
-                .containsEntry("failure_reason", "Service unavailable");
-    }
-
-    @Test
     void criteria_areReadBackByName() {
         inTransaction(() -> criteria.saveAll(List.of(
                 new JobScreeningCriteria(tenant, vacancy, "Kafka", new BigDecimal("0.375")),
@@ -340,21 +225,15 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
 
     /** No service in between: the ORM filter alone keeps one company's rows from another. */
     @Test
-    void withACompanyInContext_anotherCompanysScoresAndCriteriaDoNotExist() {
+    void withACompanyInContext_anotherCompanysCriteriaDoNotExist() {
         UUID otherTenant = newTenant(jdbc);
         UUID otherVacancy = newVacancy(jdbc, otherTenant);
-        UUID otherApplication = newApplication(jdbc, otherVacancy, newCandidate(jdbc), otherTenant);
-        UUID ourScore = insertFailedScore(tenant, application);
-        UUID theirScore = insertFailedScore(otherTenant, otherApplication);
         UUID ourCriterion = insertCriterion(tenant, vacancy, "Java", "0.5");
         UUID theirCriterion = insertCriterion(otherTenant, otherVacancy, "Java", "0.5");
 
         TenantContext.set(tenant);
         try {
             inTransaction(() -> {
-                assertThat(scores.findAll()).extracting(ApplicationScore::getId).containsExactly(ourScore);
-                assertThat(scores.findById(theirScore)).isEmpty();
-                assertThat(scores.findByApplicationId(otherApplication)).isEmpty();
                 assertThat(criteria.findAll()).extracting(JobScreeningCriteria::getId).containsExactly(ourCriterion);
                 assertThat(criteria.findById(theirCriterion)).isEmpty();
                 assertThat(criteria.findAllByJobIdOrderByNameAsc(otherVacancy)).isEmpty();
@@ -364,8 +243,6 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
             TenantContext.clear();
         }
 
-        // Unscoped again once the company is gone from the context.
-        assertThat(inTransaction(() -> scores.findAll())).hasSize(2);
         assertThat(inTransaction(() -> criteria.findAll())).hasSize(2);
     }
 
@@ -422,11 +299,6 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
 
     private UUID newCv(UUID candidateId) {
         return insertCv(jdbc, candidateId, 1, true);
-    }
-
-    private UUID insertFailedScore(UUID tenantId, UUID applicationId) {
-        return jdbc.queryForObject("INSERT INTO application_scores (application_id, tenant_id, status, failure_reason) "
-                + "VALUES (?, ?, 'SCORING_FAILED', 'x') RETURNING id", UUID.class, applicationId, tenantId);
     }
 
     private UUID insertCriterion(UUID tenantId, UUID jobId, String name, String weight) {

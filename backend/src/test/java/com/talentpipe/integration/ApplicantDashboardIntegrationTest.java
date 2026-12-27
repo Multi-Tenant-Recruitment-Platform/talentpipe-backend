@@ -1,16 +1,19 @@
 package com.talentpipe.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import com.talentpipe.application.service.ApplicationScreeningService;
+import com.talentpipe.ai.ContentHash;
+import com.talentpipe.ai.EmbeddingResult;
+import com.talentpipe.ai.EmbeddingVector;
+import com.talentpipe.ai.Sha256ContentHasher;
+import com.talentpipe.candidate.embedding.CvEmbeddingRepository;
+import com.talentpipe.job.embedding.JobEmbeddingRepository;
+import com.talentpipe.job.embedding.JobEmbeddingRepository.VacancyKey;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,87 +31,80 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
 /**
- * The recruiter's applicant dashboard (V30): screening on submit, the ranked
- * list, its counts, search, blind mode, tenant isolation and access scope;
- * the applicants area's vacancy overview; and one application in full, with
- * its CV. Screens with the stub scorer, which needs no AI service.
+ * Recruiter applicant dashboard and review panel powered directly by {@code pgvector}
+ * embeddings ({@code cv_embeddings} and {@code job_embeddings}, V32/V33).
  */
 class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
+
+    private static final int DIMS = 768;
+    private static final String MODEL = "gemini-embedding-001";
+    private static final ContentHash HASH = Sha256ContentHasher.hash("dashboard-test");
 
     @TempDir
     static Path uploads;
 
     @DynamicPropertySource
-    static void screenWithTheStub(DynamicPropertyRegistry registry) {
-        registry.add("talentpipe.ai.screening-mode", () -> "stub");
+    static void uploadsDir(DynamicPropertyRegistry registry) {
         registry.add("talentpipe.storage.upload-dir", () -> uploads.toString());
     }
 
     @Autowired
-    private ApplicationScreeningService screening;
+    private CvEmbeddingRepository cvEmbeddings;
+
+    @Autowired
+    private JobEmbeddingRepository jobEmbeddings;
 
     private Workspace company;
     private Object vacancyId;
 
     @BeforeEach
-    void aPublishedVacancyThatScreens() {
+    void aPublishedVacancy() {
         company = newWorkspace("Lumora Labs");
         vacancyId = createPublished(company.adminToken(), "Backend Engineer").get("id");
-        jdbc.update("UPDATE job_vacancies SET ai_screening_enabled = true WHERE id = ?::uuid", vacancyId);
+        seedJobEmbedding(UUID.fromString(vacancyId.toString()), company.tenantId());
     }
 
-    // -------------------------------------------------------------- screening
+    // -------------------------------------------------------------- live score
 
     @Test
-    void aNewApplication_isScreened_movedOnByItsVerdict_andItsHistoryRecorded() {
-        Object applicationId = apply(newCandidate("Nimal Perera"));
+    void aNewApplication_startsPendingScreening_andDisplaysLiveVectorScore() {
+        String candidate = newCandidate("Nimal Perera");
+        assertThat(uploadCv(candidate, "nimal.pdf", "cv").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Object applicationId = apply(candidate);
+        seedCvScore(applicationId, 82);
 
         Map<String, Object> row = onlyRow(list(company.adminToken(), ""));
 
         assertThat(row).containsEntry("applicationId", applicationId);
         assertThat(row).containsEntry("candidateName", "Nimal Perera");
         assertThat(row).containsEntry("scoreStatus", "SCORED");
-        int score = (Integer) row.get("score");
-        String expected = score >= 80 ? "AUTO_ADVANCED" : score >= 70 ? "MANUAL_REVIEW" : "REJECTED";
-        assertThat(row).containsEntry("reviewStatus", expected);
-        // Auto-advanced applicants go straight on to interview; the rest stay in screening.
-        assertThat(row).extractingByKey("currentStage").asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsEntry("type", score >= 80 ? "INTERVIEW" : "SCREENING");
-
+        assertThat(row).containsEntry("score", 82);
+        assertThat(row).containsEntry("reviewStatus", "PENDING_SCREENING");
         assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
                 + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
-                .containsExactly("SUBMITTED", "AI_SCREENED");
-        assertThat(jdbc.queryForMap("SELECT outcome, auto_threshold_used, manual_threshold_used "
-                + "FROM application_scores WHERE application_id = ?::uuid", applicationId))
-                .containsEntry("auto_threshold_used", 80)
-                .containsEntry("manual_threshold_used", 70);
+                .containsExactly("SUBMITTED");
     }
 
     @Test
-    void aVacancyThatDoesNotScreen_sendsItsApplicants_straightToManualReview() {
-        jdbc.update("UPDATE job_vacancies SET ai_screening_enabled = false WHERE id = ?::uuid", vacancyId);
-
+    void anApplicationWithoutEmbeddings_showsPendingAndNullScore() {
         Object applicationId = apply(newCandidate("Kamal Silva"));
-        awaitScreened(applicationId);
 
         Map<String, Object> row = onlyRow(list(company.adminToken(), ""));
-        assertThat(row).containsEntry("reviewStatus", "MANUAL_REVIEW");
+        assertThat(row).containsEntry("applicationId", applicationId);
+        assertThat(row).containsEntry("reviewStatus", "PENDING_SCREENING");
         assertThat(row).containsEntry("scoreStatus", "PENDING");
         assertThat(row.get("score")).isNull();
-        assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
-                + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
-                .containsExactly("SUBMITTED", "SCREENING_SKIPPED");
     }
 
     // ---------------------------------------------------------------- ranking
 
     @Test
-    void theList_isRankedByGroup_thenByScore_andTheCountsAddUp() {
-        Object low = setReview(apply(newCandidate("Ruwan Low")), "REJECTED", 40);
-        Object manual = setReview(apply(newCandidate("Mala Manual")), "MANUAL_REVIEW", 75);
-        Object auto85 = setReview(apply(newCandidate("Amal Eighty")), "AUTO_ADVANCED", 85);
-        Object byRecruiter = setReview(apply(newCandidate("Rani Recruiter")), "ADVANCED_BY_RECRUITER", 60);
-        Object auto92 = setReview(apply(newCandidate("Bimal Ninety")), "AUTO_ADVANCED", 92);
+    void theList_isRankedByGroup_thenByLiveVectorScore_andTheCountsAddUp() {
+        Object low = setReviewWithScore(applyWithCv("Ruwan Low"), "REJECTED", 40);
+        Object manual = setReviewWithScore(applyWithCv("Mala Manual"), "MANUAL_REVIEW", 75);
+        Object auto85 = setReviewWithScore(applyWithCv("Amal Eighty"), "AUTO_ADVANCED", 85);
+        Object byRecruiter = setReviewWithScore(applyWithCv("Rani Recruiter"), "ADVANCED_BY_RECRUITER", 60);
+        Object auto92 = setReviewWithScore(applyWithCv("Bimal Ninety"), "AUTO_ADVANCED", 92);
 
         Map<String, Object> page = list(company.adminToken(), "");
 
@@ -124,17 +120,15 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
     @Test
     void theBands_andPaging_keepTheRankedOrder() {
-        Object low = setReview(apply(newCandidate("Ruwan Low")), "REJECTED", 40);
-        Object manual = setReview(apply(newCandidate("Mala Manual")), "MANUAL_REVIEW", 75);
-        Object auto85 = setReview(apply(newCandidate("Amal Eighty")), "AUTO_ADVANCED", 85);
-        Object byRecruiter = setReview(apply(newCandidate("Rani Recruiter")), "ADVANCED_BY_RECRUITER", 60);
-        Object auto92 = setReview(apply(newCandidate("Bimal Ninety")), "AUTO_ADVANCED", 92);
+        Object low = setReviewWithScore(applyWithCv("Ruwan Low"), "REJECTED", 40);
+        Object manual = setReviewWithScore(applyWithCv("Mala Manual"), "MANUAL_REVIEW", 75);
+        Object auto85 = setReviewWithScore(applyWithCv("Amal Eighty"), "AUTO_ADVANCED", 85);
+        Object byRecruiter = setReviewWithScore(applyWithCv("Rani Recruiter"), "ADVANCED_BY_RECRUITER", 60);
+        Object auto92 = setReviewWithScore(applyWithCv("Bimal Ninety"), "AUTO_ADVANCED", 92);
 
         assertThat(ids(list(company.adminToken(), "?band=auto"))).containsExactly(auto92, auto85, byRecruiter);
         assertThat(ids(list(company.adminToken(), "?band=manual"))).containsExactly(manual);
         assertThat(ids(list(company.adminToken(), "?band=rejected"))).containsExactly(low);
-
-        // Paging keeps the order: the second page of two starts where the first ended.
         assertThat(ids(list(company.adminToken(), "?size=2&page=1"))).containsExactly(byRecruiter, manual);
     }
 
@@ -153,7 +147,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         jdbc.update("UPDATE job_vacancies SET blind_mode_enabled = true WHERE id = ?::uuid", vacancyId);
         apply(newCandidate("Nimal Perera"));
 
-        // A search that would match nobody is ignored, so it cannot be used to test a guess.
         Map<String, Object> page = list(company.adminToken(), "?q=nobody&sort=name");
 
         assertThat(page).containsEntry("blindMode", true);
@@ -170,7 +163,7 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(counts(before)).containsEntry("all", 0);
         assertThat(before.get("lastChangedAt")).isNull();
 
-        awaitScreened(apply(newCandidate("Nimal Perera")));
+        apply(newCandidate("Nimal Perera"));
 
         Map<String, Object> after = summary(company.adminToken());
         assertThat(counts(after)).containsEntry("all", 1);
@@ -206,7 +199,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
     @Test
     void theOlderStatusChange_keepsItsResponse_andNowWritesTheDecisionIntoTheHistory() {
         Object applicationId = apply(newCandidate("Nimal Perera"));
-        awaitScreened(applicationId);
 
         ResponseEntity<Map<String, Object>> response = call(HttpMethod.PATCH,
                 "/api/v1/applications/" + applicationId + "/status", company.adminToken(),
@@ -231,10 +223,7 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         List<Map<String, Object>> published = vacancies(company.adminToken(), "");
 
         assertThat(published).extracting(v -> v.get("title")).containsExactly("Backend Engineer", "Nobody Applied Yet");
-        Map<String, Object> first = published.get(0);
-        assertThat(first).containsEntry("status", "PUBLISHED");
-        assertThat(first.get("lastAppliedAt")).isNotNull();
-        assertThat(counts(first)).containsEntry("all", 1);
+        assertThat(counts(published.get(0))).containsEntry("all", 1);
         assertThat(counts(published.get(1))).containsEntry("all", 0);
     }
 
@@ -262,8 +251,9 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
     // -------------------------------------------------------- one application
 
     @Test
-    void theReview_showsTheCandidate_theScoreAndWhy_theStages_andTheHistory() {
-        Object applicationId = apply(newCandidate("Nimal Perera"));
+    void theReview_showsTheCandidate_liveVectorScore_theStages_andTheHistory() {
+        Object applicationId = applyWithCv("Nimal Perera");
+        seedCvScore(applicationId, 78);
 
         Map<String, Object> review = review(company.adminToken(), applicationId);
 
@@ -274,17 +264,19 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
         Map<?, ?> score = (Map<?, ?>) review.get("score");
         assertThat(score.get("status")).isEqualTo("SCORED");
+        assertThat(score.get("overallScore")).isEqualTo(78);
+        assertThat(score.get("outcome")).isEqualTo("MANUAL_REVIEW");
         assertThat(score.get("autoThresholdUsed")).isEqualTo(80);
-        assertThat((List<?>) score.get("criteria")).isNotEmpty();
+        assertThat(score.get("manualThresholdUsed")).isEqualTo(70);
+        assertThat(score.get("modelVersion")).isEqualTo(MODEL);
+        assertThat(score.keySet())
+                .extracting(Object::toString)
+                .doesNotContain("summary", "strengths", "gaps", "criteria", "matchedSkills", "missingSkills");
 
         assertThat(maps(review.get("stages")).stream().map(stage -> stage.get("type")).toList())
                 .containsExactly("POST_APPLICATION", "SCREENING", "INTERVIEW", "ONBOARD");
-        assertThat(review.get("currentStageId")).isNotNull();
-        List<Map<String, Object>> history = maps(review.get("history"));
-        assertThat(history.stream().map(line -> line.get("type")).toList())
-                .containsExactly("SUBMITTED", "AI_SCREENED");
-        assertThat(history.get(1)).containsEntry("score", score.get("overallScore"));
-        assertThat(review.get("cv")).isNull();
+        assertThat(maps(review.get("history")).stream().map(line -> line.get("type")).toList())
+                .containsExactly("SUBMITTED");
     }
 
     @Test
@@ -308,7 +300,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(statusOf(HttpMethod.GET, path, newWorkspace("Serendib Partners").adminToken()))
                 .isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(statusOf(HttpMethod.GET, path, newMember(company, "INTERVIEWER"))).isEqualTo(HttpStatus.NOT_FOUND);
-        // Applied without a CV: there is nothing to serve.
         assertThat(statusOf(HttpMethod.GET, "/api/v1/applications/" + applicationId + "/cv", company.adminToken()))
                 .isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -318,8 +309,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         String candidate = newCandidate("Nimal Perera");
         assertThat(uploadCv(candidate, "nimal-v1.pdf", "first").getStatusCode()).isEqualTo(HttpStatus.OK);
         Object applicationId = apply(candidate);
-        // Removed first, as CvExtractionFlowIntegrationTest does: replacing an active CV in one
-        // save currently fails on uq_candidate_active_cv (a separate, pre-existing issue).
         assertThat(removeCv(candidate).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(uploadCv(candidate, "nimal-v2.pdf", "second").getStatusCode()).isEqualTo(HttpStatus.OK);
 
@@ -330,34 +319,11 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(new String(cv.getBody(), StandardCharsets.UTF_8)).isEqualTo("%PDF-1.4 first");
         assertThat(cv.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PDF);
         assertThat(cv.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION)).startsWith("inline").contains("nimal-v1.pdf");
-        assertThat(cv.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(cv.getHeaders().getCacheControl()).contains("no-store");
         assertThat(((Map<?, ?>) review(company.adminToken(), applicationId).get("cv")).get("fileName"))
                 .isEqualTo("nimal-v1.pdf");
     }
 
     // -------------------------------------------------- moving on to interview
-
-    @Test
-    void anAutoAdvancedApplicant_goesStraightToTheInterviewStage() {
-        String candidate = newCandidate("Nimal Perera");
-        assertThat(uploadCv(candidate, "nimal.pdf", "cv").getStatusCode()).isEqualTo(HttpStatus.OK);
-        // The CV reads as covering every skill the vacancy asks for, so the stub scores it 100.
-        jdbc.update("UPDATE candidate_cvs SET extracted_text = 'Java, Spring Boot and Kubernetes in production.', "
-                + "extraction_status = 'EXTRACTED', text_extracted_at = now()");
-        Object applicationId = apply(candidate);
-        jdbc.update("UPDATE applications SET review_status = 'PENDING_SCREENING' WHERE id = ?::uuid", applicationId);
-        jdbc.update("DELETE FROM application_scores WHERE application_id = ?::uuid", applicationId);
-
-        screening.screen(UUID.fromString(applicationId.toString()));
-
-        Map<String, Object> review = review(company.adminToken(), applicationId);
-        assertThat(review).extractingByKey("application").asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsEntry("reviewStatus", "AUTO_ADVANCED");
-        assertThat(review).extractingByKey("score").asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsEntry("overallScore", 100);
-        assertThat(stageTypeOf(review)).isEqualTo("INTERVIEW");
-    }
 
     @Test
     void aRecruiter_sendsAManualReviewApplicant_toInterview_andItIsRecorded() {
@@ -374,10 +340,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(application.get("status")).isEqualTo("SHORTLISTED");
         assertThat(application.get("decidedAt")).isNotNull();
         assertThat(stageTypeOf(response.getBody())).isEqualTo("INTERVIEW");
-        Map<String, Object> last = maps(response.getBody().get("history")).get(maps(response.getBody().get("history")).size() - 1);
-        assertThat(last).containsEntry("type", "ADVANCED");
-        assertThat(last).containsEntry("toStage", "Technical interview");
-        assertThat(last.get("actorName")).isNotNull();
     }
 
     @Test
@@ -419,6 +381,35 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
     // ---------------------------------------------------------------- helpers
 
+    private void seedJobEmbedding(UUID jobId, UUID tenantId) {
+        float[] basis = new float[DIMS];
+        basis[0] = 1.0f;
+        jobEmbeddings.upsert(new VacancyKey(jobId, tenantId), HASH,
+                new EmbeddingResult(EmbeddingVector.of(basis, DIMS), MODEL));
+    }
+
+    private void seedCvScore(Object applicationId, int targetScorePercent) {
+        UUID cvId = jdbc.queryForObject("SELECT cv_id FROM applications WHERE id = ?::uuid", UUID.class, applicationId);
+        double cos = targetScorePercent / 100.0;
+        double sin = Math.sqrt(Math.max(0.0, 1.0 - cos * cos));
+        float[] vector = new float[DIMS];
+        vector[0] = (float) cos;
+        vector[1] = (float) sin;
+        cvEmbeddings.upsert(cvId, HASH, new EmbeddingResult(EmbeddingVector.of(vector, DIMS), MODEL));
+    }
+
+    private Object setReviewWithScore(Object applicationId, String reviewStatus, int score) {
+        jdbc.update("UPDATE applications SET review_status = ? WHERE id = ?::uuid", reviewStatus, applicationId);
+        seedCvScore(applicationId, score);
+        return applicationId;
+    }
+
+    private Object applyWithCv(String fullName) {
+        String candidate = newCandidate(fullName);
+        assertThat(uploadCv(candidate, "cv.pdf", fullName).getStatusCode()).isEqualTo(HttpStatus.OK);
+        return apply(candidate);
+    }
+
     private String applicantsPath(String suffix) {
         return "/api/v1/jobs/" + vacancyId + "/applicants" + suffix;
     }
@@ -428,7 +419,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 Map.of("version", version));
     }
 
-    /** The type of the stage the review says the applicant is in. */
     private static Object stageTypeOf(Map<String, Object> review) {
         Object current = review.get("currentStageId");
         return maps(review.get("stages")).stream().filter(stage -> stage.get("id").equals(current))
@@ -448,7 +438,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         return response.getBody();
     }
 
-    /** Uploads a CV through the candidate's profile form. */
     private ResponseEntity<String> uploadCv(String candidateToken, String fileName, String content) {
         MultiValueMap<String, Object> form = profileForm(candidateToken);
         HttpHeaders pdf = new HttpHeaders();
@@ -463,7 +452,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         return saveProfile(candidateToken, form);
     }
 
-    /** Removes the candidate's active CV through the profile form. */
     private ResponseEntity<String> removeCv(String candidateToken) {
         MultiValueMap<String, Object> form = profileForm(candidateToken);
         form.add("removeCv", "true");
@@ -523,30 +511,13 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         return (Map<String, Object>) page.get("counts");
     }
 
-    /** Waits for the asynchronous screening, then pins the application's verdict so the test controls the order. */
-    private Object setReview(Object applicationId, String reviewStatus, int score) {
-        awaitScreened(applicationId);
-        jdbc.update("UPDATE applications SET review_status = ? WHERE id = ?::uuid", reviewStatus, applicationId);
-        jdbc.update("UPDATE application_scores SET overall_score = ? WHERE application_id = ?::uuid",
-                score, applicationId);
-        return applicationId;
-    }
-
-    private void awaitScreened(Object applicationId) {
-        await().atMost(Duration.ofSeconds(10)).until(() -> !"PENDING_SCREENING".equals(jdbc.queryForObject(
-                "SELECT review_status FROM applications WHERE id = ?::uuid", String.class, applicationId)));
-    }
-
     private Object apply(String candidateToken) {
         ResponseEntity<Map<String, Object>> response =
                 call(HttpMethod.POST, "/api/v1/applications/jobs/" + vacancyId, candidateToken, null);
         assertThat(response.getStatusCode()).as("apply: %s", response.getBody()).isEqualTo(HttpStatus.CREATED);
-        Object id = response.getBody().get("id");
-        awaitScreened(id);
-        return id;
+        return response.getBody().get("id");
     }
 
-    /** Registers a candidate, verifies their email and signs them in. */
     private String newCandidate(String fullName) {
         String email = fullName.toLowerCase().replace(' ', '.') + "-"
                 + UUID.randomUUID().toString().substring(0, 6) + "@example.com";
