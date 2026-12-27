@@ -61,22 +61,28 @@ class EmbeddingValueObjectsTest {
         assertThat(fromList).isEqualTo(fromArray).hasSameHashCodeAs(fromArray);
         assertThat(fromList.toArray()).containsExactly(0.6f, 0.8f);
         assertThat(fromList.toPgVectorLiteral()).isEqualTo("[0.6,0.8]");
-        assertThat(fromList.toString()).isEqualTo("EmbeddingVector[dimensions=2]");
+        assertThat(fromList).hasToString("EmbeddingVector[dimensions=2]");
         assertThat(fromList.equals(null)).isFalse();
         assertThat(fromList.equals("other")).isFalse();
     }
 
     @Test
     void embeddingVector_rejectsInvalidShapesAndValues() {
-        assertThatThrownBy(() -> EmbeddingVector.of(List.of(1.0), 2))
+        List<Double> wrongShape = List.of(1.0);
+        List<Double> withNaN = List.of(1.0, Double.NaN);
+        List<Double> validList = List.of(1.0, 2.0);
+        float[] zeroVector = {0.0f, 0.0f};
+        float[] infiniteVector = {Float.POSITIVE_INFINITY, 1.0f};
+
+        assertThatThrownBy(() -> EmbeddingVector.of(wrongShape, 2))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> EmbeddingVector.of(List.of(1.0, Double.NaN), 2))
+        assertThatThrownBy(() -> EmbeddingVector.of(withNaN, 2))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> EmbeddingVector.of(new float[] {0.0f, 0.0f}, 2))
+        assertThatThrownBy(() -> EmbeddingVector.of(zeroVector, 2))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> EmbeddingVector.of(new float[] {Float.POSITIVE_INFINITY, 1.0f}, 2))
+        assertThatThrownBy(() -> EmbeddingVector.of(infiniteVector, 2))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> EmbeddingVector.of(List.of(1.0, 2.0), 0))
+        assertThatThrownBy(() -> EmbeddingVector.of(validList, 0))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

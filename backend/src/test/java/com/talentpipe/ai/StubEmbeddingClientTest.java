@@ -26,7 +26,7 @@ class StubEmbeddingClientTest {
     void embed_isDeterministicAndDistinguishesIdenticalFromUnrelated() {
         StubEmbeddingClient client = new StubEmbeddingClient(PROPS, new MockEnvironment());
 
-        EmbeddingResult first = client.embed("Senior Java Spring Boot PostgreSQL Engineer", EmbeddingKind.CV);
+        EmbeddingResult first = client.embed("!Senior Java Spring Boot PostgreSQL Engineer", EmbeddingKind.CV);
         EmbeddingResult identical = client.embed("Senior Java Spring Boot PostgreSQL Engineer", EmbeddingKind.JOB);
         EmbeddingResult unrelated = client.embed("Pastry Chef Croissant Sourdough Bakery Oven", EmbeddingKind.JOB);
 

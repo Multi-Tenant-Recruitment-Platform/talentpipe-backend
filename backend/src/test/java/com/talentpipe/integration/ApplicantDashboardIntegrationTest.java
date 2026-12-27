@@ -92,10 +92,11 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         Object applicationId = apply(newCandidate("Kamal Silva"));
 
         Map<String, Object> row = onlyRow(list(company.adminToken(), ""));
-        assertThat(row).containsEntry("applicationId", applicationId);
-        assertThat(row).containsEntry("reviewStatus", "PENDING_SCREENING");
-        assertThat(row).containsEntry("scoreStatus", "PENDING");
-        assertThat(row.get("score")).isNull();
+        assertThat(row)
+                .containsEntry("applicationId", applicationId)
+                .containsEntry("reviewStatus", "PENDING_SCREENING")
+                .containsEntry("scoreStatus", "PENDING")
+                .containsEntry("score", null);
     }
 
     // ---------------------------------------------------------------- ranking
@@ -264,16 +265,16 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat((String) candidate.get("email")).startsWith("nimal.perera-");
         assertThat(candidate.get("phone")).isEqualTo("+94 77 123 4567");
 
-        Map<?, ?> score = (Map<?, ?>) review.get("score");
-        assertThat(score.get("status")).isEqualTo("SCORED");
-        assertThat(score.get("overallScore")).isEqualTo(78);
-        assertThat(score.get("outcome")).isEqualTo("MANUAL_REVIEW");
-        assertThat(score.get("autoThresholdUsed")).isEqualTo(80);
-        assertThat(score.get("manualThresholdUsed")).isEqualTo(70);
-        assertThat(score.get("modelVersion")).isEqualTo(MODEL);
-        assertThat(score.keySet())
-                .extracting(Object::toString)
-                .doesNotContain("summary", "strengths", "gaps", "criteria", "matchedSkills", "missingSkills");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> score = (Map<String, Object>) review.get("score");
+        assertThat(score)
+                .containsEntry("status", "SCORED")
+                .containsEntry("overallScore", 78)
+                .containsEntry("outcome", "MANUAL_REVIEW")
+                .containsEntry("autoThresholdUsed", 80)
+                .containsEntry("manualThresholdUsed", 70)
+                .containsEntry("modelVersion", MODEL)
+                .doesNotContainKeys("summary", "strengths", "gaps", "criteria", "matchedSkills", "missingSkills");
 
         assertThat(maps(review.get("stages")).stream().map(stage -> stage.get("type")).toList())
                 .containsExactly("POST_APPLICATION", "SCREENING", "INTERVIEW", "ONBOARD");

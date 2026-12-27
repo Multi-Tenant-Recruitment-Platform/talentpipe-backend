@@ -130,6 +130,22 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final String NOTICE = "What is your notice period?";
     private static final String SKILL_JAVA = "Java";
     private static final String SKILL_SPRING_BOOT = "Spring Boot";
+    private static final String INDUSTRY_IT = "Information Technology";
+    private static final String SIZE_201_500 = "201–500 employees";
+    private static final String DEPT_PLATFORM = "Platform";
+    private static final String DEPT_API_PLATFORM = "API Platform";
+    private static final String STAGE_OFFER_ONBOARDING = "Offer and onboarding";
+    private static final String SKILL_MICROSERVICES = "Microservices";
+    private static final String SKILL_POSTGRESQL = "PostgreSQL";
+    private static final String SKILL_REST_APIS = "REST APIs";
+    private static final String SKILL_KAFKA = "Kafka";
+    private static final String SKILL_KUBERNETES = "Kubernetes";
+    private static final String SKILL_DOCKER = "Docker";
+    private static final String SKILL_JENKINS = "Jenkins";
+    private static final String SKILL_LINUX = "Linux";
+    private static final String SKILL_TERRAFORM = "Terraform";
+    private static final String SKILL_PYTHON = "Python";
+    private static final String SKILL_REDIS = "Redis";
 
     private final TenantService tenantService;
     private final TenantRoleService tenantRoleService;
@@ -238,7 +254,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         tenantService.updateProfile(lumora.tenantId, new UpdateCompanyProfileRequest(
                 "Lumora Technologies",
                 "Engineering the software that runs Sri Lankan business",
-                "Information Technology", "Private limited company", "201–500 employees", 2014,
+                INDUSTRY_IT, "Private limited company", SIZE_201_500, 2014,
                 "Lumora Technologies builds cloud platforms for banks, insurers and retailers across "
                         + "South Asia. From our engineering centre in Colombo, 280 engineers, designers and "
                         + "product people ship software used by more than two million customers every day. "
@@ -254,7 +270,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 List.of(BENEFIT_REMOTE_HYBRID, BENEFIT_FLEXIBLE_HOURS, BENEFIT_HEALTH_INSURANCE, BENEFIT_TRAINING,
                         BENEFIT_PERFORMANCE_BONUS, "CAREER_DEVELOPMENT"),
                 List.of("Colombo 03 (headquarters)", "Kandy"),
-                List.of(DEPT_ENGINEERING, "Platform", "Quality Engineering", "Design", "Data", DEPT_PRODUCT),
+                List.of(DEPT_ENGINEERING, DEPT_PLATFORM, "Quality Engineering", "Design", "Data", DEPT_PRODUCT),
                 List.of("Finance & Banking")));
         tenantService.updateSettings(lumora.tenantId, new UpdateTenantSettingsRequest(false, true, true));
 
@@ -285,13 +301,13 @@ public class DemoDataSeeder implements ApplicationRunner {
                 stage(StageType.SCREENING, "Recruiter screen", null),
                 stage(StageType.INTERVIEW, "Technical interview", 70),
                 stage(StageType.INTERVIEW, "Team and values interview", 60),
-                stage(StageType.ONBOARD, "Offer and onboarding", null));
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
         template(lumora, "Graduate and internship programme",
                 "For interns and graduate engineers: an aptitude test and one panel interview.", 70, 45, false,
                 stage(StageType.POST_APPLICATION, STAGE_APP_RECEIVED, null),
                 stage(StageType.SCREENING, "Aptitude test", null),
                 stage(StageType.INTERVIEW, "Panel interview", 60),
-                stage(StageType.ONBOARD, "Offer and onboarding", null));
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
 
         List<String> perks = List.of(BENEFIT_REMOTE_HYBRID, BENEFIT_FLEXIBLE_HOURS, BENEFIT_HEALTH_INSURANCE, BENEFIT_TRAINING,
                 BENEFIT_PERFORMANCE_BONUS);
@@ -316,9 +332,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Model transactional PostgreSQL schemas, indexes, and high-throughput Kafka event flows",
                         "Lead technical design for resilient payment REST APIs and idempotent webhooks",
                         "Review code, uphold high test coverage, and mentor two to three engineers")
-                .skills(List.of(SKILL_JAVA, SKILL_SPRING_BOOT, "PostgreSQL", "REST APIs", "Microservices"),
-                        List.of("Kafka", "Kubernetes", "AWS"))
-                .tools("Docker", "Git", "Jenkins")
+                .skills(List.of(SKILL_JAVA, SKILL_SPRING_BOOT, SKILL_POSTGRESQL, SKILL_REST_APIS, SKILL_MICROSERVICES),
+                        List.of(SKILL_KAFKA, SKILL_KUBERNETES, "AWS"))
+                .tools(SKILL_DOCKER, "Git", SKILL_JENKINS)
                 .experience(5, "Bachelor’s degree")
                 .certifications("AWS Certified Developer – Associate", "Oracle Certified Professional: Java SE 17")
                 .otherRequirements("Hands-on experience debugging production JVMs and PostgreSQL slow queries.")
@@ -334,13 +350,13 @@ public class DemoDataSeeder implements ApplicationRunner {
                                         MatchingCategory.TECHNICAL_SKILL, SKILL_SPRING_BOOT, 25,
                                         MatchingRequirement.MUST_HAVE),
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "PostgreSQL", 20,
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_POSTGRESQL, 20,
                                         MatchingRequirement.MUST_HAVE),
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "Microservices", 15,
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_MICROSERVICES, 15,
                                         MatchingRequirement.PREFERRED),
                                 new MatchingCriterionRequest(
-                                        MatchingCategory.TECHNICAL_SKILL, "Kafka", 10,
+                                        MatchingCategory.TECHNICAL_SKILL, SKILL_KAFKA, 10,
                                         MatchingRequirement.PREFERRED)),
                         List.of("Computer Science", "Software Engineering"),
                         List.of("AWS Certified Developer – Associate",
@@ -372,7 +388,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .recruitedBy(shanaya, arjun).withTeamMembers(nimesha));
 
         Posted devops = post(lumora, kasun, DemoVacancy.live("DevOps Engineer", 12)
-                .in("Platform", LOC_COLOMBO_03)
+                .in(DEPT_PLATFORM, LOC_COLOMBO_03)
                 .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(20)
                 .about("Run the AWS and Kubernetes platform that every Lumora team deploys to.",
                         "The Platform team gives product teams a paved road to production: CI/CD, "
@@ -383,9 +399,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Manage infrastructure with Terraform",
                         "Build dashboards and alerts that teams actually use",
                         "Lead blameless post-incident reviews")
-                .skills(List.of("AWS", "Kubernetes", "Terraform", "CI/CD", "Linux"),
+                .skills(List.of("AWS", SKILL_KUBERNETES, SKILL_TERRAFORM, "CI/CD", SKILL_LINUX),
                         List.of("Prometheus", "Grafana", "Argo CD"))
-                .tools("Docker", "Git", "Azure", "Jenkins")
+                .tools(SKILL_DOCKER, "Git", "Azure", SKILL_JENKINS)
                 .experience(4, DEGREE_IT).certifications("AWS Certified SysOps Administrator (preferred)")
                 .pays(LKR, 400_000, 550_000L, PayPeriod.MONTHLY).benefits(perks).pipeline(PIPELINE_TECHNICAL)
                 .screening(RIGHT_TO_WORK, NOTICE)
@@ -429,7 +445,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .recruitedBy(shanaya, null));
 
         Posted intern = post(lumora, kasun, DemoVacancy.live("Intern - DevOps", 3)
-                .in("Platform", LOC_COLOMBO_03).openings(3)
+                .in(DEPT_PLATFORM, LOC_COLOMBO_03).openings(3)
                 .as(EmploymentType.INTERNSHIP, WorkplaceType.HYBRID).closesInDays(35)
                 .about("Full-time DevOps internship supporting CI/CD pipelines, AWS/GCP cloud automation, "
                                 + "infrastructure as code, containers, and system monitoring.",
@@ -444,9 +460,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Apply best practices for infrastructure as code and containerization",
                         "Help monitor system performance, troubleshoot issues, and document configs",
                         "Explore automation and scripting improvements in Agile sprints")
-                .skills(List.of("Cloud Computing", "CI/CD", "Infrastructure as Code", "Containerization", "Linux"),
-                        List.of("AWS", "GCP", "Python", "Bash"))
-                .tools("Git", "Jenkins", "Terraform", "Docker", "Kubernetes", "AWS", "GCP")
+                .skills(List.of("Cloud Computing", "CI/CD", "Infrastructure as Code", "Containerization", SKILL_LINUX),
+                        List.of("AWS", "GCP", SKILL_PYTHON, "Bash"))
+                .tools("Git", SKILL_JENKINS, SKILL_TERRAFORM, SKILL_DOCKER, SKILL_KUBERNETES, "AWS", "GCP")
                 .experience(0, "Undergraduate pursuing a BSc in Computer Science, IT, or Software Engineering")
                 .pays(LKR, 60_000, 80_000L, PayPeriod.MONTHLY).benefits(List.of(BENEFIT_TRAINING, BENEFIT_MEALS))
                 .screening("When can you start, and for how long?")
@@ -462,7 +478,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Build dashboards and recurring reports",
                         "Analyse transaction trends with SQL and Python",
                         "Present findings to client stakeholders")
-                .skills(List.of("SQL", "Python", "Power BI", "Statistics"), List.of("dbt", "Banking domain"))
+                .skills(List.of("SQL", SKILL_PYTHON, "Power BI", "Statistics"), List.of("dbt", "Banking domain"))
                 .experience(2, "Degree in Statistics, Mathematics, Economics or Computing")
                 .pays(LKR, 250_000, 350_000L, PayPeriod.MONTHLY).benefits(perks)
                 .screening(RIGHT_TO_WORK)
@@ -483,7 +499,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .about("Write the developer documentation for our banking APIs.",
                         "Part-time role writing guides, API references and release notes.")
                 .responsibilities("Write and maintain API documentation", "Edit release notes")
-                .skills(List.of("Technical writing", "Markdown", "REST APIs"), List.of("OpenAPI"))
+                .skills(List.of("Technical writing", "Markdown", SKILL_REST_APIS), List.of("OpenAPI"))
                 .experience(2, "Degree in English, Communication or Computing")
                 .pays(LKR, 1_500, 2_200L, PayPeriod.HOURLY)
                 .recruitedBy(shanaya, null));
@@ -523,7 +539,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         tenantService.updateProfile(serendib.tenantId, new UpdateCompanyProfileRequest(
                 "Serendib Cloud Labs",
                 "Resilient cloud infrastructure and security engineering",
-                "Information Technology", "Public limited company", "201–500 employees", 2016,
+                INDUSTRY_IT, "Public limited company", SIZE_201_500, 2016,
                 "Serendib Cloud Labs builds managed Kubernetes platforms, zero-trust security controls, "
                         + "and observability tooling for enterprises across South Asia. Our engineering teams "
                         + "in Colombo and Kandy keep mission-critical SaaS workloads fast, reliable, and compliant.",
@@ -557,7 +573,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 stage(StageType.SCREENING, "Systems and security screen", null),
                 stage(StageType.INTERVIEW, "Architecture panel", 70),
                 stage(StageType.INTERVIEW, "Troubleshooting lab", 75),
-                stage(StageType.ONBOARD, "Offer and onboarding", null));
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
 
         List<String> cloudPerks = List.of(BENEFIT_HEALTH_INSURANCE, BENEFIT_PAID_LEAVE, "PARENTAL_LEAVE", BENEFIT_TRAINING, BENEFIT_MEALS);
         List<WeekDay> rota = List.of(WeekDay.MON, WeekDay.TUE, WeekDay.WED, WeekDay.THU, WeekDay.FRI,
@@ -573,9 +589,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Manage Kubernetes EKS clusters, Prometheus alerts, and Grafana SLO dashboards",
                         "Automate infrastructure provisioning and rollback workflows with Terraform",
                         "Lead on-call incident triage and blameless postmortems")
-                .skills(List.of("Kubernetes", "Terraform", "AWS", "Linux", "Observability"),
+                .skills(List.of(SKILL_KUBERNETES, SKILL_TERRAFORM, "AWS", SKILL_LINUX, "Observability"),
                         List.of("Prometheus", "Grafana", "Argo CD"))
-                .tools("Docker", "Git", "Jenkins", "Terraform", "Kubernetes")
+                .tools(SKILL_DOCKER, "Git", SKILL_JENKINS, SKILL_TERRAFORM, SKILL_KUBERNETES)
                 .experience(3, DEGREE_IT)
                 .certifications("Certified Kubernetes Administrator (preferred)")
                 .languages(LANG_ENGLISH, "Sinhala", "Tamil")
@@ -595,7 +611,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Review architecture threat models and CI/CD SAST/DAST gates",
                         "Guide ISO 27001 audits and lead security incident simulations")
                 .skills(List.of("AWS Security", "Zero Trust", "IAM", "Kubernetes Security", "Threat Modeling"),
-                        List.of("SIEM", "Terraform", "ISO 27001", "OWASP"))
+                        List.of("SIEM", SKILL_TERRAFORM, "ISO 27001", "OWASP"))
                 .experience(7, DEGREE_IT)
                 .certifications("CISSP or AWS Certified Security - Specialty")
                 .pipeline("EXECUTIVE")
@@ -612,7 +628,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Author OpenAPI specs, quickstart guides, and Markdown docs-as-code tutorials",
                         "Run online developer workshops and gather API feedback",
                         "Maintain release notes and sample starter repositories")
-                .skills(List.of("Technical Writing", "OpenAPI", "REST APIs", "Markdown", "Git"),
+                .skills(List.of("Technical Writing", "OpenAPI", SKILL_REST_APIS, "Markdown", "Git"),
                         List.of("Cloud Computing", "Developer Education"))
                 .experience(2, "BSc in Computing, IT or equivalent experience")
                 .pays(LKR, 150_000, 220_000L, PayPeriod.MONTHLY).benefits(cloudPerks)
@@ -630,8 +646,8 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Investigate Docker, Linux, and REST API incidents reported by customers",
                         "Write Python and Bash diagnostic helpers to speed up triage",
                         "Document runbooks and escalation steps in Git")
-                .skills(List.of("Linux", "Docker", "REST APIs", "Troubleshooting", "Git"),
-                        List.of("Python", "AWS", "SQL"))
+                .skills(List.of(SKILL_LINUX, SKILL_DOCKER, SKILL_REST_APIS, "Troubleshooting", "Git"),
+                        List.of(SKILL_PYTHON, "AWS", "SQL"))
                 .experience(2, DEGREE_IT)
                 .pays(LKR, 200_000, 290_000L, PayPeriod.MONTHLY).benefits(cloudPerks)
                 .recruitedBy(priyanka, null));
@@ -645,7 +661,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .about("Maintain developer laptops, Linux servers, VPN access, and office networks.",
                         "Entry-level IT systems role managing access controls and server patching.")
                 .responsibilities("Manage Linux patching and backups", "Handle IAM onboarding and hardware setup")
-                .skills(List.of("Linux", "Networking", "Git"), List.of("Docker"))
+                .skills(List.of(SKILL_LINUX, "Networking", "Git"), List.of(SKILL_DOCKER))
                 .experience(1, "BSc or diploma in Information Technology")
                 .pays(LKR, 110_000, 150_000L, PayPeriod.MONTHLY)
                 .recruitedBy(priyanka, null));
@@ -668,7 +684,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         tenantService.updateProfile(harbourline.tenantId, new UpdateCompanyProfileRequest(
                 "Harbourline Digital",
                 "Commerce platforms, APIs, and logistics software",
-                "Information Technology", "Private limited company", "201–500 employees", 2018,
+                INDUSTRY_IT, "Private limited company", SIZE_201_500, 2018,
                 "Harbourline Digital builds high-volume e-commerce storefronts, payment gateways, and "
                         + "real-time dispatch APIs for retail brands across Sri Lanka. Our product teams "
                         + "ship Node.js, React, PostgreSQL, and cloud-native services weekly.",
@@ -681,7 +697,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 COLOMBO_CITY, PROVINCE_WESTERN, "01500", SRI_LANKA,
                 List.of(BENEFIT_TRANSPORT, BENEFIT_MEALS, BENEFIT_HEALTH_INSURANCE, BENEFIT_PERFORMANCE_BONUS, BENEFIT_PAID_LEAVE),
                 List.of("Colombo 15 (headquarters)", "Katunayake", "Kurunegala"),
-                List.of(DEPT_ENGINEERING, "API Platform", "Data Engineering", "QA & Support", "Mobile"),
+                List.of(DEPT_ENGINEERING, DEPT_API_PLATFORM, "Data Engineering", "QA & Support", "Mobile"),
                 List.of("Retail & E-commerce")));
 
         UUID chamari = member(harbourline, SystemRole.RECRUITER, "Chamari", "Dissanayake",
@@ -695,7 +711,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 stage(StageType.POST_APPLICATION, STAGE_APP_RECEIVED, null),
                 stage(StageType.SCREENING, "Recruiter tech screen", null),
                 stage(StageType.INTERVIEW, "Engineering interview", 60),
-                stage(StageType.ONBOARD, "Offer and onboarding", null));
+                stage(StageType.ONBOARD, STAGE_OFFER_ONBOARDING, null));
 
         List<String> perks = List.of(BENEFIT_TRANSPORT, BENEFIT_MEALS, BENEFIT_HEALTH_INSURANCE, BENEFIT_PERFORMANCE_BONUS);
         List<WeekDay> sixDays = List.of(WeekDay.MON, WeekDay.TUE, WeekDay.WED, WeekDay.THU, WeekDay.FRI,
@@ -711,8 +727,8 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Develop Node.js, NestJS, and REST/GraphQL commerce APIs",
                         "Build responsive merchant dashboards in React and TypeScript",
                         "Containerize services with Docker Compose and write automated tests")
-                .skills(List.of("Node.js", "React", "TypeScript", "PostgreSQL", "REST APIs"),
-                        List.of("NestJS", "Redis", "RabbitMQ", "Docker"))
+                .skills(List.of("Node.js", "React", "TypeScript", SKILL_POSTGRESQL, SKILL_REST_APIS),
+                        List.of("NestJS", SKILL_REDIS, "RabbitMQ", SKILL_DOCKER))
                 .experience(3, DEGREE_IT)
                 .languages(LANG_ENGLISH, "Sinhala")
                 .pays(LKR, 320_000, 460_000L, PayPeriod.MONTHLY).benefits(perks)
@@ -721,7 +737,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .recruitedBy(chamari, roshan).withTeamMembers(sanduni));
 
         Posted engManager = post(harbourline, chamari, DemoVacancy.live("API Platform Engineering Lead", 10)
-                .in("API Platform", "Colombo 15, Sri Lanka")
+                .in(DEPT_API_PLATFORM, "Colombo 15, Sri Lanka")
                 .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(30)
                 .about("Lead the backend engineers building high-volume payment and order APIs.",
                         "You will own reliability, API design, database scaling, and engineering growth "
@@ -730,15 +746,15 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Architect scalable PostgreSQL-backed REST microservices and webhooks",
                         "Coach backend engineers through design reviews and hiring",
                         "Improve deployment safety, rate limiting, and observability")
-                .skills(List.of("Java", "Spring Boot", "PostgreSQL", "Microservices", "Technical Leadership"),
-                        List.of("Kafka", "Redis", "AWS"))
+                .skills(List.of("Java", SKILL_SPRING_BOOT, SKILL_POSTGRESQL, SKILL_MICROSERVICES, "Technical Leadership"),
+                        List.of(SKILL_KAFKA, SKILL_REDIS, "AWS"))
                 .experience(6, DEGREE_IT)
                 .pays(LKR, 500_000, 680_000L, PayPeriod.MONTHLY).benefits(perks)
                 .pipeline("EXECUTIVE")
                 .recruitedBy(chamari, roshan));
 
         Posted apiEngineer = post(harbourline, chamari, DemoVacancy.live("E-commerce API Engineer", 6)
-                .in("API Platform", "Katunayake, Sri Lanka").industry("Retail & E-commerce")
+                .in(DEPT_API_PLATFORM, "Katunayake, Sri Lanka").industry("Retail & E-commerce")
                 .as(EmploymentType.FULL_TIME, WorkplaceType.HYBRID).closesInDays(19)
                 .about("Build checkout, payment-gateway, and courier-tracking APIs for online retail.",
                         "You will integrate Stripe/PayHere webhooks, Redis caching, RabbitMQ queues, and "
@@ -747,8 +763,8 @@ public class DemoDataSeeder implements ApplicationRunner {
                         "Implement idempotent payment webhooks and order state APIs",
                         "Tune PostgreSQL queries and Redis caching for flash-sale peaks",
                         "Collaborate with frontend teams on API contracts")
-                .skills(List.of("Node.js", "REST APIs", "PostgreSQL", "Redis", "Payment Integration"),
-                        List.of("NestJS", "RabbitMQ", "Docker"))
+                .skills(List.of("Node.js", SKILL_REST_APIS, SKILL_POSTGRESQL, SKILL_REDIS, "Payment Integration"),
+                        List.of("NestJS", "RabbitMQ", SKILL_DOCKER))
                 .experience(3, DEGREE_IT)
                 .pays(LKR, 280_000, 400_000L, PayPeriod.MONTHLY).benefits(perks)
                 .recruitedBy(chamari, null));

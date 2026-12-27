@@ -41,7 +41,9 @@ public class PendingEmbeddingBackfill implements ApplicationRunner {
         String modelVersion = client.configuredModelVersion();
         for (EmbeddingBackfillSource source : sources) {
             int updated = source.backfillMissing(modelVersion, DEFAULT_BATCH_LIMIT);
-            log.info("Embedding backfill processed {}: {} updated", source.sourceName(), updated);
+            if (log.isInfoEnabled()) {
+                log.info("Embedding backfill processed {}: {} updated", source.sourceName(), updated);
+            }
         }
     }
 }

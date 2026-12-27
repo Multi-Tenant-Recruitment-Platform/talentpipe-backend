@@ -60,6 +60,30 @@ class JobEmbeddingFormatterTest {
         assertThat(hashA).isNotEqualTo(hashB);
     }
 
+    @Test
+    void format_omitsNullAndBlankOptionalFields() {
+        VacancyContent sparse = new VacancyContent(
+                "Engineer", "  ", 1, null, null,
+                null, null, "Build APIs", " ",
+                null, List.of("  ", "Java"), List.of(),
+                null, null, null, null, null, null,
+                null, null, null, null, null,
+                null, null, null, null,
+                null, null, null, null);
+
+        String formatted = JobEmbeddingFormatter.format(null, sparse);
+
+        assertThat(formatted)
+                .contains("Title: Engineer")
+                .contains("Summary: Build APIs")
+                .contains("Required Skills: Java")
+                .doesNotContain("Department:")
+                .doesNotContain("Industry:")
+                .doesNotContain("Employment Type:")
+                .doesNotContain("Preferred Skills:")
+                .doesNotContain("Minimum Experience Years:");
+    }
+
     private static VacancyContent content(String title,
                                           List<String> requiredSkills,
                                           LocalDate deadline,

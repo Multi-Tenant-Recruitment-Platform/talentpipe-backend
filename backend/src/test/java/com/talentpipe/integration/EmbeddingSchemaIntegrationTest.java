@@ -70,19 +70,21 @@ class EmbeddingSchemaIntegrationTest extends AbstractIntegrationTest {
     @Test
     void uniqueConstraintsAndChecks_enforceOneEmbeddingPerEntity() {
         EmbeddingResult unit0 = basisVector(0, MODEL);
+        String vectorLiteral = unit0.vector().toPgVectorLiteral();
+        String hashValue = HASH.value();
         cvEmbeddings.upsert(cv, HASH, unit0);
         jobEmbeddings.upsert(new VacancyKey(publishedJobA, tenantA), HASH, unit0);
 
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO cv_embeddings (cv_id, embedding, content_hash, model_version) "
                         + "VALUES (?, CAST(? AS vector), ?, ?)",
-                cv, unit0.vector().toPgVectorLiteral(), HASH.value(), MODEL))
+                cv, vectorLiteral, hashValue, MODEL))
                 .isInstanceOf(DuplicateKeyException.class);
 
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO job_embeddings (job_id, tenant_id, embedding, content_hash, model_version) "
                         + "VALUES (?, ?, CAST(? AS vector), ?, ?)",
-                publishedJobA, tenantA, unit0.vector().toPgVectorLiteral(), HASH.value(), MODEL))
+                publishedJobA, tenantA, vectorLiteral, hashValue, MODEL))
                 .isInstanceOf(DuplicateKeyException.class);
 
         assertThatThrownBy(() -> jdbc.update(
@@ -99,11 +101,13 @@ class EmbeddingSchemaIntegrationTest extends AbstractIntegrationTest {
     @Test
     void compositeForeignKeyAndCascade_preventCrossTenantRowsAndCleanUp() {
         EmbeddingResult unit0 = basisVector(0, MODEL);
+        String vectorLiteral = unit0.vector().toPgVectorLiteral();
+        String hashValue = HASH.value();
 
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO job_embeddings (job_id, tenant_id, embedding, content_hash, model_version) "
                         + "VALUES (?, ?, CAST(? AS vector), ?, ?)",
-                publishedJobB, tenantA, unit0.vector().toPgVectorLiteral(), HASH.value(), MODEL))
+                publishedJobB, tenantA, vectorLiteral, hashValue, MODEL))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_job_embeddings_vacancy");
 

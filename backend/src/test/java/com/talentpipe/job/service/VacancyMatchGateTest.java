@@ -41,9 +41,10 @@ class VacancyMatchGateTest {
     @Test
     void requirePublished_rejectsDraftWithUnprocessableRule() {
         JobVacancy draft = VacancyFixtures.draft(TENANT_ID);
-        when(vacancyAccess.require(VIEWER, draft.getId())).thenReturn(draft);
+        UUID draftId = draft.getId();
+        when(vacancyAccess.require(VIEWER, draftId)).thenReturn(draft);
 
-        assertThatThrownBy(() -> gate.requirePublished(VIEWER, draft.getId()))
+        assertThatThrownBy(() -> gate.requirePublished(VIEWER, draftId))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessage(VacancyMatchGate.ONLY_PUBLISHED_MATCHABLE);
     }

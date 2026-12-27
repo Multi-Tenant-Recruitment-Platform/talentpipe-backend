@@ -204,7 +204,7 @@ class EmbeddingFlowIntegrationTest extends AbstractJobIntegrationTest {
         extractionRecorder.recordExtracted(cvId, new ExtractedCvResult("Java engineer resume", 20, 1, false));
 
         await().atMost(Duration.ofSeconds(5)).until(() -> fakeClient.callCount() >= 2);
-        assertThat(published.get("status")).isEqualTo("PUBLISHED");
+        assertThat(published).containsEntry("status", "PUBLISHED");
         assertThat(jdbc.queryForObject(
                 "SELECT extraction_status FROM candidate_cvs WHERE id = ?", String.class, cvId))
                 .isEqualTo(CvExtractionStatus.EXTRACTED.name());
