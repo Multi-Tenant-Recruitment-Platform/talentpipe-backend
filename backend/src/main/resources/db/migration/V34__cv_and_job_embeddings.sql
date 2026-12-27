@@ -1,5 +1,5 @@
 -- ---------------------------------------------------------------------------
--- V32: Vector embeddings for CVs and published job vacancies (pgvector).
+-- V34: Vector embeddings for CVs and published job vacancies (pgvector).
 --
 --   1. cv_embeddings   one embedding per extracted CV (tenant-independent)
 --   2. job_embeddings  one embedding per published vacancy (tenant-isolated)

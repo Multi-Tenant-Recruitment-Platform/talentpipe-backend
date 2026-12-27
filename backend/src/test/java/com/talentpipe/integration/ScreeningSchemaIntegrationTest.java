@@ -123,7 +123,7 @@ class ScreeningSchemaIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void v33_dropsLegacyApplicationScoresTable() {
+    void v35_dropsLegacyApplicationScoresTable() {
         assertThat(jdbc.queryForObject(
                 "SELECT to_regclass('public.application_scores')", String.class)).isNull();
     }

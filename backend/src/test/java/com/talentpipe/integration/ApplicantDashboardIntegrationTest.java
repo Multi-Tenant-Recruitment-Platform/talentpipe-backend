@@ -62,6 +62,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         company = newWorkspace("Lumora Labs");
         vacancyId = createPublished(company.adminToken(), "Backend Engineer").get("id");
         seedJobEmbedding(UUID.fromString(vacancyId.toString()), company.tenantId());
+        // Its interview rounds can take candidates; InterviewScorecardIntegrationTest covers the ones that can't.
+        defineEveryScorecard(company.adminToken(), vacancyId);
     }
 
     // -------------------------------------------------------------- live score

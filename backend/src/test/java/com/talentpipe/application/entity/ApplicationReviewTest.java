@@ -67,4 +67,35 @@ class ApplicationReviewTest {
         assertThat(application.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
         assertThat(application.getDecidedAt()).isNull();
     }
+
+    @Test
+    void movingAHeldAutoAdvancedApplicantPastScreening_recordsTheRecruiterDecision() {
+        Application held = application();
+        held.applyScreening(ReviewStatus.AUTO_ADVANCED, null);
+        UUID recruiter = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        held.moveTo(screeningStage, true, recruiter, now);
+
+        assertThat(held.getReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(held.getStatus()).isEqualTo(ApplicationStatus.SHORTLISTED);
+        assertThat(held.getDecidedAt()).isEqualTo(now);
+        assertThat(held.getDecidedBy()).isEqualTo(recruiter);
+    }
+
+    @Test
+    void screening_keepsTheCandidateFacingStatusInStepWithItsVerdict() {
+        Application advanced = application();
+        advanced.applyScreening(ReviewStatus.AUTO_ADVANCED, null);
+        assertThat(advanced.getReviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
+        assertThat(advanced.getStatus()).isEqualTo(ApplicationStatus.APPLIED);
+
+        Application manual = application();
+        manual.applyScreening(ReviewStatus.MANUAL_REVIEW, null);
+        assertThat(manual.getStatus()).isEqualTo(ApplicationStatus.IN_REVIEW);
+
+        Application rejected = application();
+        rejected.applyScreening(ReviewStatus.REJECTED, null);
+        assertThat(rejected.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+    }
 }
