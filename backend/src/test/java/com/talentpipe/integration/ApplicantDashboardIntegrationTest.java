@@ -9,6 +9,7 @@ import com.talentpipe.ai.Sha256ContentHasher;
 import com.talentpipe.candidate.embedding.CvEmbeddingRepository;
 import com.talentpipe.job.embedding.JobEmbeddingRepository;
 import com.talentpipe.job.embedding.JobEmbeddingRepository.VacancyKey;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -53,6 +54,9 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
     @Autowired
     private JobEmbeddingRepository jobEmbeddings;
+
+    @Autowired
+    private ApplicationMatchScoreRepository matchScores;
 
     private Workspace company;
     private Object vacancyId;
@@ -145,6 +149,67 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(rows(list(company.adminToken(), "?q=perera"))).hasSize(1);
         assertThat(rows(list(company.adminToken(), "?q=" + "%25"))).isEmpty();
         assertThat(rows(list(company.adminToken(), "?q=example.com"))).hasSize(2);
+    }
+
+    @Test
+    void hybridScoring_usesGeminiCalibrationAndSkills_andMatchesAcrossAllThreeScreens() {
+        Map<String, Object> jobBody = completeVacancy("Cloud Platform Engineer");
+        jobBody.put("status", "PUBLISHED");
+        jobBody.put("requiredSkills", List.of("Java", "Spring Boot"));
+        jobBody.put("toolsAndTechnologies", List.of("Docker", "AWS"));
+        jobBody.put("preferredSkills", List.of("Kubernetes"));
+        UUID hybridJobId = UUID.fromString(create(company.adminToken(), jobBody).get("id").toString());
+        seedJobEmbedding(hybridJobId, company.tenantId());
+
+        UUID strongAppId = applyWithExtractedCv(hybridJobId, "Strong Dev",
+                "Senior engineer experienced with Java, Spring Boot, Docker, AWS, and K8s.");
+        UUID partialAppId = applyWithExtractedCv(hybridJobId, "Partial Dev",
+                "Backend engineer experienced with Java and Spring Boot.");
+
+        // Both CVs have identical raw cosine 0.846 (calibrated 60); only skill coverage separates them.
+        seedCvScoreForJob(strongAppId, hybridJobId, 60);
+        seedCvScoreForJob(partialAppId, hybridJobId, 60);
+
+        List<Map<String, Object>> listRows = rows(
+                call(HttpMethod.GET, "/api/v1/jobs/" + hybridJobId + "/applicants?sort=score&direction=desc",
+                        company.adminToken(), null).getBody());
+        assertThat(listRows).hasSize(2);
+        // Strong: 0.55*60 + 0.30*100 + 0.15*100 = 78
+        assertThat(listRows.get(0))
+                .containsEntry("applicationId", strongAppId.toString())
+                .containsEntry("score", 78)
+                .containsEntry("semanticMatch", 60);
+        assertThat(listRows.get(0).get("matchedSkills"))
+                .isEqualTo(List.of("Java", "Spring Boot", "Docker", "AWS", "Kubernetes"));
+        assertThat(listRows.get(0).get("missingSkills")).isEqualTo(List.of());
+
+        // Partial: 0.55*60 + 0.30*50 + 0.15*0 = 48
+        assertThat(listRows.get(1))
+                .containsEntry("applicationId", partialAppId.toString())
+                .containsEntry("score", 48)
+                .containsEntry("semanticMatch", 60);
+        assertThat(listRows.get(1).get("matchedSkills")).isEqualTo(List.of("Java", "Spring Boot"));
+        assertThat(listRows.get(1).get("missingSkills")).isEqualTo(List.of("Docker", "AWS", "Kubernetes"));
+
+        // Review panel and pipeline board read the exact same stored score.
+        @SuppressWarnings("unchecked")
+        Map<String, Object> strongReviewScore = (Map<String, Object>) review(company.adminToken(), strongAppId)
+                .get("score");
+        assertThat(strongReviewScore)
+                .containsEntry("overallScore", 78)
+                .containsEntry("semanticMatch", 60);
+
+        List<Map<String, Object>> cards = maps(
+                call(HttpMethod.GET, "/api/v1/jobs/" + hybridJobId + "/board", company.adminToken(), null)
+                        .getBody().get("cards"));
+        assertThat(cards.get(0))
+                .containsEntry("applicationId", strongAppId.toString())
+                .containsEntry("score", 78);
+        assertThat(((Number) cards.get(0).get("semanticMatch")).intValue()).isEqualTo(60);
+        assertThat(cards.get(1))
+                .containsEntry("applicationId", partialAppId.toString())
+                .containsEntry("score", 48);
+        assertThat(((Number) cards.get(1).get("semanticMatch")).intValue()).isEqualTo(60);
     }
 
     @Test
@@ -410,6 +475,10 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     private void seedCvScore(Object applicationId, int targetScorePercent) {
+        seedCvScoreForJob(applicationId, UUID.fromString(vacancyId.toString()), targetScorePercent);
+    }
+
+    private void seedCvScoreForJob(Object applicationId, UUID jobId, int targetScorePercent) {
         UUID cvId = jdbc.queryForObject("SELECT cv_id FROM applications WHERE id = ?::uuid", UUID.class, applicationId);
         // Map desired calibrated [0, 100] back into gemini-embedding-001's [0.75, 0.91] band.
         double cos = 0.75 + (targetScorePercent / 100.0) * (0.91 - 0.75);
@@ -418,6 +487,20 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         vector[0] = (float) cos;
         vector[1] = (float) sin;
         cvEmbeddings.upsert(cvId, HASH, new EmbeddingResult(EmbeddingVector.of(vector, DIMS), MODEL));
+        matchScores.recomputeForJob(company.tenantId(), jobId);
+    }
+
+    private UUID applyWithExtractedCv(UUID jobId, String fullName, String extractedText) {
+        String candidate = newCandidate(fullName);
+        assertThat(uploadCv(candidate, "cv.pdf", fullName).getStatusCode()).isEqualTo(HttpStatus.OK);
+        ResponseEntity<Map<String, Object>> response =
+                call(HttpMethod.POST, "/api/v1/applications/jobs/" + jobId, candidate, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        UUID appId = UUID.fromString(response.getBody().get("id").toString());
+        jdbc.update("UPDATE candidate_cvs SET extracted_text = ?, extraction_status = 'EXTRACTED', "
+                + "text_extracted_at = now() WHERE id = (SELECT cv_id FROM applications WHERE id = ?)",
+                extractedText, appId);
+        return appId;
     }
 
     private Object setReviewWithScore(Object applicationId, String reviewStatus, int score) {

@@ -19,6 +19,7 @@ import com.talentpipe.job.embedding.JobEmbeddingBackfillSource;
 import com.talentpipe.job.embedding.JobEmbeddingRepository.VacancyKey;
 import com.talentpipe.job.embedding.JobEmbeddingTarget;
 import com.talentpipe.matching.PendingEmbeddingBackfill;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
 import com.talentpipe.ai.ExtractedCvResult;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -73,6 +74,9 @@ class EmbeddingFlowIntegrationTest extends AbstractJobIntegrationTest {
 
     @Autowired
     private JobEmbeddingBackfillSource jobBackfill;
+
+    @Autowired
+    private ApplicationMatchScoreRepository matchScoreRepository;
 
     private Workspace companyA;
     private Workspace companyB;
@@ -231,7 +235,7 @@ class EmbeddingFlowIntegrationTest extends AbstractJobIntegrationTest {
 
         fakeClient.reset();
         PendingEmbeddingBackfill backfill =
-                new PendingEmbeddingBackfill(clientProvider, List.of(cvBackfill, jobBackfill));
+                new PendingEmbeddingBackfill(clientProvider, List.of(cvBackfill, jobBackfill), matchScoreRepository);
         backfill.run(new DefaultApplicationArguments());
 
         assertThat(countEmbeddings("job_embeddings", "job_id", jobId)).isOne();

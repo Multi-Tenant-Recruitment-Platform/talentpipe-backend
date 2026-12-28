@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +20,7 @@ public class SkillCoverageScorer {
     private static final String TOKEN_AFTER = "(?![a-z0-9+#])";
 
     private final SkillAliasCatalog aliasCatalog;
+    private final ConcurrentHashMap<String, Pattern> patternCache = new ConcurrentHashMap<>();
 
     public SkillCoverageScorer() {
         this.aliasCatalog = SkillAliasCatalog.defaultCatalog();
@@ -71,12 +73,16 @@ public class SkillCoverageScorer {
     private boolean matchesAnyAlias(String normalizedCv, String normalizedSkill) {
         Set<String> aliases = aliasCatalog.aliasesOf(normalizedSkill);
         for (String alias : aliases) {
-            Pattern pattern = Pattern.compile(TOKEN_BEFORE + Pattern.quote(alias) + TOKEN_AFTER);
+            Pattern pattern = patternCache.computeIfAbsent(alias, SkillCoverageScorer::compileTokenPattern);
             if (pattern.matcher(normalizedCv).find()) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static Pattern compileTokenPattern(String alias) {
+        return Pattern.compile(TOKEN_BEFORE + Pattern.quote(alias) + TOKEN_AFTER);
     }
 
     @SafeVarargs

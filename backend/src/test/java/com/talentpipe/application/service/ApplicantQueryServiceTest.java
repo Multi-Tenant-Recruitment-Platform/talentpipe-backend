@@ -17,10 +17,6 @@ import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyViewer;
-import com.talentpipe.matching.scoring.HybridMatchScorer;
-import com.talentpipe.matching.scoring.MatchCalibrationProperties;
-import com.talentpipe.matching.scoring.SkillCoverageScorer;
-import com.talentpipe.matching.scoring.VectorScoreCalibrator;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -41,11 +37,7 @@ class ApplicantQueryServiceTest {
 
     private final JobScreeningFacade screeningFacade = mock(JobScreeningFacade.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-    private final HybridMatchScorer hybridScorer = new HybridMatchScorer(
-            new VectorScoreCalibrator(MatchCalibrationProperties.defaults()),
-            new SkillCoverageScorer(),
-            MatchCalibrationProperties.defaults());
-    private final ApplicantQueryService service = new ApplicantQueryService(screeningFacade, jdbc, hybridScorer);
+    private final ApplicantQueryService service = new ApplicantQueryService(screeningFacade, jdbc);
 
     private final UUID jobId = UUID.randomUUID();
     private final VacancyViewer viewer = new VacancyViewer(UUID.randomUUID(), UUID.randomUUID(), true);
@@ -76,9 +68,9 @@ class ApplicantQueryServiceTest {
         when(rs.getString("full_name")).thenReturn("Ann Perera");
         when(rs.getString("email")).thenReturn("ann@example.com");
         when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(changed));
-        when(rs.getObject("raw_similarity")).thenReturn(0.83);
-        when(rs.getString("model_version")).thenReturn("gemini-embedding-001");
-        when(rs.getString("extracted_text")).thenReturn(null);
+        when(rs.getObject("final_score")).thenReturn(81);
+        when(rs.getObject("semantic_match")).thenReturn(75);
+        when(rs.getString("score_status")).thenReturn("SCORED");
         when(rs.getString("review_status")).thenReturn("AUTO_ADVANCED");
         when(jdbc.query(anyString(), any(MapSqlParameterSource.class), any(RowMapper.class)))
                 .thenAnswer(call -> List.of(call.<RowMapper<ApplicantRow>>getArgument(2).mapRow(rs, 0)));
@@ -88,17 +80,17 @@ class ApplicantQueryServiceTest {
 
     @Test
     void aPage_carriesItsRows_itsCounts_theThresholds_andWhenItLastChanged() {
-        ApplicantPage page = service.list(viewer, jobId, null, null, null, null, 0, 20);
+        ApplicantPage page = service.list(viewer, jobId, null, null, null, null, 2, 20);
 
         assertThat(page.content()).singleElement().satisfies(row -> {
             assertThat(row.candidateName()).isEqualTo("Ann Perera");
             assertThat(row.email()).isEqualTo("ann@example.com");
-            assertThat(row.score()).isEqualTo(50);
-            assertThat(row.semanticMatch()).isEqualTo(50);
+            assertThat(row.score()).isEqualTo(81);
+            assertThat(row.semanticMatch()).isEqualTo(75);
             assertThat(row.reviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
             assertThat(row.currentStage()).isNull();
         });
-        assertThat(page.page()).isZero();
+        assertThat(page.page()).isEqualTo(2);
         assertThat(page.totalElements()).isEqualTo(45);
         assertThat(page.totalPages()).isEqualTo(3);
         assertThat(page.counts().all()).isEqualTo(5);
@@ -118,7 +110,7 @@ class ApplicantQueryServiceTest {
         assertThat(params.getValue("sort")).isEqualTo("DEFAULT");
         assertThat(params.getValue("ascending")).isEqualTo(true);
         assertThat(params.getValue("blind")).isEqualTo(false);
-        assertThat(params.getValue("limit")).isEqualTo(Integer.MAX_VALUE);
+        assertThat(params.getValue("limit")).isEqualTo(ApplicantQueryService.MAX_PAGE_SIZE);
         assertThat(params.getValue("offset")).isEqualTo(0L);
     }
 
@@ -131,17 +123,19 @@ class ApplicantQueryServiceTest {
         assertThat(params.getValue("statuses")).isEqualTo(List.of("AUTO_ADVANCED", "ADVANCED_BY_RECRUITER"));
         assertThat(params.getValue("sort")).isEqualTo("SCORE");
         assertThat(params.getValue("ascending")).isEqualTo(false);
-        assertThat(params.getValue("offset")).isEqualTo(0L);
+        assertThat(params.getValue("limit")).isEqualTo(10);
+        assertThat(params.getValue("offset")).isEqualTo(10L);
     }
 
     @Test
-    void nameAndAppliedAtSorts_keepSqlPaginationLimits() {
-        service.list(viewer, jobId, null, null, "appliedAt", "desc", 1, 10);
+    void semanticMatchSort_usesSqlPaginationHighestFirstByDefault() {
+        service.list(viewer, jobId, null, null, "semanticMatch", null, 2, 15);
 
         MapSqlParameterSource params = pageParams();
-        assertThat(params.getValue("sort")).isEqualTo("APPLIED_AT");
-        assertThat(params.getValue("limit")).isEqualTo(10);
-        assertThat(params.getValue("offset")).isEqualTo(10L);
+        assertThat(params.getValue("sort")).isEqualTo("SEMANTIC_MATCH");
+        assertThat(params.getValue("ascending")).isEqualTo(false);
+        assertThat(params.getValue("limit")).isEqualTo(15);
+        assertThat(params.getValue("offset")).isEqualTo(30L);
     }
 
     @Test
@@ -169,8 +163,9 @@ class ApplicantQueryServiceTest {
         when(rs.getObject("stage_id", UUID.class)).thenReturn(stageId);
         when(rs.getString("stage_name")).thenReturn("Interview");
         when(rs.getString("stage_type")).thenReturn("INTERVIEW");
-        when(rs.getObject("raw_similarity")).thenReturn(null);
-        when(rs.getString("review_status")).thenReturn("AUTO_ADVANCED");
+        when(rs.getObject("final_score")).thenReturn(null);
+        when(rs.getObject("semantic_match")).thenReturn(null);
+        when(rs.getString("score_status")).thenReturn(null);
 
         ApplicantPage page = service.list(viewer, jobId, null, "ann", null, null, 0, 20);
 

@@ -15,17 +15,14 @@ public final class SkillAliasCatalog {
     private static final Map<String, List<String>> DEFAULT_GROUPS = Map.ofEntries(
             Map.entry("postgresql", List.of("postgres", "psql")),
             Map.entry("kubernetes", List.of("k8s")),
-            Map.entry("javascript", List.of("js")),
-            Map.entry("typescript", List.of("ts")),
             Map.entry("next.js", List.of("nextjs")),
             Map.entry("node.js", List.of("nodejs")),
             Map.entry("react", List.of("reactjs", "react.js")),
             Map.entry("aws", List.of("amazon web services")),
             Map.entry("gcp", List.of("google cloud", "google cloud platform")),
             Map.entry("ci/cd", List.of("cicd", "ci cd", "continuous integration")),
-            Map.entry("terraform", List.of("tf")),
             Map.entry("github actions", List.of("gha")),
-            Map.entry("rest api", List.of("rest", "restful")));
+            Map.entry("rest api", List.of("rest apis", "restful")));
 
     private final Map<String, Set<String>> aliasGroups;
 

@@ -38,8 +38,8 @@ import com.talentpipe.job.repository.JobStageRepository;
 import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
-import com.talentpipe.matching.SimilarityQueryPort;
-import com.talentpipe.matching.SimilarityQueryPort.ApplicationVectorScore;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
+import com.talentpipe.matching.scoring.StoredApplicationScore;
 import com.talentpipe.pipeline.entity.StageType;
 import java.time.Instant;
 import java.util.List;
@@ -60,7 +60,7 @@ class ApplicantReviewServiceTest {
     private final ApplicationRepository applications = mock(ApplicationRepository.class);
     private final VacancyAccess vacancyAccess = mock(VacancyAccess.class);
     private final CandidateRepository candidates = mock(CandidateRepository.class);
-    private final SimilarityQueryPort similarityQueries = mock(SimilarityQueryPort.class);
+    private final ApplicationMatchScoreRepository matchScores = mock(ApplicationMatchScoreRepository.class);
     private final JobStageRepository stages = mock(JobStageRepository.class);
     private final ApplicationStageEventRepository events = mock(ApplicationStageEventRepository.class);
     private final UserRepository users = mock(UserRepository.class);
@@ -72,7 +72,7 @@ class ApplicantReviewServiceTest {
     private final JobScreeningFacade screeningFacade = mock(JobScreeningFacade.class);
 
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
-            candidates, similarityQueries, stages, events, users, cvs, cvService, jdbc, scorecards,
+            candidates, matchScores, stages, events, users, cvs, cvService, jdbc, scorecards,
             screeningFacade);
 
     private final UUID tenantId = UUID.randomUUID();
@@ -117,7 +117,7 @@ class ApplicantReviewServiceTest {
         when(cv.getFileSizeBytes()).thenReturn(1024L);
         when(cvs.findById(cvId)).thenReturn(Optional.of(cv));
 
-        when(similarityQueries.findApplicationScore(tenantId, jobId, cvId)).thenReturn(Optional.empty());
+        when(matchScores.findByApplicationId(tenantId, application.getId())).thenReturn(Optional.empty());
         when(events.findAllByApplicationIdOrderByCreatedAtAscIdAsc(application.getId())).thenReturn(List.of());
         when(users.findAllById(any())).thenReturn(List.of());
     }
@@ -210,10 +210,10 @@ class ApplicantReviewServiceTest {
     @Test
     void theScore_reflectsLiveVectorSimilarityAndCurrentThresholds() {
         Instant scoredAt = Instant.parse("2026-12-26T10:00:00Z");
-        when(similarityQueries.findApplicationScore(tenantId, jobId, cvId))
-                .thenReturn(Optional.of(new ApplicationVectorScore(
-                        78, 72, 0.865, "gemini-embedding-001", scoredAt,
-                        List.of("Java"), List.of("Kubernetes"))));
+        when(matchScores.findByApplicationId(tenantId, application.getId()))
+                .thenReturn(Optional.of(new StoredApplicationScore(
+                        application.getId(), 78, 72, 0.865, "gemini-embedding-001",
+                        List.of("Java"), List.of("Kubernetes"), scoredAt)));
 
         ApplicantReview.Score score = service.review(viewer, application.getId()).score();
 

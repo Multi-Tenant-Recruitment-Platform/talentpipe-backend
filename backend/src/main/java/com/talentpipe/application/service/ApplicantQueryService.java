@@ -11,9 +11,6 @@ import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyViewer;
-import com.talentpipe.matching.scoring.HybridMatchResult;
-import com.talentpipe.matching.scoring.HybridMatchScorer;
-import com.talentpipe.matching.scoring.JobSkillProfile;
 import com.talentpipe.matching.scoring.SqlTextArrays;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -21,7 +18,6 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -76,12 +72,8 @@ public class ApplicantQueryService {
             %s
             FROM ranked r
             JOIN candidates c ON c.id = r.candidate_id
-            JOIN job_vacancies v ON v.id = :jobId AND v.tenant_id = :tenantId
-            LEFT JOIN candidate_cvs cv ON cv.id = r.cv_id
-            LEFT JOIN job_embeddings je
-              ON je.job_id = :jobId AND je.tenant_id = :tenantId
-            LEFT JOIN cv_embeddings ce
-              ON ce.cv_id = r.cv_id AND ce.model_version = je.model_version
+            LEFT JOIN application_match_scores ams
+              ON ams.application_id = r.id AND ams.tenant_id = :tenantId
             LEFT JOIN job_stages st ON st.id = r.current_stage_id AND st.tenant_id = :tenantId
             WHERE (:allBands OR r.review_status IN (:statuses))
               AND (CAST(:q AS text) IS NULL
@@ -94,15 +86,28 @@ public class ApplicantQueryService {
     private static final String PAGE_SQL = RANKED_FROM_WHERE.formatted("""
             SELECT r.id, r.seq, r.created_at, r.review_status,
                    c.full_name, c.email,
-                   CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL
-                        THEN GREATEST(0.0, LEAST(1.0, 1.0 - (ce.embedding <=> je.embedding))) END AS raw_similarity,
-                   je.model_version,
-                   cv.extracted_text,
-                   v.required_skills,
-                   v.tools_and_technologies,
-                   v.preferred_skills,
+                   CASE WHEN ams.application_id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
+                   ams.final_score,
+                   ams.semantic_match,
+                   ams.matched_skills,
+                   ams.missing_skills,
                    st.id AS stage_id, st.name AS stage_name, st.stage_type""") + """
             ORDER BY
+                CASE WHEN :sort = 'DEFAULT' THEN
+                    CASE r.review_status
+                        WHEN 'AUTO_ADVANCED' THEN 0
+                        WHEN 'ADVANCED_BY_RECRUITER' THEN 0
+                        WHEN 'MANUAL_REVIEW' THEN 1
+                        WHEN 'PENDING_SCREENING' THEN 2
+                        WHEN 'REJECTED' THEN 3
+                        ELSE 4
+                    END
+                END ASC,
+                CASE WHEN :sort = 'DEFAULT' THEN ams.final_score END DESC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND :ascending THEN ams.final_score END ASC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN ams.final_score END DESC NULLS LAST,
+                CASE WHEN :sort = 'SEMANTIC_MATCH' AND :ascending THEN ams.semantic_match END ASC NULLS LAST,
+                CASE WHEN :sort = 'SEMANTIC_MATCH' AND NOT :ascending THEN ams.semantic_match END DESC NULLS LAST,
                 CASE WHEN :sort = 'APPLIED_AT' AND :ascending THEN r.created_at END ASC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.created_at END DESC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.id END DESC,
@@ -114,20 +119,13 @@ public class ApplicantQueryService {
             LIMIT :limit OFFSET :offset
             """;
 
-    private static final Comparator<ApplicantRow> STABLE_TIE_BREAKER = Comparator
-            .comparing(ApplicantRow::appliedAt)
-            .thenComparing(ApplicantRow::applicationId);
-
     private final JobScreeningFacade screeningFacade;
     private final NamedParameterJdbcTemplate jdbc;
-    private final HybridMatchScorer hybridScorer;
 
     public ApplicantQueryService(JobScreeningFacade screeningFacade,
-                                 NamedParameterJdbcTemplate jdbc,
-                                 HybridMatchScorer hybridScorer) {
+                                 NamedParameterJdbcTemplate jdbc) {
         this.screeningFacade = screeningFacade;
         this.jdbc = jdbc;
-        this.hybridScorer = hybridScorer;
     }
 
     /** Which applicants to list. */
@@ -182,10 +180,6 @@ public class ApplicantQueryService {
                         "sort must be one of default, score, semanticMatch, appliedAt, name");
             };
         }
-
-        boolean requiresHybridSort() {
-            return this == DEFAULT || this == SCORE || this == SEMANTIC_MATCH;
-        }
     }
 
     @Transactional(readOnly = true)
@@ -211,56 +205,16 @@ public class ApplicantQueryService {
         Long total = jdbc.queryForObject(COUNT_SQL, params, Long.class);
         long totalElements = total == null ? 0 : total;
 
-        List<ApplicantRow> rows = fetchPageRows(params, sortBy, ascending, blind, safePage, safeSize);
+        params.addValue("sort", sortBy.name())
+                .addValue("ascending", ascending)
+                .addValue("blind", blind)
+                .addValue("limit", safeSize)
+                .addValue("offset", (long) safePage * safeSize);
+        List<ApplicantRow> rows = jdbc.query(PAGE_SQL, params, (rs, i) -> row(rs, blind));
         int totalPages = (int) ((totalElements + safeSize - 1) / safeSize);
         return new ApplicantPage(rows, safePage, safeSize, totalElements, totalPages,
                 counts(viewer.tenantId(), jobId), thresholds(vacancy), blind,
                 lastChangedAt(viewer.tenantId(), jobId));
-    }
-
-    private List<ApplicantRow> fetchPageRows(MapSqlParameterSource params, SortBy sortBy, boolean ascending,
-                                             boolean blind, int safePage, int safeSize) {
-        boolean hybridSort = sortBy.requiresHybridSort();
-        params.addValue("sort", sortBy.name())
-                .addValue("ascending", ascending)
-                .addValue("blind", blind)
-                .addValue("limit", hybridSort ? Integer.MAX_VALUE : safeSize)
-                .addValue("offset", hybridSort ? 0L : (long) safePage * safeSize);
-        List<ApplicantRow> rows = jdbc.query(PAGE_SQL, params, (rs, i) -> row(rs, blind));
-        if (!hybridSort) {
-            return rows;
-        }
-        return rows.stream()
-                .sorted(rowComparator(sortBy, ascending))
-                .skip((long) safePage * safeSize)
-                .limit(safeSize)
-                .toList();
-    }
-
-    private static Comparator<ApplicantRow> rowComparator(SortBy sortBy, boolean ascending) {
-        Comparator<Integer> nullableInt = ascending
-                ? Comparator.nullsLast(Comparator.naturalOrder())
-                : Comparator.nullsLast(Comparator.reverseOrder());
-        return switch (sortBy) {
-            case DEFAULT -> Comparator.comparingInt(ApplicantQueryService::reviewGroupRank)
-                    .thenComparing(ApplicantRow::score, Comparator.nullsLast(Comparator.reverseOrder()))
-                    .thenComparing(STABLE_TIE_BREAKER);
-            case SCORE -> Comparator.comparing(ApplicantRow::score, nullableInt)
-                    .thenComparing(STABLE_TIE_BREAKER);
-            case SEMANTIC_MATCH -> Comparator.comparing(ApplicantRow::semanticMatch, nullableInt)
-                    .thenComparing(STABLE_TIE_BREAKER);
-            case APPLIED_AT, NAME -> STABLE_TIE_BREAKER;
-        };
-    }
-
-    private static int reviewGroupRank(ApplicantRow row) {
-        return switch (row.reviewStatus()) {
-            case AUTO_ADVANCED, ADVANCED_BY_RECRUITER -> 0;
-            case MANUAL_REVIEW -> 1;
-            case PENDING_SCREENING -> 2;
-            case REJECTED -> 3;
-            case WITHDRAWN -> 4;
-        };
     }
 
     @Transactional(readOnly = true)
@@ -287,7 +241,7 @@ public class ApplicantQueryService {
                 longOf(row, "manual"), longOf(row, "pending"), longOf(row, "rejected"), longOf(row, "withdrawn"));
     }
 
-    /** The latest change to any of the vacancy's applications, their histories, or their embeddings; null when empty. */
+    /** The latest change to any of the vacancy's applications, their histories, or stored scores; null when empty. */
     private Instant lastChangedAt(UUID tenantId, UUID jobId) {
         Timestamp at = jdbc.queryForObject("""
                 SELECT CASE WHEN EXISTS (
@@ -296,11 +250,8 @@ public class ApplicantQueryService {
                 THEN greatest(
                     (SELECT max(a.updated_at) FROM applications a
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
-                    (SELECT max(je.updated_at) FROM job_embeddings je
-                     WHERE je.tenant_id = :tenantId AND je.job_id = :jobId),
-                    (SELECT max(ce.updated_at) FROM cv_embeddings ce
-                     JOIN applications a ON a.cv_id = ce.cv_id
-                     WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
+                    (SELECT max(ams.updated_at) FROM application_match_scores ams
+                     WHERE ams.tenant_id = :tenantId AND ams.job_id = :jobId),
                     (SELECT max(e.created_at) FROM application_stage_events e
                      JOIN applications a ON a.id = e.application_id
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId))
@@ -345,35 +296,30 @@ public class ApplicantQueryService {
         return new ApplicantPage.Thresholds(ScreeningBands.DEFAULT_AUTO, ScreeningBands.DEFAULT_MANUAL, false);
     }
 
-    private ApplicantRow row(ResultSet rs, boolean blind) throws SQLException {
+    private static ApplicantRow row(ResultSet rs, boolean blind) throws SQLException {
         UUID stageId = rs.getObject("stage_id", UUID.class);
         ApplicantRow.StageRef stage = stageId == null ? null
                 : new ApplicantRow.StageRef(stageId, rs.getString("stage_name"), rs.getString("stage_type"));
-        Object rawObj = rs.getObject("raw_similarity");
-        Double rawSimilarity = rawObj instanceof Number num ? num.doubleValue() : null;
+        Integer score = intOrNull(rs.getObject("final_score"));
+        Integer semanticMatch = intOrNull(rs.getObject("semantic_match"));
+        String scoreStatus = rs.getString("score_status");
         boolean hidden = BlindMode.hidesIdentity(blind, rs.getString("stage_type"));
-        HybridMatchResult hybrid = rawSimilarity == null ? null : scoreRow(rs, rawSimilarity);
         return new ApplicantRow(
                 rs.getObject("id", UUID.class),
                 hidden ? BlindMode.applicantLabel(rs.getLong("seq")) : rs.getString("full_name"),
                 hidden ? null : rs.getString("email"),
                 rs.getTimestamp("created_at").toInstant(),
-                hybrid == null ? null : hybrid.finalScore(),
-                hybrid == null ? null : hybrid.semanticMatch(),
-                hybrid == null ? "PENDING" : "SCORED",
+                score,
+                semanticMatch,
+                scoreStatus == null ? "PENDING" : scoreStatus,
                 ReviewStatus.valueOf(rs.getString("review_status")),
-                hybrid == null ? List.of() : hybrid.matchedSkills(),
-                hybrid == null ? List.of() : hybrid.missingSkills(),
+                SqlTextArrays.read(rs, "matched_skills"),
+                SqlTextArrays.read(rs, "missing_skills"),
                 stage);
     }
 
-    private HybridMatchResult scoreRow(ResultSet rs, double rawSimilarity) throws SQLException {
-        JobSkillProfile jobSkills = new JobSkillProfile(
-                SqlTextArrays.read(rs, "required_skills"),
-                SqlTextArrays.read(rs, "tools_and_technologies"),
-                SqlTextArrays.read(rs, "preferred_skills"));
-        return hybridScorer.score(rawSimilarity, rs.getString("model_version"), rs.getString("extracted_text"),
-                jobSkills);
+    private static Integer intOrNull(Object value) {
+        return value instanceof Number number ? number.intValue() : null;
     }
 
     private static long longOf(Map<String, Object> row, String column) {

@@ -18,6 +18,10 @@ import org.springframework.stereotype.Repository;
 /**
  * Native SQL {@code pgvector} adapter computing clamped cosine similarity in {@code [0, 1]}
  * and applying {@link HybridMatchScorer} without exposing CV text or PII.
+ *
+ * <p>Hibernate {@code @Filter} does not cover native SQL (ADR-14), so every query explicitly
+ * binds {@code tenant_id}, requires {@code v.status = 'PUBLISHED'}, matches
+ * {@code model_version}, and restricts CVs to job applicants or active Talent Pool members.</p>
  */
 @Repository
 public class PgVectorSimilarityRepository implements SimilarityQueryPort {

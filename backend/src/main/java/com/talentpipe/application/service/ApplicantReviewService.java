@@ -26,8 +26,8 @@ import com.talentpipe.job.repository.JobStageRepository;
 import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyViewer;
-import com.talentpipe.matching.SimilarityQueryPort;
-import com.talentpipe.matching.SimilarityQueryPort.ApplicationVectorScore;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
+import com.talentpipe.matching.scoring.StoredApplicationScore;
 import com.talentpipe.pipeline.entity.StageType;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -63,7 +63,7 @@ public class ApplicantReviewService {
     private final ApplicationRepository applications;
     private final VacancyAccess vacancyAccess;
     private final CandidateRepository candidates;
-    private final SimilarityQueryPort similarityQueries;
+    private final ApplicationMatchScoreRepository matchScores;
     private final JobStageRepository stages;
     private final ApplicationStageEventRepository events;
     private final UserRepository users;
@@ -75,7 +75,7 @@ public class ApplicantReviewService {
 
     @SuppressWarnings("java:S107") // the panel draws on each of these once
     public ApplicantReviewService(ApplicationRepository applications, VacancyAccess vacancyAccess,
-                                  CandidateRepository candidates, SimilarityQueryPort similarityQueries,
+                                  CandidateRepository candidates, ApplicationMatchScoreRepository matchScores,
                                   JobStageRepository stages, ApplicationStageEventRepository events,
                                   UserRepository users, CandidateCvRepository cvs,
                                   CandidateCvService cvService, NamedParameterJdbcTemplate jdbc,
@@ -83,7 +83,7 @@ public class ApplicantReviewService {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
         this.candidates = candidates;
-        this.similarityQueries = similarityQueries;
+        this.matchScores = matchScores;
         this.stages = stages;
         this.events = events;
         this.users = users;
@@ -160,10 +160,9 @@ public class ApplicantReviewService {
         pipeline.forEach(stage -> stageNames.put(stage.getId(), stage.getName()));
 
         ScreeningBands bands = ScreeningBands.of(vacancy);
-        ApplicantReview.Score score = application.getCvId() == null ? null
-                : similarityQueries.findApplicationScore(application.getTenantId(), vacancy.getId(), application.getCvId())
-                        .map(vectorScore -> toScore(vectorScore, bands))
-                        .orElse(null);
+        ApplicantReview.Score score = matchScores.findByApplicationId(application.getTenantId(), application.getId())
+                .map(storedScore -> toScore(storedScore, bands))
+                .orElse(null);
         return new ApplicantReview(
                 candidate,
                 new ApplicantReview.Application(application.getId(), application.getCreatedAt(),
@@ -235,19 +234,19 @@ public class ApplicantReviewService {
         return BlindMode.applicantLabel(seq == null ? 1 : seq);
     }
 
-    private static ApplicantReview.Score toScore(ApplicationVectorScore vectorScore, ScreeningBands bands) {
-        int overallScore = vectorScore.finalScore();
+    private static ApplicantReview.Score toScore(StoredApplicationScore storedScore, ScreeningBands bands) {
+        int overallScore = storedScore.finalScore();
         return new ApplicantReview.Score(
                 "SCORED",
                 overallScore,
-                vectorScore.semanticMatch(),
+                storedScore.semanticMatch(),
                 bands.outcomeOf(overallScore).name(),
                 bands.auto(),
                 bands.manual(),
-                vectorScore.modelVersion(),
-                vectorScore.scoredAt(),
-                vectorScore.matchedSkills(),
-                vectorScore.missingSkills());
+                storedScore.modelVersion(),
+                storedScore.scoredAt(),
+                storedScore.matchedSkills(),
+                storedScore.missingSkills());
     }
 
     private List<ApplicantReview.HistoryEntry> history(Application application, Map<UUID, String> stageNames) {
