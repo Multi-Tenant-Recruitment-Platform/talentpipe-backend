@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,6 +15,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
 import com.talentpipe.common.storage.FileStorageService;
 import com.talentpipe.common.storage.StorageProperties;
@@ -35,6 +37,10 @@ import org.springframework.mock.web.MockMultipartFile;
  */
 @ExtendWith(MockitoExtension.class)
 class TenantMediaServiceTest {
+
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 0};
+    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0, 0, 0, 0, 0, 0, 0};
+    private static final byte[] WEBP = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};
 
     @Mock
     private FileStorageService storageService;
@@ -66,7 +72,7 @@ class TenantMediaServiceTest {
     @Test
     void uploadLogo_validPngFile_noExistingLogo_storesAndUpdates() {
         MockMultipartFile file = new MockMultipartFile(
-                "file", "logo.png", "image/png", new byte[100]);
+                "file", "logo.png", "image/png", PNG);
 
         when(storageProperties.maxLogoBytes()).thenReturn(2_097_152L);
         when(tenantService.getProfile(tenantId)).thenReturn(profileNoImages);
@@ -84,7 +90,7 @@ class TenantMediaServiceTest {
     @Test
     void uploadLogo_validFile_existingLogoDeleted() {
         MockMultipartFile file = new MockMultipartFile(
-                "file", "new-logo.png", "image/png", new byte[100]);
+                "file", "new-logo.png", "image/png", PNG);
 
         when(storageProperties.maxLogoBytes()).thenReturn(2_097_152L);
         when(tenantService.getProfile(tenantId)).thenReturn(profileWithLogo);
@@ -118,7 +124,7 @@ class TenantMediaServiceTest {
     }
 
     @Test
-    void uploadLogo_fileTooLarge_throwsIllegalArgumentException() {
+    void uploadLogo_fileTooLarge_throwsInvalidRequest() {
         byte[] bigFile = new byte[3_000_000];
         MockMultipartFile file = new MockMultipartFile(
                 "file", "big.png", "image/png", bigFile);
@@ -126,7 +132,7 @@ class TenantMediaServiceTest {
         when(storageProperties.maxLogoBytes()).thenReturn(2_097_152L);
 
         assertThatThrownBy(() -> tenantMediaService.uploadLogo(tenantId, file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Logo")
                 .hasMessageContaining("2 MB");
     }
@@ -134,7 +140,7 @@ class TenantMediaServiceTest {
     @Test
     void uploadLogo_allowsWebpMimeType() {
         MockMultipartFile file = new MockMultipartFile(
-                "file", "logo.webp", "image/webp", new byte[100]);
+                "file", "logo.webp", "image/webp", WEBP);
 
         when(storageProperties.maxLogoBytes()).thenReturn(2_097_152L);
         when(tenantService.getProfile(tenantId)).thenReturn(profileNoImages);
@@ -148,21 +154,42 @@ class TenantMediaServiceTest {
         assertThat(result).isNotNull();
     }
 
+    /** An SVG can carry scripts, and logos are served from the application's own origin. */
     @Test
-    void uploadLogo_allowsSvgMimeType() {
+    void uploadLogo_refusesSvg() {
         MockMultipartFile file = new MockMultipartFile(
-                "file", "logo.svg", "image/svg+xml", new byte[100]);
+                "file", "logo.svg", "image/svg+xml", "<svg><script>alert(1)</script></svg>".getBytes());
 
+        assertThatThrownBy(() -> tenantMediaService.uploadLogo(tenantId, file))
+                .isInstanceOf(UnsupportedMediaException.class);
+
+        verifyNoInteractions(storageService);
+    }
+
+    /** The client chooses the declared type, so a web page can claim to be a PNG. */
+    @Test
+    void uploadLogo_refusesAPageDeclaredAsAnImage() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "logo.html", "image/png", "<script>alert(document.domain)</script>".getBytes());
+        lenient().when(storageProperties.maxLogoBytes()).thenReturn(2_097_152L);
+        lenient().when(tenantService.getProfile(tenantId)).thenReturn(profileNoImages);
+
+        assertThatThrownBy(() -> tenantMediaService.uploadLogo(tenantId, file))
+                .isInstanceOf(UnsupportedMediaException.class);
+
+        verifyNoInteractions(storageService);
+    }
+
+    /** The stored name and type come from the content, never from the client. */
+    @Test
+    void uploadLogo_storesTheDetectedTypeNotTheClaimedName() {
+        MockMultipartFile file = new MockMultipartFile("file", "logo.html", "image/jpeg", PNG);
         when(storageProperties.maxLogoBytes()).thenReturn(2_097_152L);
         when(tenantService.getProfile(tenantId)).thenReturn(profileNoImages);
-        when(storageService.store(eq(tenantId), eq("logo"), anyString(), any(), anyString()))
-                .thenReturn("https://cdn.example.com/logo.svg");
-        when(tenantService.updateLogoUrl(tenantId, "https://cdn.example.com/logo.svg"))
-                .thenReturn(profileWithLogo);
 
         tenantMediaService.uploadLogo(tenantId, file);
 
-        verify(storageService).store(eq(tenantId), eq("logo"), anyString(), any(), eq("image/svg+xml"));
+        verify(storageService).store(tenantId, "logo", "logo.png", PNG, "image/png");
     }
 
     @Test
@@ -186,7 +213,7 @@ class TenantMediaServiceTest {
     @Test
     void uploadCover_validJpegFile_noExistingCover_storesAndUpdates() {
         MockMultipartFile file = new MockMultipartFile(
-                "file", "cover.jpg", "image/jpeg", new byte[200]);
+                "file", "cover.jpg", "image/jpeg", JPEG);
 
         when(storageProperties.maxCoverBytes()).thenReturn(4_194_304L);
         when(tenantService.getProfile(tenantId)).thenReturn(profileNoImages);
@@ -204,7 +231,7 @@ class TenantMediaServiceTest {
     @Test
     void uploadCover_existingCoverDeleted_beforeStoringNew() {
         MockMultipartFile file = new MockMultipartFile(
-                "file", "new-cover.jpg", "image/jpeg", new byte[200]);
+                "file", "new-cover.jpg", "image/jpeg", JPEG);
 
         when(storageProperties.maxCoverBytes()).thenReturn(4_194_304L);
         when(tenantService.getProfile(tenantId)).thenReturn(profileWithCover);
@@ -229,7 +256,7 @@ class TenantMediaServiceTest {
     }
 
     @Test
-    void uploadCover_fileTooLarge_throwsIllegalArgumentException() {
+    void uploadCover_fileTooLarge_throwsInvalidRequest() {
         byte[] bigFile = new byte[5_000_000];
         MockMultipartFile file = new MockMultipartFile(
                 "file", "cover.png", "image/png", bigFile);
@@ -237,7 +264,7 @@ class TenantMediaServiceTest {
         when(storageProperties.maxCoverBytes()).thenReturn(4_194_304L);
 
         assertThatThrownBy(() -> tenantMediaService.uploadCover(tenantId, file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Cover image")
                 .hasMessageContaining("4 MB");
     }

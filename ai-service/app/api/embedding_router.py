@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.config import get_settings
 from app.dependencies import get_embedding_service
 from app.exceptions import EmbeddingGenerationError, InvalidEmbeddingInputError
 from app.models.embedding_request import EmbeddingRequest
@@ -22,12 +23,17 @@ async def generate_embedding(
     request: EmbeddingRequest,
     service: Annotated[EmbeddingService, Depends(get_embedding_service)],
 ) -> EmbeddingResponse:
-    """Generate a normalized embedding vector, retrying transient upstream errors before 502."""
+    """Generate a normalized embedding vector, retrying transient upstream errors before 502.
+
+    All attempts together stay within `llm_timeout_seconds`, so that the caller
+    gets an answer before it stops waiting (30 s in the backend).
+    """
     try:
-        return await _execute_with_retry(service, request)
+        async with asyncio.timeout(get_settings().llm_timeout_seconds):
+            return await _execute_with_retry(service, request)
     except InvalidEmbeddingInputError as exc:
         raise _invalid_input_error(exc) from exc
-    except EmbeddingGenerationError as exc:
+    except (EmbeddingGenerationError, TimeoutError) as exc:
         raise _embedding_failed_error(exc) from exc
 
 
@@ -57,8 +63,8 @@ def _invalid_input_error(exc: InvalidEmbeddingInputError) -> HTTPException:
     )
 
 
-def _embedding_failed_error(exc: EmbeddingGenerationError) -> HTTPException:
-    logger.error("All %d embedding attempts failed", MAX_ATTEMPTS, exc_info=exc)
+def _embedding_failed_error(exc: EmbeddingGenerationError | TimeoutError) -> HTTPException:
+    logger.error("Embedding failed within its attempts or time limit", exc_info=exc)
     return HTTPException(
         status_code=502,
         detail={

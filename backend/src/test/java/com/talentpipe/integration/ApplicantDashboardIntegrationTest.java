@@ -295,6 +295,27 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(candidate.get("location")).isNull();
     }
 
+    /** The switch can also be the company's own, with the vacancy's left off (BR-9). */
+    @Test
+    void companyWideBlindMode_hidesTheCandidateOnEveryReviewScreen_andRefusesTheOriginalCv() {
+        assertThat(call(HttpMethod.PATCH, "/api/v1/tenant/settings", company.adminToken(),
+                Map.of("blindScreeningEnabled", true)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        String candidate = newCandidate("Nimal Perera");
+        assertThat(uploadCv(candidate, "nimal-perera.pdf", "cv").getStatusCode()).isEqualTo(HttpStatus.OK);
+        Object applicationId = apply(candidate);
+        jdbc.update("UPDATE candidate_cvs SET extraction_status = 'EXTRACTED', text_extracted_at = now(), "
+                + "extracted_text = 'NIMAL PERERA, University of Moratuwa. Seven years building Java' "
+                + "WHERE id = (SELECT cv_id FROM applications WHERE id = ?::uuid)", applicationId);
+
+        Map<String, Object> review = review(company.adminToken(), applicationId);
+
+        assertThat(String.valueOf(review)).contains("Seven years building Java")
+                .doesNotContainIgnoringCase("nimal").doesNotContainIgnoringCase("moratuwa");
+        assertThat(String.valueOf(list(company.adminToken(), ""))).doesNotContainIgnoringCase("nimal");
+        assertThat(statusOf(HttpMethod.GET, "/api/v1/applications/" + applicationId + "/cv", company.adminToken()))
+                .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
     @Test
     void anApplicationOutsideTheCallersScope_isNotFound() {
         Object applicationId = apply(newCandidate("Nimal Perera"));
@@ -312,7 +333,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         String candidate = newCandidate("Nimal Perera");
         assertThat(uploadCv(candidate, "nimal-v1.pdf", "first").getStatusCode()).isEqualTo(HttpStatus.OK);
         Object applicationId = apply(candidate);
-        assertThat(removeCv(candidate).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(uploadCv(candidate, "nimal-v2.pdf", "second").getStatusCode()).isEqualTo(HttpStatus.OK);
 
         ResponseEntity<byte[]> cv = rest.exchange("/api/v1/applications/" + applicationId + "/cv?disposition=inline",
@@ -452,12 +472,6 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 return fileName;
             }
         }, pdf));
-        return saveProfile(candidateToken, form);
-    }
-
-    private ResponseEntity<String> removeCv(String candidateToken) {
-        MultiValueMap<String, Object> form = profileForm(candidateToken);
-        form.add("removeCv", "true");
         return saveProfile(candidateToken, form);
     }
 

@@ -3,6 +3,7 @@ import math
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from google.genai import errors as genai_errors
 
@@ -140,3 +141,16 @@ async def test_embed_wraps_empty_and_transport_errors():
     _attach_fake_client(provider, api_mock)
     with pytest.raises(EmbeddingGenerationError, match="503"):
         await provider.embed("text", "RETRIEVAL_DOCUMENT")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow")])
+async def test_embed_wraps_network_failures_so_they_are_retried(failure):
+    provider = GeminiEmbeddingProvider(
+        api_key="",
+        config=GeminiEmbeddingConfig(output_dimensions=2),
+    )
+    _attach_fake_client(provider, AsyncMock(side_effect=failure))
+
+    with pytest.raises(EmbeddingGenerationError, match="transport"):
+        await provider.embed("text", "SEMANTIC_SIMILARITY")

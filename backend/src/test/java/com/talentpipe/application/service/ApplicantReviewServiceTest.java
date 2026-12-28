@@ -67,7 +67,6 @@ class ApplicantReviewServiceTest {
     private final CandidateCvRepository cvs = mock(CandidateCvRepository.class);
     private final CandidateCvService cvService = mock(CandidateCvService.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-
     private final StageScorecards scorecards = mock(StageScorecards.class);
     private final JobScreeningFacade screeningFacade = mock(JobScreeningFacade.class);
 
@@ -115,6 +114,8 @@ class ApplicantReviewServiceTest {
         when(cv.getFileName()).thenReturn("ann.pdf");
         when(cv.getMimeType()).thenReturn("application/pdf");
         when(cv.getFileSizeBytes()).thenReturn(1024L);
+        when(cv.getExtractedText()).thenReturn(
+                "ANN PERERA\nann@example.com, +94 77 000 0000\nBSc, UNIVERSITY OF COLOMBO\nJava developer");
         when(cvs.findById(cvId)).thenReturn(Optional.of(cv));
 
         when(similarityQueries.findApplicationScore(tenantId, jobId, cvId)).thenReturn(Optional.empty());
@@ -144,7 +145,7 @@ class ApplicantReviewServiceTest {
         assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.PENDING_SCREENING);
         assertThat(review.thresholds().auto()).isEqualTo(85);
         assertThat(review.stages()).extracting(ApplicantReview.Stage::name).containsExactly("Screening", "Interview");
-        assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L));
+        assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L, null));
         assertThat(review.score()).isNull();
         assertThat(review.history()).isEmpty();
     }
@@ -159,6 +160,31 @@ class ApplicantReviewServiceTest {
 
         assertThat(review.candidate()).isEqualTo(new ApplicantReview.Candidate("Applicant #3", null, null, null));
         assertThat(review.application().vacancy().blindMode()).isTrue();
+    }
+
+    /** Neither the CV's file name nor its text may say who the candidate is (BR-9). */
+    @Test
+    void inBlindMode_theCvIsMasked() {
+        when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
+
+        ApplicantReview review = service.review(viewer, application.getId());
+
+        assertThat(review.cv().fileName()).isEqualTo("CV");
+        assertThat(review.cv().maskedText()).contains("Java developer");
+        assertThat(review.toString())
+                .doesNotContainIgnoringCase("perera")
+                .doesNotContain("ann@example.com")
+                .doesNotContain("77 000 0000")
+                .doesNotContainIgnoringCase("of colombo");
+    }
+
+    @Test
+    void inBlindMode_theOriginalCv_cannotBeOpened() {
+        when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
+        UUID applicationId = application.getId();
+
+        assertThatThrownBy(() -> service.cv(viewer, applicationId)).isInstanceOf(BusinessRuleException.class);
+        verify(cvService, never()).loadCvResource(any(), any());
     }
 
     @Test
@@ -196,6 +222,10 @@ class ApplicantReviewServiceTest {
         assertThat(review.candidate()).isEqualTo(
                 new ApplicantReview.Candidate("Ann Perera", "ann@example.com", "+94 77 000 0000", "Colombo"));
         assertThat(review.application().vacancy().blindMode()).isTrue();
+        assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L, null));
+
+        service.cv(viewer, application.getId());
+        verify(cvService).loadCvResource(cvId, application.getCandidateId());
     }
 
     @Test

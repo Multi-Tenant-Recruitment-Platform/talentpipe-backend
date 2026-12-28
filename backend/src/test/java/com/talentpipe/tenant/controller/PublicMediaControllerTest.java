@@ -184,6 +184,32 @@ class PublicMediaControllerTest {
         }
     }
 
+    // ---------------------------------------------------------------- active content
+
+    /** A page stored before uploads were checked must download, never render on this origin. */
+    @Test
+    void storedPage_isNeverServedAsHtml() throws Exception {
+        givenStoredFile("logo", "old.html", "<script>alert(1)</script>".getBytes());
+
+        ResponseEntity<Resource> response = controller.getMediaFile("logo", "old.html");
+
+        assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE))
+                .isEqualTo(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+    }
+
+    /** SVG logos stored earlier still show in an img tag, but opened directly they run nothing. */
+    @Test
+    void media_isServedWithAPolicyThatBlocksScripts() throws Exception {
+        givenStoredFile("logo", "old.svg", "<svg><script>alert(1)</script></svg>".getBytes());
+
+        ResponseEntity<Resource> response = controller.getMediaFile("logo", "old.svg");
+
+        assertThat(response.getHeaders().getFirst("Content-Security-Policy"))
+                .contains("default-src 'none'")
+                .contains("sandbox");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+    }
+
     // ---------------------------------------------------------------- construction
 
     /** The configured upload dir is resolved once, to an absolute path. */

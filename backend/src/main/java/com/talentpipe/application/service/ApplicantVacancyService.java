@@ -36,7 +36,8 @@ public class ApplicantVacancyService {
      */
     private static final String SQL = """
             SELECT v.id, v.title, v.department, v.location, v.employment_type, v.status,
-                   v.published_at, v.application_deadline, v.blind_mode_enabled,
+                   v.published_at, v.application_deadline,
+                   (v.blind_mode_enabled OR t.blind_screening_enabled) AS blind_mode_enabled,
                    count(a.id) AS all_count,
                    count(a.id) FILTER (WHERE a.review_status IN ('AUTO_ADVANCED', 'ADVANCED_BY_RECRUITER')) AS advanced,
                    count(a.id) FILTER (WHERE a.review_status = 'ADVANCED_BY_RECRUITER') AS by_recruiter,
@@ -46,6 +47,7 @@ public class ApplicantVacancyService {
                    count(a.id) FILTER (WHERE a.review_status = 'WITHDRAWN') AS withdrawn,
                    max(a.created_at) AS last_applied_at
             FROM job_vacancies v
+            JOIN tenants t ON t.id = v.tenant_id
             LEFT JOIN applications a ON a.job_id = v.id AND a.tenant_id = v.tenant_id
             WHERE v.tenant_id = :tenantId AND v.status = :status
               AND (:seesAll
@@ -56,7 +58,7 @@ public class ApplicantVacancyService {
                               WHERE m.vacancy_id = v.id AND m.user_id = :userId)
                    OR EXISTS (SELECT 1 FROM job_stage_interviewers i
                               WHERE i.job_id = v.id AND i.user_id = :userId))
-            GROUP BY v.id
+            GROUP BY v.id, t.id
             ORDER BY max(a.created_at) DESC NULLS LAST, v.published_at DESC NULLS LAST, v.id
             """;
 
