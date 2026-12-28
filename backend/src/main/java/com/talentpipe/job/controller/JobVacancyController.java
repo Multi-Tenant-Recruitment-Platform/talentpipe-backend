@@ -180,14 +180,15 @@ public class JobVacancyController {
 
     /**
      * The vacancy's interview rounds in pipeline order, each with its panel:
-     * how many interviewers it needs and who they are. Company members only,
-     * with the same visibility as {@link #get}; none of it is ever part of the
-     * public job board.
+     * how many interviewers it needs and who they are. Company members only.
+     * A member with {@code applications.view.all} also reads the panels, even
+     * without {@code jobs.view.all}, because the applicant screens use them to
+     * schedule interviews; none of it is ever part of the public job board.
      */
     @RequireCompanyMember
     @GetMapping("/{id}/interview-panels")
     public List<InterviewPanelResponse> interviewPanels(Authentication authentication, @PathVariable UUID id) {
-        return interviewPanels.get(viewer(authentication), id);
+        return interviewPanels.get(interviewPanelViewer(authentication), id);
     }
 
     /**
@@ -338,5 +339,17 @@ public class JobVacancyController {
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         return new VacancyViewer(principal.tenantId(), principal.id(),
                 Authorities.has(authentication, Permission.JOBS_VIEW_ALL));
+    }
+
+    /**
+     * The caller for reading interview panels: the same vacancy scope plus
+     * everyone who may see every applicant, since scheduling interviews needs
+     * the round's configured panel.
+     */
+    private static VacancyViewer interviewPanelViewer(Authentication authentication) {
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        return new VacancyViewer(principal.tenantId(), principal.id(),
+                Authorities.has(authentication, Permission.JOBS_VIEW_ALL)
+                        || Authorities.has(authentication, Permission.APPLICATIONS_VIEW_ALL));
     }
 }

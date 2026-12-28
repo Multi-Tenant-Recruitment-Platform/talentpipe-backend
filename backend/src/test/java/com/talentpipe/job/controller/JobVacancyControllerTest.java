@@ -49,6 +49,7 @@ import com.talentpipe.job.service.VacancyHiringTeamService;
 import com.talentpipe.job.service.VacancyListFilter;
 import com.talentpipe.job.service.VacancyViewer;
 import com.talentpipe.pipeline.entity.StageType;
+import com.talentpipe.security.Permission;
 import com.talentpipe.testsupport.WebMvcSecurityTestConfig;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -736,6 +737,17 @@ class JobVacancyControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("Technical interview"))
                 .andExpect(jsonPath("$[0].interviewerCount").value(2));
+    }
+
+    @Test
+    void interviewPanels_areReadableByACoordinatorWhoSeesEveryApplicant() throws Exception {
+        when(interviewPanels.get(SEES_ALL, VACANCY)).thenReturn(List.of(
+                new InterviewPanelResponse(UUID.randomUUID(), 2, "Technical interview", 70, 2, List.of())));
+
+        mockMvc.perform(get("/api/v1/jobs/{id}/interview-panels", VACANCY)
+                        .with(WebMvcSecurityTestConfig.asMemberWith(USER, TENANT, Permission.APPLICATIONS_VIEW_ALL)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Technical interview"));
     }
 
     @ParameterizedTest
