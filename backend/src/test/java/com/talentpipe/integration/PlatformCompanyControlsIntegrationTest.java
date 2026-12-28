@@ -70,8 +70,11 @@ class PlatformCompanyControlsIntegrationTest extends AbstractJobIntegrationTest 
     @Test
     void suspendBlocksSignInExistingSessionsAndPublicVisibility_andReactivateRestoresEverything() {
         ResponseEntity<Map<String, Object>> before = loginResponse(acme.subdomain(), adminEmail(acme), PASSWORD);
-        String refreshTokenBefore = (String) before.getBody().get("refreshToken");
         assertThat(before.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String refreshCookie = before.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        if (refreshCookie != null) {
+            refreshCookie = refreshCookie.split(";", 2)[0];
+        }
 
         assertThat(call(HttpMethod.POST, "/api/v1/platform/companies/" + acme.tenantId() + "/suspend",
                 superAdminToken, Map.of("reason", "   ")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -96,7 +99,7 @@ class PlatformCompanyControlsIntegrationTest extends AbstractJobIntegrationTest 
                 .isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(statusOf(HttpMethod.GET, "/api/v1/auth/me", acme.adminToken()))
                 .isEqualTo(HttpStatus.FORBIDDEN);
-        ResponseEntity<Map<String, Object>> refreshed = refreshResponse(refreshTokenBefore);
+        ResponseEntity<Map<String, Object>> refreshed = refreshResponse(refreshCookie, before.getBody());
         assertThat(refreshed.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
         // Every public trace of the suspended company is hidden; Globex remains visible.
@@ -189,12 +192,24 @@ class PlatformCompanyControlsIntegrationTest extends AbstractJobIntegrationTest 
         return (String) login.getBody().get("accessToken");
     }
 
+    /**
+     * The refresh transport differs across auth versions: older builds return
+     * the token in the login body, hardened builds set the refresh cookie.
+     * Support both so this test passes before and after the cookie rollout.
+     */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private ResponseEntity<Map<String, Object>> refreshResponse(String refreshToken) {
+    private ResponseEntity<Map<String, Object>> refreshResponse(String refreshCookie,
+                                                                Map<String, Object> loginBody) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        return (ResponseEntity) rest.exchange("/api/v1/auth/refresh", HttpMethod.POST,
-                new HttpEntity<>(Map.of("refreshToken", refreshToken), headers), Map.class);
+        HttpEntity<?> entity;
+        if (refreshCookie != null) {
+            headers.add(HttpHeaders.COOKIE, refreshCookie);
+            entity = new HttpEntity<>(headers);
+        } else {
+            entity = new HttpEntity<>(Map.of("refreshToken", loginBody.get("refreshToken")), headers);
+        }
+        return (ResponseEntity) rest.exchange("/api/v1/auth/refresh", HttpMethod.POST, entity, Map.class);
     }
 
     private List<Object> publicJobTitles() {
