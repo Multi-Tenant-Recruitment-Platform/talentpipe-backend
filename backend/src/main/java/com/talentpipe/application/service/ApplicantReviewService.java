@@ -285,21 +285,8 @@ public class ApplicantReviewService {
                 line.getReason(),
                 line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null,
                 Boolean.TRUE.equals(line.getMetadata().get("heldForScorecard")),
-                originOf(line)))
+                HistoryOrigin.of(line.getEventType(), line.getActorUserId())))
                 .toList();
-    }
-
-    /**
-     * System = platform/candidate events with no company actor; Automatic = AI
-     * screening; Manual = a company member acted (actor user id present).
-     */
-    private static HistoryOrigin originOf(ApplicationStageEvent line) {
-        if (line.getEventType() == StageEventType.AI_SCREENED
-                || line.getEventType() == StageEventType.SCREENING_FAILED
-                || line.getEventType() == StageEventType.SCREENING_SKIPPED) {
-            return HistoryOrigin.AUTOMATIC;
-        }
-        return line.getActorUserId() == null ? HistoryOrigin.SYSTEM : HistoryOrigin.MANUAL;
     }
 
     private static Integer scoreIn(Map<String, Object> metadata) {

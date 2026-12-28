@@ -7,6 +7,7 @@ import com.talentpipe.application.dto.ApplicantSummary;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.screening.BlindMode;
+import com.talentpipe.application.screening.MatchScoreSql;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.service.JobScreeningFacade;
@@ -82,10 +83,6 @@ public class ApplicantQueryService {
                    OR lower(c.email) LIKE CAST(:q AS text) ESCAPE '\\')
             """;
 
-    private static final String SCORE_EXPR =
-            "CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL "
-                    + "THEN ROUND(GREATEST(0.0, LEAST(1.0, 1.0 - (ce.embedding <=> je.embedding))) * 100)::integer END";
-
     private static final String COUNT_SQL = RANKED_FROM_WHERE.formatted("SELECT count(*)");
 
     private static final String PAGE_SQL = RANKED_FROM_WHERE.formatted("""
@@ -93,7 +90,7 @@ public class ApplicantQueryService {
                    c.full_name, c.email,
                    CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
                    %s AS overall_score,
-                   st.id AS stage_id, st.name AS stage_name, st.stage_type""".formatted(SCORE_EXPR)) + """
+                   st.id AS stage_id, st.name AS stage_name, st.stage_type""".formatted(MatchScoreSql.SCORE)) + """
             ORDER BY
                 CASE WHEN :sort = 'DEFAULT' THEN
                     CASE r.review_status
@@ -117,7 +114,7 @@ public class ApplicantQueryService {
                 CASE WHEN :sort = 'NAME' AND NOT :ascending AND NOT :blind THEN lower(c.full_name) END DESC,
                 r.created_at ASC, r.id ASC
             LIMIT :limit OFFSET :offset
-            """.formatted(SCORE_EXPR);
+            """.formatted(MatchScoreSql.SCORE);
 
     private final JobScreeningFacade screeningFacade;
     private final NamedParameterJdbcTemplate jdbc;
