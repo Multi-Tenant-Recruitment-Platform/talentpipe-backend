@@ -12,6 +12,9 @@ public record ApplicationResponse(
         String status,
         Instant createdAt,
         Instant updatedAt,
-        Instant withdrawnAt
+        Instant withdrawnAt,
+        UUID currentStageId,
+        String currentStageName,
+        String currentStageType
 ) {
 }

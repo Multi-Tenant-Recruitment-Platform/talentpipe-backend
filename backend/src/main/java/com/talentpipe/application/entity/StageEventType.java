@@ -14,5 +14,7 @@ public enum StageEventType {
     STATUS_CHANGED,
     REJECTED,
     HIRED,
-    WITHDRAWN
+    WITHDRAWN,
+    /** The averaged interview feedback was recorded and compared with the round benchmark. */
+    INTERVIEW_RESULT
 }

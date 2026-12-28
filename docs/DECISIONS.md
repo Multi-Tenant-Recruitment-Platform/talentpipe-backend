@@ -613,6 +613,81 @@ deployed from GitHub Actions. Details are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
+## ADR-17 — What screening and blind mode mean for the candidate
+
+**Date:** 2026-12-24 · **Status:** Accepted
+
+### Context
+
+The recruiter's side of an application (`review_status`) and the candidate's
+side (`status`) could disagree. A candidate the AI rejected still read
+"Applied" and was never told. Blind mode hid the name but still served the
+original CV.
+
+### Decision
+
+- A decision sets both sides, and a rejection emails the candidate (BR-3)
+  through `RejectionNotifier`. A recruiter can take a rejection back.
+- The match score decides nothing by itself. Since 2026-12-27 it is the live
+  similarity of the CV's and the vacancy's embeddings (V34), which replaced the
+  LLM's score (V35). New applications stay `PENDING_SCREENING` until a recruiter
+  acts; advancing and rejecting by score wait until the thresholds are tuned.
+- Shortlisting by status moves an applicant to the first interview round, so
+  it needs that round's scorecard (`422 SCORECARD_REQUIRED`), like every other
+  move into an interview.
+- Blind mode is on when the vacancy **or** the company switches it on, and
+  hides identity until Onboard (BR-9), not until shortlisting. The original CV
+  is refused; reviewers read its text with name, contact details and
+  university masked. `JobScreeningFacade.effectiveBlindMode` decides whether
+  blind mode is on, and `BlindMode.hidesIdentity` whether it still hides an
+  applicant at their current stage.
+
+### Consequences
+
+- Masking finds patterns: it can miss a nickname, an unusual school or a
+  postal address.
+- Rejection emails follow ADR-5: they are sent, but not stored as
+  notifications.
+- Applicants the AI rejected before this change are not emailed and keep the
+  status they had.
+- An embedding lost to a restart is not retried by itself; start once with
+  `AI_EMBEDDING_BACKFILL=true` to fill the gaps. That backfill also reads the
+  CVs still `PENDING` because the AI service was down when they were uploaded.
+
+---
+
+## ADR-18 — What the Overview page counts
+
+**Date:** 2026-12-28 · **Status:** Accepted
+
+### Context
+
+The Overview page showed sample figures. Real ones need fixed definitions, or
+two numbers on the same page can disagree.
+
+### Decision
+
+- One read-only endpoint, `GET /overview`, in the `analytics` module. It owns no
+  tables and reuses the applicant list's visibility (ADR-11), blind-mode rule
+  (ADR-17) and score.
+- Applicant figures cover published vacancies. Stage names differ per vacancy,
+  so applicants are grouped by the four kinds of stage, and those counts add up
+  to the active applicants.
+- Job figures follow `jobs.view.all` and applicant figures
+  `applications.view.all`, because a role can hold one without the other.
+- No conversion rate, time to hire or offer acceptance: offers and hire dates
+  are not recorded, so any such figure would be a guess.
+- "Upcoming interviews" lists who is in an interview round and how long they
+  have waited. TalentPipe does not store interview dates yet.
+
+### Consequences
+
+- Once interviews can be scheduled, that list should show dates and sort by them.
+- Figures are read live on every request. If a company grows large enough for
+  that to be slow, index `application_stage_events (tenant_id, created_at)` first.
+
+---
+
 ## Standing conventions (not individually numbered)
 
 - **Deferred-work marker:** `// TODO(sprint2): ...` — grep for it at sprint

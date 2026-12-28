@@ -1,5 +1,8 @@
 package com.talentpipe.application.dto;
 
+import com.talentpipe.application.entity.StageEventType;
+import java.util.UUID;
+
 /**
  * Who (or what) caused one application history line.
  *
@@ -12,5 +15,13 @@ package com.talentpipe.application.dto;
 public enum HistoryOrigin {
     SYSTEM,
     AUTOMATIC,
-    MANUAL
+    MANUAL;
+
+    /** Screening is automatic, whoever is named; otherwise a named actor is a company member. */
+    public static HistoryOrigin of(StageEventType type, UUID actorUserId) {
+        return switch (type) {
+            case AI_SCREENED, SCREENING_FAILED, SCREENING_SKIPPED -> AUTOMATIC;
+            default -> actorUserId == null ? SYSTEM : MANUAL;
+        };
+    }
 }

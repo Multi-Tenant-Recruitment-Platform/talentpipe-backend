@@ -28,6 +28,11 @@ public enum ReviewStatus {
     /** The candidate withdrew. */
     WITHDRAWN;
 
+    /** Whether nobody has decided yet: a new application, or one waiting for manual review. */
+    public boolean awaitsRecruiter() {
+        return this == PENDING_SCREENING || this == MANUAL_REVIEW;
+    }
+
     /** Whether a person has already decided, so screening must leave it alone. */
     public boolean isDecided() {
         return this == ADVANCED_BY_RECRUITER || this == REJECTED || this == WITHDRAWN;

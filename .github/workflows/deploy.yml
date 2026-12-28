@@ -100,7 +100,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       # Start from the latest revision. It has Terraform's current settings and
-      # tells us which CPU architecture to build for.
+      # tells us which CPU architecture to build for and where the AI image lives.
       - name: Read the current task definition
         id: taskdef
         run: |
@@ -110,38 +110,52 @@ jobs:
             ARM64) echo "platform=linux/arm64" >> "$GITHUB_OUTPUT" ;;
             *)     echo "platform=linux/amd64" >> "$GITHUB_OUTPUT" ;;
           esac
+          ai_image=$(jq -r '.containerDefinitions[] | select(.name == "ai-service") | .image' taskdef.json)
+          echo "ai_repository_url=${ai_image%:*}" >> "$GITHUB_OUTPUT"
 
       # Tags are immutable, so a commit that was already built (redeploy or
-      # rollback) reuses its image.
-      - name: Look for an existing image of this commit
+      # rollback) reuses its image. The AI sidecar image is built from ai-service/
+      # and pushed to the repository its container already names, tagged with the
+      # same commit SHA.
+      - name: Look for existing images of this commit
         id: image
         env:
           SHA: ${{ needs.test.outputs.sha }}
+          AI_REPOSITORY_URL: ${{ steps.taskdef.outputs.ai_repository_url }}
         run: |
           echo "ref=$ECR_REPOSITORY_URL:$SHA" >> "$GITHUB_OUTPUT"
+          echo "ai_ref=$AI_REPOSITORY_URL:$SHA" >> "$GITHUB_OUTPUT"
+          backend_exists=false
+          ai_exists=false
           if aws ecr describe-images --repository-name "${ECR_REPOSITORY_URL#*/}" \
                --image-ids "imageTag=$SHA" > /dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Image for $SHA already in ECR; deploying it as built."
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            backend_exists=true
+          fi
+          if aws ecr describe-images --repository-name "${AI_REPOSITORY_URL#*/}" \
+               --image-ids "imageTag=$SHA" > /dev/null 2>&1; then
+            ai_exists=true
+          fi
+          echo "exists=$backend_exists" >> "$GITHUB_OUTPUT"
+          echo "ai_exists=$ai_exists" >> "$GITHUB_OUTPUT"
+          if [ "$backend_exists" = true ] && [ "$ai_exists" = true ]; then
+            echo "Images for $SHA already in ECR; deploying them as built."
           fi
 
       - name: Log in to ECR
-        if: steps.image.outputs.exists == 'false'
+        if: steps.image.outputs.exists == 'false' || steps.image.outputs.ai_exists == 'false'
         run: aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URL%%/*}"
 
-      # QEMU only runs the final stage, which just copies files. The Maven
-      # build runs natively (see --platform in the Dockerfile).
+      # QEMU only runs the final image stages. The Maven build runs natively
+      # (see --platform in the Dockerfile); the AI image is pip installs.
       - name: Set up QEMU
-        if: steps.image.outputs.exists == 'false'
+        if: steps.image.outputs.exists == 'false' || steps.image.outputs.ai_exists == 'false'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Buildx
-        if: steps.image.outputs.exists == 'false'
+        if: steps.image.outputs.exists == 'false' || steps.image.outputs.ai_exists == 'false'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build and push the image
+      - name: Build and push the backend image
         if: steps.image.outputs.exists == 'false'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -156,13 +170,31 @@ jobs:
           cache-from: type=gha,scope=backend-${{ steps.taskdef.outputs.platform }}
           cache-to: type=gha,mode=max,scope=backend-${{ steps.taskdef.outputs.platform }}
 
+      - name: Build and push the AI sidecar image
+        if: steps.image.outputs.ai_exists == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ai-service
+          platforms: ${{ steps.taskdef.outputs.platform }}
+          tags: ${{ steps.image.outputs.ai_ref }}
+          push: true
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=ai-service-${{ steps.taskdef.outputs.platform }}
+          cache-to: type=gha,mode=max,scope=ai-service-${{ steps.taskdef.outputs.platform }}
+
       - name: Register the new task definition revision
         id: register
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
+          AI_IMAGE: ${{ steps.image.outputs.ai_ref }}
         run: |
-          jq --arg image "$IMAGE" '
-            .containerDefinitions |= map(if .name == "backend" then .image = $image else . end)
+          jq --arg image "$IMAGE" --arg ai_image "$AI_IMAGE" '
+            .containerDefinitions |= map(
+              if .name == "backend" then .image = $image
+              elif .name == "ai-service" then .image = $ai_image
+              else . end
+            )
             | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities,
                   .registeredAt, .registeredBy, .deregisteredAt)
           ' taskdef.json > taskdef-next.json
@@ -193,6 +225,23 @@ jobs:
           done
           echo "::error::Rollout still in progress after 30 minutes."
           exit 1
+
+      - name: Verify the backend and AI sidecar are healthy
+        run: |
+          tasks=$(aws ecs list-tasks --cluster "$ECS_CLUSTER" --service-name "$ECS_SERVICE" \
+            --desired-status RUNNING --query 'taskArns[]' --output text)
+          test -n "$tasks"
+          checked=0
+          for task in $tasks; do
+            containers=$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$task" \
+              --query 'tasks[0].containers' --output json)
+            echo "$containers" | jq -e '
+              [.[] | select(.name == "backend" or .name == "ai-service")] as $c |
+              ($c | length) == 2 and all($c[]; .lastStatus == "RUNNING" and .healthStatus == "HEALTHY")
+            ' > /dev/null
+            checked=$((checked + 1))
+          done
+          echo "$checked running task(s) have backend and ai-service healthy."
 
       - name: Smoke test through CloudFront
         if: env.SITE_URL != ''

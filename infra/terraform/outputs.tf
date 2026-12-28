@@ -25,6 +25,11 @@ output "ecr_repository_url" {
   value       = aws_ecr_repository.backend.repository_url
 }
 
+output "ai_service_ecr_repository_url" {
+  description = "AI sidecar image repository; the backend deployment workflow derives it from the task definition."
+  value       = aws_ecr_repository.ai_service.repository_url
+}
+
 output "ecs_cluster" {
   description = "GitHub variable ECS_CLUSTER in talentpipe-backend."
   value       = aws_ecs_cluster.main.name
@@ -67,6 +72,11 @@ output "backend_log_group" {
   value       = aws_cloudwatch_log_group.backend.name
 }
 
+output "ai_service_log_group" {
+  description = "AI sidecar logs: aws logs tail <this> --follow"
+  value       = aws_cloudwatch_log_group.ai_service.name
+}
+
 output "database_endpoint" {
   description = "Database host, reachable only from inside the VPC."
   value       = aws_db_instance.main.address
@@ -78,6 +88,7 @@ output "secrets" {
     db_password    = aws_secretsmanager_secret.db_password.name
     jwt_secret     = aws_secretsmanager_secret.jwt.name
     resend_api_key = aws_secretsmanager_secret.resend_api_key.name
+    gemini_api_key = aws_secretsmanager_secret.gemini_api_key.name
   }
 }
 

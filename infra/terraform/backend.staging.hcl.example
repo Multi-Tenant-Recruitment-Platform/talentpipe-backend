@@ -1,0 +1,10 @@
+# Copy to backend.staging.hcl (git-ignored) and fill in, then:
+#   terraform init -backend-config=backend.staging.hcl
+#
+# Uses the same state bucket as production, with a key of its own. The bucket
+# is created once by ./bootstrap (see docs/DEPLOYMENT.md).
+bucket       = "talentpipe-tfstate-<account-id>-ap-south-1"
+key          = "staging/terraform.tfstate"
+region       = "ap-south-1"
+encrypt      = true
+use_lockfile = true

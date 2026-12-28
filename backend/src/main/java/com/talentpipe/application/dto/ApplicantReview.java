@@ -79,6 +79,13 @@ public record ApplicantReview(
                                HistoryOrigin origin) {
     }
 
-    public record Cv(String fileName, String mimeType, long sizeBytes) {
+    /**
+     * In blind mode the original file can't be opened and its name is hidden,
+     * since both usually say who the candidate is.
+     *
+     * @param maskedText the CV's text with name, contact details and schools masked; only in
+     *                   blind mode, and null there too while the CV has no readable text
+     */
+    public record Cv(String fileName, String mimeType, long sizeBytes, String maskedText) {
     }
 }
