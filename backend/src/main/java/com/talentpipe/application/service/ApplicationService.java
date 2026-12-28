@@ -256,8 +256,7 @@ public class ApplicationService {
     }
 
     private ApplicationResponse toResponse(Application application, String jobTitle) {
-        Optional<JobStage> stageOptional = history.currentStageOf(application);
-        JobStage stage = stageOptional == null ? null : stageOptional.orElse(null);
+        JobStage stage = history.currentStageOf(application).orElse(null);
         return new ApplicationResponse(application.getId(), application.getJobId(), application.getCandidateId(),
                 application.getTenantId(), jobTitle, application.getStatus().name(),
                 application.getCreatedAt(), application.getUpdatedAt(), application.getWithdrawnAt(),
