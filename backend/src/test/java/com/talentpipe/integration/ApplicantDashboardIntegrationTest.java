@@ -81,6 +81,7 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(row).containsEntry("candidateName", "Nimal Perera");
         assertThat(row).containsEntry("scoreStatus", "SCORED");
         assertThat(row).containsEntry("score", 82);
+        assertThat(row).containsEntry("semanticMatch", 82);
         assertThat(row).containsEntry("reviewStatus", "PENDING_SCREENING");
         assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
                 + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
@@ -96,7 +97,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 .containsEntry("applicationId", applicationId)
                 .containsEntry("reviewStatus", "PENDING_SCREENING")
                 .containsEntry("scoreStatus", "PENDING")
-                .containsEntry("score", null);
+                .containsEntry("score", null)
+                .containsEntry("semanticMatch", null);
     }
 
     // ---------------------------------------------------------------- ranking
@@ -143,6 +145,20 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(rows(list(company.adminToken(), "?q=perera"))).hasSize(1);
         assertThat(rows(list(company.adminToken(), "?q=" + "%25"))).isEmpty();
         assertThat(rows(list(company.adminToken(), "?q=example.com"))).hasSize(2);
+    }
+
+    @Test
+    void sortBySemanticMatch_ordersByCalibratedVectorScore_andKeepsNullsLast() {
+        Object unscored = apply(newCandidate("Zero Vector"));
+        Object low = applyWithCv("Low Match");
+        seedCvScore(low, 25);
+        Object high = applyWithCv("High Match");
+        seedCvScore(high, 88);
+
+        assertThat(ids(list(company.adminToken(), "?sort=semanticMatch&direction=desc")))
+                .containsExactly(high, low, unscored);
+        assertThat(ids(list(company.adminToken(), "?sort=semanticMatch&direction=asc")))
+                .containsExactly(low, high, unscored);
     }
 
     @Test
@@ -270,11 +286,13 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(score)
                 .containsEntry("status", "SCORED")
                 .containsEntry("overallScore", 78)
+                .containsEntry("semanticMatch", 78)
                 .containsEntry("outcome", "MANUAL_REVIEW")
                 .containsEntry("autoThresholdUsed", 80)
                 .containsEntry("manualThresholdUsed", 70)
                 .containsEntry("modelVersion", MODEL)
-                .doesNotContainKeys("summary", "strengths", "gaps", "criteria", "matchedSkills", "missingSkills");
+                .containsKeys("matchedSkills", "missingSkills")
+                .doesNotContainKeys("summary", "strengths", "gaps", "criteria");
 
         assertThat(maps(review.get("stages")).stream().map(stage -> stage.get("type")).toList())
                 .containsExactly("POST_APPLICATION", "SCREENING", "INTERVIEW", "ONBOARD");
@@ -393,7 +411,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
 
     private void seedCvScore(Object applicationId, int targetScorePercent) {
         UUID cvId = jdbc.queryForObject("SELECT cv_id FROM applications WHERE id = ?::uuid", UUID.class, applicationId);
-        double cos = targetScorePercent / 100.0;
+        // Map desired calibrated [0, 100] back into gemini-embedding-001's [0.75, 0.91] band.
+        double cos = 0.75 + (targetScorePercent / 100.0) * (0.91 - 0.75);
         double sin = Math.sqrt(Math.max(0.0, 1.0 - cos * cos));
         float[] vector = new float[DIMS];
         vector[0] = (float) cos;

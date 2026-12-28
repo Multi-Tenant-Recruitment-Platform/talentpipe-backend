@@ -236,15 +236,18 @@ public class ApplicantReviewService {
     }
 
     private static ApplicantReview.Score toScore(ApplicationVectorScore vectorScore, ScreeningBands bands) {
-        int overallScore = (int) Math.round(vectorScore.score() * 100.0);
+        int overallScore = vectorScore.finalScore();
         return new ApplicantReview.Score(
                 "SCORED",
                 overallScore,
+                vectorScore.semanticMatch(),
                 bands.outcomeOf(overallScore).name(),
                 bands.auto(),
                 bands.manual(),
                 vectorScore.modelVersion(),
-                vectorScore.scoredAt());
+                vectorScore.scoredAt(),
+                vectorScore.matchedSkills(),
+                vectorScore.missingSkills());
     }
 
     private List<ApplicantReview.HistoryEntry> history(Application application, Map<UUID, String> stageNames) {

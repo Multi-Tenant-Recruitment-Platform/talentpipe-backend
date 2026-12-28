@@ -211,12 +211,15 @@ class ApplicantReviewServiceTest {
     void theScore_reflectsLiveVectorSimilarityAndCurrentThresholds() {
         Instant scoredAt = Instant.parse("2026-12-26T10:00:00Z");
         when(similarityQueries.findApplicationScore(tenantId, jobId, cvId))
-                .thenReturn(Optional.of(new ApplicationVectorScore(0.78, "gemini-embedding-001", scoredAt)));
+                .thenReturn(Optional.of(new ApplicationVectorScore(
+                        78, 72, 0.865, "gemini-embedding-001", scoredAt,
+                        List.of("Java"), List.of("Kubernetes"))));
 
         ApplicantReview.Score score = service.review(viewer, application.getId()).score();
 
         assertThat(score).isEqualTo(new ApplicantReview.Score(
-                "SCORED", 78, "MANUAL_REVIEW", 85, 65, "gemini-embedding-001", scoredAt));
+                "SCORED", 78, 72, "MANUAL_REVIEW", 85, 65, "gemini-embedding-001", scoredAt,
+                List.of("Java"), List.of("Kubernetes")));
     }
 
     @Test
