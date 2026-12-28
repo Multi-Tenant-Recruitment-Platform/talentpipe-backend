@@ -75,8 +75,7 @@ public class PublicJobService {
     public Page<JobSummaryResponse> search(PublicJobSearchCriteria criteria, int page, int size) {
         Pageable pageable = Paging.of(page, size, MAX_PAGE_SIZE, Sort.unsorted());
 
-        // Note: leaves out vacancies of SUSPENDED/CANCELLED tenants once
-        // the platform can actually suspend a tenant.
+        // PublicJobSearchQuery joins tenants and keeps only ACTIVE companies.
         Page<JobVacancy> vacancies = vacancyRepository.searchPublished(criteria, pageable);
         Map<UUID, CompanySummaryResponse> companies = companiesOf(vacancies.getContent());
         return vacancies.map(vacancy -> summarize(vacancy, companies.get(vacancy.getTenantId())));
@@ -93,6 +92,7 @@ public class PublicJobService {
     public JobDetailResponse getPublished(String slugOrId) {
         JobVacancy vacancy = JobSlug.resolveId(slugOrId)
                 .flatMap(id -> vacancyRepository.findByIdAndStatus(id, VacancyStatus.PUBLISHED))
+                .filter(found -> tenantService.isActive(found.getTenantId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Job not found"));
         CompanySummaryResponse company = companiesOf(List.of(vacancy)).get(vacancy.getTenantId());
         return mapper.toDetail(vacancy, company, isAcceptingApplications(vacancy, company));
@@ -102,13 +102,17 @@ public class PublicJobService {
     @Transactional(readOnly = true)
     public JobFilterOptionsResponse filterOptions() {
         Pageable top = PageRequest.of(0, MAX_FILTER_OPTIONS);
+        Set<UUID> activeTenants = tenantService.activeTenantIds();
+        if (activeTenants.isEmpty()) {
+            return new JobFilterOptionsResponse(List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+        }
         return new JobFilterOptionsResponse(
-                vacancyRepository.findPublishedCategories(top),
-                vacancyRepository.findPublishedLocations(top),
-                vacancyRepository.findPublishedIndustries(),
-                options(vacancyRepository.countPublishedByEmploymentType()),
-                options(vacancyRepository.countPublishedByWorkplaceType()),
-                vacancyRepository.findPublishedSalaryRanges().stream()
+                vacancyRepository.findPublishedCategories(activeTenants, top),
+                vacancyRepository.findPublishedLocations(activeTenants, top),
+                vacancyRepository.findPublishedIndustries(activeTenants),
+                options(vacancyRepository.countPublishedByEmploymentType(activeTenants)),
+                options(vacancyRepository.countPublishedByWorkplaceType(activeTenants)),
+                vacancyRepository.findPublishedSalaryRanges(activeTenants).stream()
                         .map(row -> new JobFilterOptionsResponse.SalaryRange(
                                 PayPeriod.valueOf(row.getPayPeriod()), row.getCurrency(),
                                 row.getLowest(), row.getHighest(), row.getTotal()))

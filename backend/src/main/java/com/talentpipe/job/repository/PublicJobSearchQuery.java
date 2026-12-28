@@ -51,7 +51,9 @@ import java.util.Map;
  */
 public final class PublicJobSearchQuery {
 
-    private static final String FROM_PUBLISHED = " FROM job_vacancies v WHERE v.status = 'PUBLISHED'";
+    private static final String FROM_PUBLISHED = " FROM job_vacancies v"
+            + " JOIN tenants t ON t.id = v.tenant_id AND t.status = 'ACTIVE'"
+            + " WHERE v.status = 'PUBLISHED'";
 
     /** The candidate's keywords as a text-search query; quotes, OR and -exclusions are understood. */
     private static final String KEYWORD_QUERY = "websearch_to_tsquery('english', :keyword)";

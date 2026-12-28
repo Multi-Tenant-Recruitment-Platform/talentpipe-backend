@@ -144,6 +144,13 @@ public class GlobalExceptionHandler {
         return envelope(HttpStatus.FORBIDDEN, ErrorCode.ACCOUNT_LOCKED, ex.getMessage(), request);
     }
 
+    /** A company suspended by the platform administrator: blocked immediately. */
+    @ExceptionHandler(TenantSuspendedException.class)
+    public ResponseEntity<ErrorResponse> handleTenantSuspended(TenantSuspendedException ex,
+                                                               HttpServletRequest request) {
+        return envelope(HttpStatus.FORBIDDEN, ErrorCode.TENANT_SUSPENDED, ex.getMessage(), request);
+    }
+
     // ------------------------------------------------------------------ 404
 
     /**

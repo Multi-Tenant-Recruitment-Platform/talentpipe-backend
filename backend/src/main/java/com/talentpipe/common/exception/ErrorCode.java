@@ -47,6 +47,8 @@ public enum ErrorCode {
     INVITATION_NOT_ACCEPTED,
     /** Too many failed sign-ins; the account is temporarily locked. */
     ACCOUNT_LOCKED,
+    /** The account belongs to a company suspended by the platform administrator. */
+    TENANT_SUSPENDED,
 
     // ---------------------------------------------------------------- 404 / 405
     /** Missing, or owned by another tenant — indistinguishable on purpose. */

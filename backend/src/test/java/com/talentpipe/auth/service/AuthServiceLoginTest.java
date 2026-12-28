@@ -91,6 +91,7 @@ class AuthServiceLoginTest {
         service = new AuthService(userRepository, tenantRoleService, tenantService,
                 refreshTokenService, emailVerificationService, candidateAuthService, loginAttemptService,
                 loginSelectionService, jwtTokenProvider, passwordEncoder, new UserMapper());
+        org.mockito.Mockito.lenient().when(tenantService.isActive(any())).thenReturn(true);
     }
 
     // ------------------------------------------------------------ one match

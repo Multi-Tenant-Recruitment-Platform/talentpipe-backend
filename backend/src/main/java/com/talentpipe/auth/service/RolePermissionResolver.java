@@ -9,6 +9,7 @@ import com.talentpipe.security.Authorities;
 import com.talentpipe.security.Permission;
 import com.talentpipe.security.PermissionResolver;
 import com.talentpipe.security.UserPrincipal;
+import com.talentpipe.tenant.service.TenantService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,13 +52,15 @@ public class RolePermissionResolver implements PermissionResolver {
     static final int MAX_ENTRIES = 10_000;
 
     private final UserRepository userRepository;
+    private final TenantService tenantService;
     private final Clock clock;
     private final Duration ttl;
     private final Map<UUID, Entry> cache = new ConcurrentHashMap<>();
 
-    public RolePermissionResolver(UserRepository userRepository, Clock clock,
+    public RolePermissionResolver(UserRepository userRepository, TenantService tenantService, Clock clock,
                                   @Value("${talentpipe.security.permission-cache-ttl:60s}") Duration ttl) {
         this.userRepository = userRepository;
+        this.tenantService = tenantService;
         this.clock = clock;
         this.ttl = ttl;
     }
@@ -67,6 +70,11 @@ public class RolePermissionResolver implements PermissionResolver {
         if (principal.tenantId() == null) {
             // Candidate or platform operator: the role claim is the whole story.
             return Set.of(new SimpleGrantedAuthority(Authorities.ROLE_PREFIX + principal.role()));
+        }
+        // Checked on every request, outside the permission cache, so a suspended
+        // company is blocked immediately and a reactivated one works just as fast.
+        if (!tenantService.isActive(principal.tenantId())) {
+            return Set.of();
         }
         Instant now = clock.instant();
         Entry cached = cache.get(principal.id());
