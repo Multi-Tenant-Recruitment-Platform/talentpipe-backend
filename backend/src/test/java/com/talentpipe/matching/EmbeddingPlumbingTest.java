@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +34,9 @@ import com.talentpipe.job.embedding.JobEmbeddingRepository.VacancyKey;
 import com.talentpipe.job.embedding.JobEmbeddingTarget;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.event.VacancyPublishedOrUpdatedEvent;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreBackfill;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import com.talentpipe.job.repository.JobVacancyRepository;
 import java.time.Instant;
 import java.util.List;
@@ -78,7 +82,8 @@ class EmbeddingPlumbingTest {
         when(embedRepo.hasMatchingEmbedding(CV_ID, HASH, MODEL)).thenReturn(true);
         when(embedRepo.copyByContentHash(CV_ID, HASH, MODEL)).thenReturn(true);
 
-        CvEmbeddingTarget target = new CvEmbeddingTarget(cvRepo, embedRepo);
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        CvEmbeddingTarget target = new CvEmbeddingTarget(cvRepo, embedRepo, events);
         assertThat(CvEmbeddingTextFormatter.format("  Java   Spring  ")).isEqualTo("Java Spring");
         assertThat(target.loadIfEligible(CV_ID)).get()
                 .satisfies(in -> assertThat(in.kind()).isEqualTo(EmbeddingKind.CV));
@@ -104,7 +109,8 @@ class EmbeddingPlumbingTest {
                 .thenReturn(Optional.of(published));
         when(embedRepo.hasMatchingEmbedding(key, HASH, MODEL)).thenReturn(false);
 
-        JobEmbeddingTarget target = new JobEmbeddingTarget(vacancyRepo, embedRepo);
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        JobEmbeddingTarget target = new JobEmbeddingTarget(vacancyRepo, embedRepo, events);
         assertThat(target.loadIfEligible(key)).isEmpty();
         assertThat(target.loadIfEligible(key)).get()
                 .satisfies(in -> assertThat(in.kind()).isEqualTo(EmbeddingKind.JOB));
@@ -123,7 +129,8 @@ class EmbeddingPlumbingTest {
     void backfillRunnerAndSources_skipWithoutClientAndSyncMissing() {
         ObjectProvider<EmbeddingClient> emptyProvider = mock(ObjectProvider.class);
         EmbeddingBackfillSource source = mock(EmbeddingBackfillSource.class);
-        new PendingEmbeddingBackfill(emptyProvider, List.of(source)).run(new DefaultApplicationArguments());
+        new PendingEmbeddingBackfill(emptyProvider, List.of(source))
+                .run(new DefaultApplicationArguments());
         verify(source, never()).backfillMissing(any(), eq(500));
 
         EmbeddingClient client = mock(EmbeddingClient.class);
@@ -132,8 +139,15 @@ class EmbeddingPlumbingTest {
         when(provider.getIfAvailable()).thenReturn(client);
         when(source.sourceName()).thenReturn("CV");
         when(source.backfillMissing(MODEL, 500)).thenReturn(1);
-        new PendingEmbeddingBackfill(provider, List.of(source)).run(new DefaultApplicationArguments());
+        new PendingEmbeddingBackfill(provider, List.of(source))
+                .run(new DefaultApplicationArguments());
         verify(source).backfillMissing(MODEL, 500);
+
+        ApplicationMatchScoreRepository scoreRepo = mock(ApplicationMatchScoreRepository.class);
+        when(scoreRepo.recomputeMissing(200)).thenReturn(200, 17);
+        ApplicationMatchScoreBackfill scoreBackfill = new ApplicationMatchScoreBackfill(scoreRepo);
+        scoreBackfill.run(new DefaultApplicationArguments());
+        verify(scoreRepo, times(2)).recomputeMissing(200);
 
         CvEmbeddingRepository cvEmbedRepo = mock(CvEmbeddingRepository.class);
         CvEmbeddingTarget cvTarget = mock(CvEmbeddingTarget.class);

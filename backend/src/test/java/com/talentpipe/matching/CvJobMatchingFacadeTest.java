@@ -98,6 +98,7 @@ class CvJobMatchingFacadeTest {
 
     private static CvJobMatchResponse sampleMatch(double score) {
         return new CvJobMatchResponse(
-                JOB_ID, CV_ID, CANDIDATE_ID, score, "gemini-embedding-001", CvMatchSource.APPLICANT);
+                JOB_ID, CV_ID, CANDIDATE_ID, score, score, "gemini-embedding-001",
+                CvMatchSource.APPLICANT, List.of("Java"), List.of());
     }
 }

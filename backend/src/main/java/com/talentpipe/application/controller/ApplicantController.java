@@ -35,7 +35,7 @@ public class ApplicantController {
      *
      * @param band      all (default), auto, manual, pending, rejected or withdrawn
      * @param q         part of a name or email, ignoring case; ignored in blind mode
-     * @param sort      default (by group, then score), score, appliedAt or name
+     * @param sort      default (by group, then score), score, semanticMatch, appliedAt or name
      * @param direction asc or desc; ignored by the default order
      * @param size      capped at 100
      */

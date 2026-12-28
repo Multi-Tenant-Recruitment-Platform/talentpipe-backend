@@ -6,7 +6,6 @@ import com.talentpipe.application.dto.HistoryOrigin;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.entity.StageEventType;
 import com.talentpipe.application.screening.BlindMode;
-import com.talentpipe.application.screening.MatchScoreSql;
 import com.talentpipe.job.entity.VacancyStatus;
 import com.talentpipe.job.service.JobVacancyService;
 import com.talentpipe.job.service.VacancyViewer;
@@ -92,9 +91,8 @@ public class OverviewService {
             """;
 
     private static final String TOP_SQL = VISIBLE + "SELECT " + PERSON + ", v.auto_threshold, v.manual_threshold, "
-            + "a.created_at, " + MatchScoreSql.SCORE + " AS score\n" + APPLICANTS + """
-            JOIN job_embeddings je ON je.job_id = v.id AND je.tenant_id = :tenantId
-            JOIN cv_embeddings ce ON ce.cv_id = a.cv_id AND ce.model_version = je.model_version
+            + "a.created_at, ams.final_score AS score\n" + APPLICANTS + """
+            JOIN application_match_scores ams ON ams.application_id = a.id AND ams.tenant_id = :tenantId
             WHERE v.status = 'PUBLISHED' AND a.review_status IN ('PENDING_SCREENING', 'MANUAL_REVIEW')
             ORDER BY score DESC, a.created_at, a.id
             LIMIT :limit

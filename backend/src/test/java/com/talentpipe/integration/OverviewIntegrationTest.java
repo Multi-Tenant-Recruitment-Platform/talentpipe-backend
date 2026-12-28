@@ -2,6 +2,7 @@ package com.talentpipe.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -25,6 +27,9 @@ class OverviewIntegrationTest extends AbstractJobIntegrationTest {
 
     private static final String OVERVIEW = "/api/v1/overview";
     private static final int DIMENSIONS = 768;
+
+    @Autowired
+    private ApplicationMatchScoreRepository matchScores;
 
     private Workspace acme;
 
@@ -342,6 +347,7 @@ class OverviewIntegrationTest extends AbstractJobIntegrationTest {
                 INSERT INTO cv_embeddings (cv_id, embedding, content_hash, model_version)
                 VALUES (?, CAST(? AS vector), ?, 'test-model')
                 """, cvId, vector(x, Math.sqrt(1 - x * x)), "b".repeat(64));
+        matchScores.recomputeForJob(acme.tenantId(), UUID.fromString(jobId.toString()));
     }
 
     private static String vector(double first, double second) {
