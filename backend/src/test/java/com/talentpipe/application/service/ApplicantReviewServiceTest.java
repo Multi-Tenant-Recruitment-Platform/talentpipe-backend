@@ -210,8 +210,9 @@ class ApplicantReviewServiceTest {
     void anApplicationWithoutAPhoto_hasNoPhotoToServe() {
         when(photoService.loadForCandidate(application.getCandidateId()))
                 .thenThrow(new ResourceNotFoundException("Profile photo not found"));
+        UUID applicationId = application.getId();
 
-        assertThatThrownBy(() -> service.photo(viewer, application.getId()))
+        assertThatThrownBy(() -> service.photo(viewer, applicationId))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("This application has no photo");
     }

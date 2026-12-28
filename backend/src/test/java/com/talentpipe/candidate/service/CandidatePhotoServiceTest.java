@@ -96,7 +96,8 @@ class CandidatePhotoServiceTest {
         CandidatePhotoService.PhotoPayload different = new CandidatePhotoService.PhotoPayload(new byte[]{1, 3}, "image/png");
 
         assertThat(first).isEqualTo(same).hasSameHashCodeAs(same);
-        assertThat(first).isNotEqualTo(different).isNotEqualTo("other");
+        assertThat(first).isNotEqualTo(different);
+        assertThat(first.equals("other")).isFalse();
         assertThat(first.toString()).contains("image/png").contains("dataLength=2");
     }
 }
