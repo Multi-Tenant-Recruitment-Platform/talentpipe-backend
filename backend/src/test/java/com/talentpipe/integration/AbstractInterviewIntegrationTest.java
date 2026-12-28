@@ -89,7 +89,7 @@ abstract class AbstractInterviewIntegrationTest extends AbstractJobIntegrationTe
         assertThat(registered.getStatusCode()).as("register candidate: %s", registered.getBody())
                 .isEqualTo(HttpStatus.CREATED);
         rest.postForEntity("/api/v1/auth/verify-email",
-                json(Map.of("token", tokenIn(emailCapture.lastVerificationLink())), null), String.class);
+                json(Map.of("token", tokenIn(emailCapture.lastVerificationLinkFor(email))), null), String.class);
         emailCapture.clear();
         ResponseEntity<Map<String, Object>> login = loginResponse(null, email, PASSWORD);
         assertThat(login.getStatusCode()).as("login: %s", login.getBody()).isEqualTo(HttpStatus.OK);

@@ -67,7 +67,7 @@ class TenantProfileIntegrationTest extends AbstractIntegrationTest {
         rest.postForEntity("/api/v1/auth/register", jsonEntity(body, null), String.class);
 
         // 2. Verify email
-        String link = emailCapture.lastVerificationLink();
+        String link = emailCapture.lastVerificationLinkFor(email);
         String token = link.substring(link.indexOf("token=") + 6);
         rest.postForEntity("/api/v1/auth/verify-email",
                 jsonEntity(Map.of("token", token), null), String.class);

@@ -285,7 +285,7 @@ class OverviewIntegrationTest extends AbstractJobIntegrationTest {
                 "fullName", fullName, "identityCardNumber", "200012345678", "address", "Colombo",
                 "contactNumber", "+94 77 123 4567", "email", email, "password", PASSWORD));
         rest.postForEntity("/api/v1/auth/verify-email",
-                json(Map.of("token", tokenIn(emailCapture.lastVerificationLink())), null), String.class);
+                json(Map.of("token", tokenIn(emailCapture.lastVerificationLinkFor(email))), null), String.class);
         emailCapture.clear();
         return (String) loginResponse(null, email, PASSWORD).getBody().get("accessToken");
     }
