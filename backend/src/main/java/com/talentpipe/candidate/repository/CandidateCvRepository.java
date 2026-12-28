@@ -26,9 +26,9 @@ public interface CandidateCvRepository extends JpaRepository<CandidateCv, UUID> 
     @Query("select cv.id from CandidateCv cv where cv.candidateId = :candidateId and cv.isActive = true")
     Optional<UUID> findActiveCvId(@Param("candidateId") UUID candidateId);
 
-    /** A CV with this exact file whose extraction has got to one of the given statuses. */
-    Optional<CandidateCv> findFirstByFileHashSha256AndExtractionStatusIn(
-            String fileHashSha256, Collection<CvExtractionStatus> statuses);
+    /** A CV with this exact file whose extraction reached one of the given statuses at the given version. */
+    Optional<CandidateCv> findFirstByFileHashSha256AndExtractionStatusInAndExtractorVersion(
+            String fileHashSha256, Collection<CvExtractionStatus> statuses, String extractorVersion);
 
     /** The candidate's own copy of this exact file, whether or not it is the active one. */
     Optional<CandidateCv> findFirstByCandidateIdAndFileHashSha256OrderByUploadedAtDesc(

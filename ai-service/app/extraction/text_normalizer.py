@@ -1,23 +1,22 @@
-import re
-import unicodedata
+from collections.abc import Sequence
+
+from app.extraction.normalization import NormalizationRule, default_normalization_rules
 
 MIN_READABLE_CHARS = 50
-_PUA_ICONS = re.compile(r"[\uE000-\uF8FF]")
-_ZERO_WIDTH = re.compile(r"[\u200B-\u200D\uFEFF]")
-_MULTI_SPACES = re.compile(r"[^\S\n]+")
-_MULTI_BLANK_LINES = re.compile(r"\n{3,}")
+EXTRACTOR_VERSION = "v2"
 
 
 class CvTextNormalizer:
-    """Repairs typography ligatures and removes icon glyphs from extracted CV text."""
+    """Runs an ordered composition of NormalizationRule strategies on extracted CV text."""
+
+    def __init__(self, rules: Sequence[NormalizationRule] | None = None):
+        self._rules: tuple[NormalizationRule, ...] = (
+            tuple(rules) if rules is not None else default_normalization_rules()
+        )
 
     def normalize(self, text: str) -> str:
-        """Normalize Unicode ligatures while keeping logical line breaks intact."""
-        normalized = unicodedata.normalize("NFKC", text)
-        without_icons = _PUA_ICONS.sub(" ", _ZERO_WIDTH.sub("", normalized))
-        return self._collapse_whitespace(without_icons)
-
-    def _collapse_whitespace(self, text: str) -> str:
-        lines = [_MULTI_SPACES.sub(" ", line).strip() for line in text.splitlines()]
-        joined = "\n".join(lines)
-        return _MULTI_BLANK_LINES.sub("\n\n", joined).strip()
+        """Normalize ligatures, strip Markdown/invisible noise, and preserve logical lines."""
+        result = text
+        for rule in self._rules:
+            result = rule.apply(result)
+        return result

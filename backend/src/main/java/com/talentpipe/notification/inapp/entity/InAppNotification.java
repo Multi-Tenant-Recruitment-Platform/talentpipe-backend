@@ -15,7 +15,7 @@ import org.hibernate.annotations.Filter;
 import org.hibernate.annotations.UuidGenerator;
 
 /**
- * One thing one person is told about (V38). Holds ids only: whoever reads the
+ * One thing one person is told about (V40). Holds ids only: whoever reads the
  * list decides what may be shown, at that moment.
  *
  * <p>Marking as read is a bulk update in the service, so there is no setter

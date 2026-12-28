@@ -1,5 +1,5 @@
 -- ---------------------------------------------------------------------------
--- V38: In-app notifications (S9-FS3.1).
+-- V40: In-app notifications (S9-FS3.1).
 --
 -- What the bell and the notifications page show: one row per person per event.
 -- Not to be confused with "notifications" (V7), the delivery log of emails.

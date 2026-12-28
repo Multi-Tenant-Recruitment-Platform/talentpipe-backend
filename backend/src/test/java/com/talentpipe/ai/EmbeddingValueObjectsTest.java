@@ -43,7 +43,8 @@ class EmbeddingValueObjectsTest {
     @Test
     void textNormalizer_stripsNullsCollapsesWhitespaceAndPreservesSurrogates() {
         assertThat(EmbeddingTextNormalizer.normalize(null)).isEmpty();
-        assertThat(EmbeddingTextNormalizer.normalize("Java\0\n\t  Spring   Boot")).isEqualTo("Java Spring Boot");
+        assertThat(EmbeddingTextNormalizer.normalize("Java\0\n\t  Spring   Boot"))
+                .isEqualTo("Java\nSpring Boot");
 
         String prefix = "a".repeat(EmbeddingTextNormalizer.MAX_EMBEDDING_CHARS - 1);
         String withEmojiAtBoundary = prefix + "\uD83D\uDE80tail";
