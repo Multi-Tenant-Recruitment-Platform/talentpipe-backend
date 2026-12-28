@@ -25,6 +25,10 @@ from app.extraction.text_normalizer import (
 )
 from app.models.extraction_response import ExtractionResponse
 
+_SEVERE_DEGRADATION_WARNINGS = frozenset(
+    {"HYBRID_IMAGE_HEAVY", "BROKEN_CMAP_CID", "REPLACEMENT_CHARS"}
+)
+
 
 class PdfLayoutExtractor(DocumentExtractor):
     """Per-page quality-gated PDF extractor chaining layout, native blocks, and optional OCR."""
@@ -52,7 +56,7 @@ class PdfLayoutExtractor(DocumentExtractor):
         cleaned = self._normalizer.normalize(joined)[: self._limits.max_output_chars]
         char_count = len(cleaned)
         empty_or_scanned = char_count < MIN_READABLE_CHARS or self._is_unrecovered_degraded(
-            page_count, degraded_pages, char_count
+            page_count, degraded_pages, char_count, warnings
         )
         return ExtractionResponse(
             extracted_text=cleaned,
@@ -67,8 +71,8 @@ class PdfLayoutExtractor(DocumentExtractor):
         )
 
     def _read_pdf(self, data: bytes) -> tuple[int, list[str], list[str], list[int], set[str]]:
-        self._reset_document_strategies()
         deadline = time.monotonic() + self._limits.timeout_seconds
+        self._reset_document_strategies(deadline)
         try:
             with pymupdf.open(stream=data, filetype="pdf") as doc:
                 if doc.is_encrypted or doc.needs_pass:
@@ -109,7 +113,7 @@ class PdfLayoutExtractor(DocumentExtractor):
     ) -> tuple[str, str, PageQualityVerdict]:
         page = doc[page_index]
         image_ratio = compute_image_coverage_ratio(page)
-        blank = is_page_visually_blank(page) if image_ratio == 0.0 else False
+        blank = is_page_visually_blank(page)
 
         best_text = ""
         best_strategy = self._strategies[0].name() if self._strategies else ""
@@ -144,10 +148,10 @@ class PdfLayoutExtractor(DocumentExtractor):
         if time.monotonic() >= deadline:
             raise TransientExtractionError("Document extraction exceeded time limit")
 
-    def _reset_document_strategies(self) -> None:
+    def _reset_document_strategies(self, deadline: float) -> None:
         for strategy in self._strategies:
             if isinstance(strategy, OcrPageStrategy):
-                strategy.reset_document_counter()
+                strategy.reset_document_counter(deadline=deadline)
 
     @staticmethod
     def _is_better_candidate(
@@ -161,6 +165,13 @@ class PdfLayoutExtractor(DocumentExtractor):
 
     @staticmethod
     def _is_unrecovered_degraded(
-        page_count: int, degraded_pages: list[int], char_count: int
+        page_count: int,
+        degraded_pages: list[int],
+        char_count: int,
+        warnings: set[str],
     ) -> bool:
-        return page_count > 0 and len(degraded_pages) == page_count and char_count < 150
+        if page_count <= 0 or len(degraded_pages) != page_count:
+            return False
+        if char_count < 150:
+            return True
+        return bool(warnings.intersection(_SEVERE_DEGRADATION_WARNINGS)) and char_count < 300

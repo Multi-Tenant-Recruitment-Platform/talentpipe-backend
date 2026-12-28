@@ -58,7 +58,7 @@ class DocxArchiveInspectorTest {
     }
 
     @Test
-    void docxInspector_dtdAndMalformedRels_areRejected() throws IOException {
+    void docxInspector_dtdAndUtf16Doctype_areRejectedAndMalformedRelsIgnored() throws IOException {
         byte[] dtd = zipOf(Map.of(
                 "[Content_Types].xml", "<!DOCTYPE foo SYSTEM 'http://evil'>",
                 "word/document.xml", "<w:document/>"));
@@ -67,10 +67,21 @@ class DocxArchiveInspectorTest {
                 "word/document.xml", "<w:document/>",
                 "word/_rels/document.xml.rels", "<Relationships><broken"));
 
+        ByteArrayOutputStream utf16Out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(utf16Out)) {
+            zip.putNextEntry(new ZipEntry("[Content_Types].xml"));
+            zip.write("<Types/>".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("word/document.xml"));
+            zip.write("<!DOCTYPE x>".getBytes(StandardCharsets.UTF_16LE));
+            zip.closeEntry();
+        }
+
         assertThatThrownBy(() -> DocxArchiveInspector.verify(dtd))
                 .isInstanceOf(UnsupportedMediaException.class);
-        assertThatThrownBy(() -> DocxArchiveInspector.verify(malformed))
+        assertThatThrownBy(() -> DocxArchiveInspector.verify(utf16Out.toByteArray()))
                 .isInstanceOf(UnsupportedMediaException.class);
+        assertThatCode(() -> DocxArchiveInspector.verify(malformed)).doesNotThrowAnyException();
     }
 
     @ParameterizedTest

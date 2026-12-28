@@ -1,10 +1,12 @@
 import logging
 import threading
+import time
 from typing import Protocol
 
 import pymupdf
 import pymupdf4llm
 
+from app.exceptions import TransientExtractionError
 from app.extraction.ocr_provider import NoOpOcrProvider, OcrProvider
 
 logger = logging.getLogger(__name__)
@@ -74,12 +76,19 @@ class OcrPageStrategy:
         self._jpeg_quality = jpeg_quality
         self._local = threading.local()
 
-    def reset_document_counter(self) -> None:
-        """Reset thread-local per-document OCR page limit before processing a new PDF."""
+    def reset_document_counter(self, deadline: float | None = None) -> None:
+        """Reset thread-local per-document OCR page limit and deadline for a new PDF."""
         self._local.pages_used = 0
+        self._local.deadline = deadline
 
     def _get_pages_used(self) -> int:
         return int(getattr(self._local, "pages_used", 0))
+
+    def _remaining_seconds(self) -> float | None:
+        deadline = getattr(self._local, "deadline", None)
+        if deadline is None:
+            return None
+        return deadline - time.monotonic()
 
     def name(self) -> str:
         return f"ocr({self._provider.name()})"
@@ -90,9 +99,14 @@ class OcrPageStrategy:
     def extract_page(self, doc, page_index: int) -> str:
         if not self.is_available():
             return ""
+        remaining = self._remaining_seconds()
+        if remaining is not None and remaining <= 0.0:
+            raise TransientExtractionError("Document extraction exceeded time limit")
         self._local.pages_used = self._get_pages_used() + 1
         image_bytes, mime_type = self._render_bounded_grayscale(doc[page_index])
-        result = self._provider.extract_page(image_bytes, mime_type, page_index)
+        result = self._provider.extract_page(
+            image_bytes, mime_type, page_index, timeout_seconds=remaining
+        )
         return result.text
 
     def _render_bounded_grayscale(self, page) -> tuple[bytes, str]:

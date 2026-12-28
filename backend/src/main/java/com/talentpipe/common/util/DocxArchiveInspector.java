@@ -32,6 +32,14 @@ public final class DocxArchiveInspector {
     private static final Set<String> REQUIRED_PARTS = Set.of("[Content_Types].xml", "word/document.xml");
     private static final String MACRO_PART = "word/vbaProject.bin";
     private static final String UNSAFE_XML_MESSAGE = "DOCX archive contains unsafe XML constructs.";
+    private static final byte[][] UNSAFE_DECLARATIONS = {
+            "<!DOCTYPE".getBytes(StandardCharsets.UTF_8),
+            "<!ENTITY".getBytes(StandardCharsets.UTF_8),
+            "<!DOCTYPE".getBytes(StandardCharsets.UTF_16LE),
+            "<!ENTITY".getBytes(StandardCharsets.UTF_16LE),
+            "<!DOCTYPE".getBytes(StandardCharsets.UTF_16BE),
+            "<!ENTITY".getBytes(StandardCharsets.UTF_16BE),
+    };
     private static final int MAX_ENTRIES = 200;
     private static final long MAX_ENTRY_BYTES = 10L * 1024 * 1024;
     private static final long MAX_TOTAL_BYTES = 25L * 1024 * 1024;
@@ -84,7 +92,7 @@ public final class DocxArchiveInspector {
         boolean isXml = isRels || lowerName.endsWith(".xml");
         ByteArrayOutputStream relsOut = isRels ? new ByteArrayOutputStream() : null;
         long entryRead = 0;
-        String tail = "";
+        byte[] tail = new byte[0];
         int read;
         while ((read = zip.read(buffer)) != -1) {
             entryRead += read;
@@ -92,9 +100,9 @@ public final class DocxArchiveInspector {
                 throw new UnsupportedMediaException("DOCX archive entry exceeds allowed uncompressed size.");
             }
             if (isXml) {
-                String window = tail + new String(buffer, 0, read, StandardCharsets.UTF_8);
+                byte[] window = concat(tail, buffer, read);
                 checkUnsafeDeclarations(window);
-                tail = window.length() > 32 ? window.substring(window.length() - 32) : window;
+                tail = tailOf(window, 64);
             }
             if (relsOut != null) {
                 appendRelsBytes(relsOut, buffer, read);
@@ -113,11 +121,49 @@ public final class DocxArchiveInspector {
         relsOut.write(buffer, 0, read);
     }
 
-    private static void checkUnsafeDeclarations(String window) {
-        String upper = window.toUpperCase(Locale.ROOT);
-        if (upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY")) {
-            throw new UnsupportedMediaException(UNSAFE_XML_MESSAGE);
+    private static void checkUnsafeDeclarations(byte[] window) {
+        for (byte[] marker : UNSAFE_DECLARATIONS) {
+            if (containsCaseInsensitive(window, marker)) {
+                throw new UnsupportedMediaException(UNSAFE_XML_MESSAGE);
+            }
         }
+    }
+
+    private static byte[] concat(byte[] prefix, byte[] buffer, int read) {
+        byte[] combined = new byte[prefix.length + read];
+        System.arraycopy(prefix, 0, combined, 0, prefix.length);
+        System.arraycopy(buffer, 0, combined, prefix.length, read);
+        return combined;
+    }
+
+    private static byte[] tailOf(byte[] data, int maxLen) {
+        int len = Math.min(data.length, maxLen);
+        byte[] tail = new byte[len];
+        System.arraycopy(data, data.length - len, tail, 0, len);
+        return tail;
+    }
+
+    private static boolean containsCaseInsensitive(byte[] haystack, byte[] needle) {
+        int limit = haystack.length - needle.length;
+        for (int i = 0; i <= limit; i++) {
+            if (matchesAt(haystack, i, needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesAt(byte[] haystack, int offset, byte[] needle) {
+        for (int j = 0; j < needle.length; j++) {
+            if (toUpperAscii(haystack[offset + j]) != toUpperAscii(needle[j])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static byte toUpperAscii(byte value) {
+        return (value >= 'a' && value <= 'z') ? (byte) (value - 32) : value;
     }
 
     private static void verifyWellFormedRels(byte[] relsBytes) {
@@ -134,7 +180,7 @@ public final class DocxArchiveInspector {
                 reader.close();
             }
         } catch (XMLStreamException ex) {
-            throw new UnsupportedMediaException(UNSAFE_XML_MESSAGE);
+            // Non-critical or quirky .rels entries are ignored; python-docx checks document readability.
         }
     }
 

@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     ocr_daily_page_budget: int = Field(default=200, ge=0, le=50_000)
     ocr_dpi: int = Field(default=180, ge=72, le=300)
     ocr_max_dimension_px: int = Field(default=1536, ge=512, le=4096)
-    ocr_max_output_tokens: int = Field(default=1800, ge=128, le=8192)
+    ocr_max_output_tokens: int = Field(default=2500, ge=128, le=8192)
     ocr_timeout_seconds: float = Field(default=12.0, gt=0.0, le=60.0)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

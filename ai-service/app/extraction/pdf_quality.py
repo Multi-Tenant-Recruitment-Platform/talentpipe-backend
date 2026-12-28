@@ -46,8 +46,8 @@ class QualityThresholds:
     """Configurable thresholds for page quality evaluation."""
 
     min_page_chars: int = 40
-    hybrid_image_coverage: float = 0.45
-    hybrid_min_chars: int = 250
+    hybrid_image_coverage: float = 0.55
+    hybrid_min_chars: int = 220
     max_cid_tokens: int = 2
     max_replacement_ratio: float = 0.02
     min_alnum_word_ratio: float = 0.55
@@ -141,10 +141,16 @@ def compute_image_coverage_ratio(page) -> float:
         return 0.0
 
     covered = 0.0
+    seen_bboxes: set[tuple[int, int, int, int]] = set()
     for image_info in page.get_image_info():
         bbox = image_info.get("bbox")
         if not bbox or len(bbox) != 4:
             continue
+        rounded = (round(float(bbox[0])), round(float(bbox[1])),
+                   round(float(bbox[2])), round(float(bbox[3])))
+        if rounded in seen_bboxes:
+            continue
+        seen_bboxes.add(rounded)
         width = max(0.0, float(bbox[2]) - float(bbox[0]))
         height = max(0.0, float(bbox[3]) - float(bbox[1]))
         fraction = (width * height) / page_area

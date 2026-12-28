@@ -13,7 +13,14 @@ _REQUIRED_PARTS = frozenset({"[Content_Types].xml", "word/document.xml"})
 _FORBIDDEN_PARTS = frozenset({"word/vbaProject.bin"})
 _READ_CHUNK_BYTES = 64 * 1024
 _XML_SUFFIXES = (".xml", ".rels")
-_UNSAFE_DECLARATION_MARKERS = (b"<!DOCTYPE", b"<!ENTITY")
+_UNSAFE_DECLARATION_MARKERS = (
+    b"<!DOCTYPE",
+    b"<!ENTITY",
+    "<!DOCTYPE".encode("utf-16-le"),
+    "<!ENTITY".encode("utf-16-le"),
+    "<!DOCTYPE".encode("utf-16-be"),
+    "<!ENTITY".encode("utf-16-be"),
+)
 _HYPERLINK_REL_TYPE = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 )
@@ -26,14 +33,16 @@ class DocxRelationshipPolicy:
     Real resumes created in Word routinely contain local template references, tel: links,
     bare domains (linkedin.com/in/name), mailto links with spaces, or local file links.
     Because extraction reads XML text only and never follows or fetches relationships,
-    non-allowlisted external targets are safely ignored and counted without failing the CV.
+    non-allowlisted external targets and malformed non-critical .rels entries are safely
+    ignored rather than failing the whole CV.
     """
 
     def count_ignored_external_links(self, data: bytes) -> int:
         try:
             root = ET.fromstring(data)
-        except ET.ParseError as exc:
-            raise ExtractionError("Malformed OOXML relationship XML") from exc
+        except ET.ParseError:
+            logger.warning("Ignoring malformed OOXML relationship XML entry")
+            return 0
 
         ignored = 0
         for elem in root.iter():
@@ -78,7 +87,7 @@ class DocxArchiveValidator:
         self._relationship_policy = relationship_policy or DocxRelationshipPolicy()
 
     def validate(self, data: bytes) -> None:
-        """Verify entry metadata, decompression bounds, declarations, and well-formed .rels."""
+        """Verify entry metadata, decompression bounds, and DTD/ENTITY declarations."""
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 infos = archive.infolist()
@@ -124,7 +133,7 @@ class DocxArchiveValidator:
                 if is_xml:
                     window = tail + chunk
                     self._check_unsafe_declarations(window)
-                    tail = window[-32:]
+                    tail = window[-64:]
                 if is_rels:
                     rels_chunks.append(chunk)
 

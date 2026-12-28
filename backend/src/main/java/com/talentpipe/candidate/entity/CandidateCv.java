@@ -82,6 +82,9 @@ public class CandidateCv extends BaseEntity {
     @Column(name = "extractor_version", length = 20)
     private String extractorVersion;
 
+    @Column(name = "quality_warnings", length = 255)
+    private String qualityWarnings;
+
     protected CandidateCv() {
         // for JPA
     }
@@ -169,6 +172,10 @@ public class CandidateCv extends BaseEntity {
         return extractorVersion;
     }
 
+    public String getQualityWarnings() {
+        return qualityWarnings;
+    }
+
     /**
      * Marks this CV as archived and inactive.
      */
@@ -185,12 +192,23 @@ public class CandidateCv extends BaseEntity {
     /** Stores what was found in the file together with the extractor version that produced it. */
     public void recordExtraction(
             String text, boolean emptyOrScanned, Instant extractedAt, String version) {
+        recordExtraction(text, emptyOrScanned, extractedAt, version, null);
+    }
+
+    /** Stores extraction output together with version and non-PII diagnostic warning codes. */
+    public void recordExtraction(
+            String text,
+            boolean emptyOrScanned,
+            Instant extractedAt,
+            String version,
+            String warnings) {
         this.extractedText = storable(text);
         this.extractionStatus = emptyOrScanned || extractedText.isBlank()
                 ? CvExtractionStatus.EMPTY_OR_SCANNED
                 : CvExtractionStatus.EXTRACTED;
         this.textExtractedAt = extractedAt;
         this.extractorVersion = version;
+        this.qualityWarnings = truncateWarnings(warnings);
     }
 
     /** Marks the file as one that cannot be read. */
@@ -199,6 +217,7 @@ public class CandidateCv extends BaseEntity {
         this.extractionStatus = CvExtractionStatus.FAILED;
         this.textExtractedAt = null;
         this.extractorVersion = null;
+        this.qualityWarnings = null;
     }
 
     /** Takes over the result of a CV whose file is identical. */
@@ -210,6 +229,14 @@ public class CandidateCv extends BaseEntity {
         this.extractionStatus = identical.extractionStatus;
         this.textExtractedAt = identical.textExtractedAt;
         this.extractorVersion = identical.extractorVersion;
+        this.qualityWarnings = identical.qualityWarnings;
+    }
+
+    private static String truncateWarnings(String warnings) {
+        if (warnings == null || warnings.isBlank()) {
+            return null;
+        }
+        return warnings.length() <= 255 ? warnings : warnings.substring(0, 255);
     }
 
     /** PostgreSQL cannot store NUL characters, which the text of a PDF can contain. */

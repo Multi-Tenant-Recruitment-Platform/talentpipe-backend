@@ -116,11 +116,19 @@ class CvExtractionRecorderTest {
         stored();
 
         recorder.recordExtracted(
-                cvId, new ExtractedCvResult("Backend engineer", 16, 1, false, "v2", List.of()));
+                cvId,
+                new ExtractedCvResult(
+                        "Backend engineer",
+                        16,
+                        1,
+                        false,
+                        "v2",
+                        List.of("HYBRID_IMAGE_HEAVY", "LOW_ALNUM_RATIO")));
 
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
         assertThat(cv.getExtractedText()).isEqualTo("Backend engineer");
         assertThat(cv.getExtractorVersion()).isEqualTo("v2");
+        assertThat(cv.getQualityWarnings()).isEqualTo("HYBRID_IMAGE_HEAVY,LOW_ALNUM_RATIO");
         assertThat(cv.getTextExtractedAt()).isNotNull();
         verify(events).publishEvent(new CvTextExtractedEvent(cvId));
     }

@@ -75,7 +75,11 @@ public class CvExtractionRecorder {
             String version = result.extractorVersion() == null || result.extractorVersion().isBlank()
                     ? CURRENT_EXTRACTOR_VERSION
                     : result.extractorVersion();
-            cv.recordExtraction(result.text(), result.emptyOrScanned(), Instant.now(), version);
+            String warnings = result.qualityWarnings().isEmpty()
+                    ? null
+                    : String.join(",", result.qualityWarnings());
+            cv.recordExtraction(
+                    result.text(), result.emptyOrScanned(), Instant.now(), version, warnings);
             publishIfExtracted(cvId, cv);
         });
     }

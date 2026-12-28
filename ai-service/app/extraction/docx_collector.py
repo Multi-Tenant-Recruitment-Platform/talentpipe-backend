@@ -138,11 +138,20 @@ class DocxXmlCollector:
         if target is not None:
             yield from self._walk_children(target, seen_elements)
 
+    def _iter_tag_unwrapping_sdt(self, parent, target_tag: str) -> Iterable:
+        for child in parent:
+            if child.tag == target_tag:
+                yield child
+            elif child.tag == _W_SDT:
+                sdt_content = child.find(_W_SDT_CONTENT)
+                if sdt_content is not None:
+                    yield from self._iter_tag_unwrapping_sdt(sdt_content, target_tag)
+
     def _extract_table(self, table_node, seen_elements: set[object]) -> Iterable[str]:
-        for row in table_node.findall(_W_TR):
+        for row in self._iter_tag_unwrapping_sdt(table_node, _W_TR):
             row_cells: list[str] = []
             nested_lines: list[str] = []
-            for tc in row.findall(_W_TC):
+            for tc in self._iter_tag_unwrapping_sdt(row, _W_TC):
                 if tc in seen_elements:
                     continue
                 seen_elements.add(tc)

@@ -16,13 +16,36 @@ _MD_TABLE_DIVIDER = re.compile(
 )
 _MD_LINK = re.compile(r"\[([^\[\]\n]{1,200})\]\(([^()\s]{1,500})\)")
 _MD_BOLD_STARS = re.compile(r"\*\*([^*\n]+?)\*\*")
-_MD_ITALIC_STARS = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
+_MD_ITALIC_STARS = re.compile(r"(?<![\w*])\*([^\s*][^*\n]*?[^\s*]|[^\s*])\*(?![\w*])")
 _MD_BOLD_UNDERSCORES = re.compile(r"(?<!\w)__([^_\n]+?)__(?!\w)")
 _MD_BACKTICKS = re.compile(r"`([^`\n]+)`")
 
 # Rejoin lowercase line-wrap hyphenations (e.g., "micro-\nservices" -> "microservices")
-# while keeping capitalized/compound skills ("Spring-\nBoot") and date ranges intact.
+# while keeping capitalized/compound skills ("Spring-\nBoot"), common compound prefixes,
+# and date ranges intact.
 _LINE_WRAP_HYPHEN = re.compile(r"([a-z]{2,})-\n([a-z]{2,})")
+_COMPOUND_PREFIXES = frozenset(
+    {
+        "well",
+        "cross",
+        "full",
+        "front",
+        "back",
+        "end",
+        "self",
+        "non",
+        "pre",
+        "post",
+        "co",
+        "re",
+        "multi",
+        "real",
+        "long",
+        "short",
+        "high",
+        "low",
+    }
+)
 
 
 class NormalizationRule(Protocol):
@@ -75,7 +98,14 @@ class LineWrapHyphenJoinRule:
     """Rejoins lowercase words broken across lines with a trailing hyphen."""
 
     def apply(self, text: str) -> str:
-        return _LINE_WRAP_HYPHEN.sub(r"\1\2", text)
+        return _LINE_WRAP_HYPHEN.sub(self._replace_match, text)
+
+    @staticmethod
+    def _replace_match(match: re.Match[str]) -> str:
+        left, right = match.group(1), match.group(2)
+        if left in _COMPOUND_PREFIXES:
+            return f"{left}-{right}"
+        return f"{left}{right}"
 
 
 class WhitespaceCollapseRule:

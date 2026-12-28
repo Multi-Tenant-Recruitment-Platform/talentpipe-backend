@@ -75,10 +75,21 @@ def test_relationship_policy_ignores_non_allowlisted_external_links(rel_type: st
     assert policy.count_ignored_external_links(_rels_xml(rel_type, target)) == 1
 
 
-def test_relationship_policy_rejects_malformed_xml():
+def test_relationship_policy_ignores_malformed_xml():
     policy = DocxRelationshipPolicy()
-    with pytest.raises(ExtractionError, match="Malformed OOXML"):
-        policy.count_ignored_external_links(b"<Relationships><broken")
+    assert policy.count_ignored_external_links(b"<Relationships><broken") == 0
+
+
+def test_docx_validator_blocks_utf16_doctype():
+    from app.extraction.docx_security import DocxArchiveValidator
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", "<!DOCTYPE foo>".encode("utf-16-le"))
+
+    with pytest.raises(ExtractionError, match="Unsafe XML"):
+        DocxArchiveValidator().validate(buf.getvalue())
 
 
 def test_docx_extractor_accepts_hyperlinks_and_extracts_sdts_textboxes_nested_tables_and_footers():
@@ -204,10 +215,18 @@ def test_normalization_rules_strip_markdown_join_hyphens_and_preserve_newlines()
     assert "GitHub" in md
     assert "https://github.com/dev" not in md
 
-    joined = LineWrapHyphenJoinRule().apply("micro-\nservices and Spring-\nBoot 2020-\n2024")
+    joined = LineWrapHyphenJoinRule().apply(
+        "micro-\nservices, cross-\nfunctional, and Spring-\nBoot 2020-\n2024"
+    )
     assert "microservices" in joined
+    assert "cross-functional" in joined
     assert "Spring-\nBoot" in joined
     assert "2020-\n2024" in joined
+
+    star_md = MarkdownNoiseStripRule().apply("C* / *nix and *emphasized* role")
+    assert "C* / *nix" in star_md
+    assert "emphasized" in star_md
+    assert "*emphasized*" not in star_md
 
     collapsed = WhitespaceCollapseRule().apply("Line   one\n\n\n\nLine\t\ttwo")
     assert collapsed == "Line one\n\nLine two"
@@ -345,8 +364,103 @@ def test_daily_ocr_budget_and_gemini_adapter_raise_transient_for_retry():
     with pytest.raises(TransientExtractionError, match="temporarily unavailable"):
         failing_adapter.extract_page(b"img", "image/jpeg", 0)
 
+    # Permanent 403/404 APIError skips OCR instead of looping as 503 forever.
+    from google.genai import errors as genai_errors
+
+    perm_client = MagicMock()
+    perm_client.models.generate_content.side_effect = genai_errors.APIError(
+        code=403, response_json={"error": {"message": "forbidden"}}
+    )
+    perm_adapter = GeminiVisionOcrAdapter(
+        api_key="test-key",
+        daily_budget=DailyOcrBudget(max_pages_per_day=5),
+        client=perm_client,
+    )
+    assert perm_adapter.extract_page(b"img", "image/jpeg", 0).text == ""
+
+    # Remaining deadline <= 0 fails fast with TransientExtractionError without calling Gemini.
+    assert perm_client.models.generate_content.call_count == 1
+    with pytest.raises(TransientExtractionError, match="time limit"):
+        perm_adapter.extract_page(b"img", "image/jpeg", 0, timeout_seconds=0.0)
+    assert perm_client.models.generate_content.call_count == 1
+
+    # Detects MAX_TOKENS truncation warning flag.
+    trunc_client = MagicMock()
+    trunc_client.models.generate_content.return_value = SimpleNamespace(
+        text="Partial CV...",
+        usage_metadata=SimpleNamespace(prompt_token_count=200, candidates_token_count=2500),
+        candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")],
+    )
+    trunc_adapter = GeminiVisionOcrAdapter(
+        api_key="test-key",
+        daily_budget=DailyOcrBudget(max_pages_per_day=5),
+        client=trunc_client,
+    )
+    assert trunc_adapter.extract_page(b"img", "image/jpeg", 0).truncated is True
+
     assert NoOpOcrProvider().is_available() is False
     assert NoOpOcrProvider().extract_page(b"img", "image/jpeg", 0).text == ""
+
+
+def test_pdf_extractor_marks_hybrid_160_char_header_as_empty_or_scanned():
+    doc = pymupdf.open()
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 280), False)
+    pix.clear_with(150)
+    page = doc.new_page(width=595, height=842)
+    page.insert_image(pymupdf.Rect(40, 140, 555, 790), pixmap=pix)
+    pdf_bytes = doc.tobytes()
+
+    header_only = (
+        "Kasun Silva | Senior Software Engineer | Colombo, Sri Lanka | "
+        "kasun.silva@example.com | +94 77 123 4567 | github.com/kasun-dev | "
+        "Backend Architect 8 Years"
+    )
+    strategy = MagicMock()
+    strategy.name.return_value = "mock-primary"
+    strategy.extract_page.return_value = header_only
+
+    result = PdfLayoutExtractor(CvTextNormalizer(), strategies=(strategy,)).extract(pdf_bytes)
+    assert result.empty_or_scanned is True
+    assert "HYBRID_IMAGE_HEAVY" in result.quality_warnings
+
+
+def test_pdf_extractor_skips_pure_white_full_page_scanned_image():
+    doc = pymupdf.open()
+    white_pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 280), False)
+    white_pix.clear_with(255)
+    page = doc.new_page(width=595, height=842)
+    page.insert_image(pymupdf.Rect(0, 0, 595, 842), pixmap=white_pix)
+    pdf_bytes = doc.tobytes()
+
+    strategy = MagicMock()
+    strategy.name.return_value = "mock-ocr"
+    strategy.extract_page.return_value = "should not be called"
+
+    result = PdfLayoutExtractor(CvTextNormalizer(), strategies=(strategy,)).extract(pdf_bytes)
+    assert result.empty_or_scanned is True
+    strategy.extract_page.assert_not_called()
+
+
+def test_docx_collector_extracts_sdt_wrapped_table_rows_and_cells():
+    document = docx.Document()
+    from lxml import etree
+
+    ns_w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    tbl_xml = (
+        f'<w:tbl xmlns:w="{ns_w}">'
+        "<w:sdt><w:sdtContent>"
+        "<w:tr><w:sdt><w:sdtContent>"
+        "<w:tc><w:p><w:r><w:t>SDT Row Skill: Rust and Go</w:t></w:r></w:p></w:tc>"
+        "</w:sdtContent></w:sdt></w:tr>"
+        "</w:sdtContent></w:sdt>"
+        "</w:tbl>"
+    )
+    document.element.body.append(etree.fromstring(tbl_xml))
+    buf = io.BytesIO()
+    document.save(buf)
+
+    result = DocxExtractor(CvTextNormalizer()).extract(buf.getvalue())
+    assert "SDT Row Skill: Rust and Go" in result.extracted_text
 
 
 def test_ocr_page_strategy_enforces_per_document_cap():
