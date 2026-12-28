@@ -20,16 +20,19 @@ CREATE TABLE application_match_scores (
                    CHECK (semantic_match BETWEEN 0 AND 100),
     raw_score      DOUBLE PRECISION NOT NULL
                    CHECK (raw_score >= 0.0 AND raw_score <= 1.0),
-    model_version  VARCHAR(80)      NOT NULL,
-    matched_skills TEXT[]           NOT NULL DEFAULT '{}',
-    missing_skills TEXT[]           NOT NULL DEFAULT '{}',
-    scored_at      TIMESTAMPTZ      NOT NULL DEFAULT now(),
-    updated_at     TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    model_version   VARCHAR(80)      NOT NULL,
+    formula_version VARCHAR(64)      NOT NULL,
+    matched_skills  TEXT[]           NOT NULL DEFAULT '{}',
+    missing_skills  TEXT[]           NOT NULL DEFAULT '{}',
+    scored_at       TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ      NOT NULL DEFAULT now(),
 
     CONSTRAINT fk_app_match_scores_vacancy FOREIGN KEY (job_id, tenant_id)
         REFERENCES job_vacancies (id, tenant_id) ON DELETE CASCADE,
     CONSTRAINT chk_app_match_scores_model_nonblank
-        CHECK (btrim(model_version) <> '')
+        CHECK (btrim(model_version) <> ''),
+    CONSTRAINT chk_app_match_scores_formula_nonblank
+        CHECK (btrim(formula_version) <> '')
 );
 
 CREATE INDEX idx_app_match_scores_tenant_job_score

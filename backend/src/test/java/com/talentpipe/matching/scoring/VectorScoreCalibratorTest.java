@@ -65,4 +65,24 @@ class VectorScoreCalibratorTest {
 
         assertThat(custom.calibrate(0.60, "other-embed-v1")).isCloseTo(0.5, within(1e-9));
     }
+
+    @Test
+    void formulaVersion_isDeterministicAndChangesWhenBoundsOrWeightsChange() {
+        MatchCalibrationProperties base = MatchCalibrationProperties.defaults();
+        MatchCalibrationProperties same = new MatchCalibrationProperties(
+                Map.of("gemini-embedding-001", new Bounds(0.750, 0.910)),
+                new Weights(0.550, 0.300, 0.150));
+        MatchCalibrationProperties changedWeights = new MatchCalibrationProperties(
+                base.bounds(),
+                new Weights(0.60, 0.25, 0.15));
+        MatchCalibrationProperties changedBounds = new MatchCalibrationProperties(
+                Map.of("gemini-embedding-001", new Bounds(0.70, 0.90)),
+                base.weights());
+
+        assertThat(base.formulaVersion())
+                .hasSize(64)
+                .isEqualTo(same.formulaVersion())
+                .isNotEqualTo(changedWeights.formulaVersion())
+                .isNotEqualTo(changedBounds.formulaVersion());
+    }
 }

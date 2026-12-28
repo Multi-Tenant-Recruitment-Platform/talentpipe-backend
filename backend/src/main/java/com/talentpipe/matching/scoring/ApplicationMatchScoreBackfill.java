@@ -24,9 +24,18 @@ public class ApplicationMatchScoreBackfill implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        try {
+            runBackfill();
+        } catch (RuntimeException ex) {
+            log.warn("Skipped startup hybrid match score backfill ({})", ex.getClass().getSimpleName());
+        }
+    }
+
+    private void runBackfill() {
         int totalUpdated = backfillAll(DEFAULT_BATCH_SIZE);
-        if (totalUpdated > 0) {
-            log.info("Hybrid match score backfill completed: {} applications scored", totalUpdated);
+        int removed = repository.deleteStale();
+        if (totalUpdated > 0 || removed > 0) {
+            log.info("Hybrid match score backfill completed: {} scored, {} stale removed", totalUpdated, removed);
         }
     }
 

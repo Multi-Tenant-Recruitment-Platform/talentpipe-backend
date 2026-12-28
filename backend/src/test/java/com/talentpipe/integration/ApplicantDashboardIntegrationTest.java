@@ -205,11 +205,11 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(cards.get(0))
                 .containsEntry("applicationId", strongAppId.toString())
                 .containsEntry("score", 78);
-        assertThat(((Number) cards.get(0).get("semanticMatch")).intValue()).isEqualTo(60);
+        assertThat(cards.get(0).get("semanticMatch")).isEqualTo(60);
         assertThat(cards.get(1))
                 .containsEntry("applicationId", partialAppId.toString())
                 .containsEntry("score", 48);
-        assertThat(((Number) cards.get(1).get("semanticMatch")).intValue()).isEqualTo(60);
+        assertThat(cards.get(1).get("semanticMatch")).isEqualTo(60);
     }
 
     @Test

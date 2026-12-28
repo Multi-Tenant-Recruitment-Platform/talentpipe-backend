@@ -49,7 +49,7 @@ public record PipelineBoard(
      * @param reviewStatus   review status the board groups by
      * @param status         candidate-facing status
      * @param stageEnteredAt when the applicant entered their current stage; null when never placed on a stage
-     * @param semanticMatch  optional meaning-match score; null until the embeddings pipeline supplies it
+     * @param semanticMatch  0-100 calibrated vector similarity; null until embeddings exist
      */
     public record Card(
             UUID applicationId,
@@ -61,7 +61,7 @@ public record PipelineBoard(
             Instant appliedAt,
             UUID stageId,
             long version,
-            Double semanticMatch,
+            Integer semanticMatch,
             Instant stageEnteredAt) {
     }
 }

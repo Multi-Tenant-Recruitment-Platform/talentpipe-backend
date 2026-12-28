@@ -260,7 +260,7 @@ The first deploy must wait for the Terraform apply and the Gemini secret; withou
   LIMIT 10;
   ```
 
-  A fresh staging stack applies the full migration chain through V39, including V31 (`auto advanced applicants at interview`), V32 (`interview scorecards`), V33 (`application rejected notification type`), V34 (`cv and job embeddings`), V35 (`drop application_scores`), V36 (`interviews`), V37 (`interview feedback`), and V39 (`application_match_scores`); every migration in `backend/src/main/resources/db/migration` must appear in the table with `success = true`.
+  A fresh staging stack applies the full migration chain through V39, including V31 (`auto advanced applicants at interview`), V32 (`interview scorecards`), V33 (`application rejected notification type`), V34 (`cv and job embeddings`), V35 (`drop application_scores`), V36 (`interviews`), V37 (`interview feedback`), and V39 (`application_match_scores`); every migration in `backend/src/main/resources/db/migration` must appear in the table with `success = true`. Note: if `V38` (`feature/cv-extraction-accuracy`) merges after `V39`, renumber `V38` to `V40` or set `FLYWAY_OUT_OF_ORDER=true`.
 
 - **Hybrid match score backfill (automatic on startup):** `ApplicationMatchScoreBackfill` runs on every startup (no `AI_EMBEDDING_BACKFILL` flag and no embedding client needed; zero AI calls) and fills missing or outdated `application_match_scores` rows in batches of `200` until none are left. After deploy, confirm in logs (`Hybrid match score backfill completed: ...`) and check:
 

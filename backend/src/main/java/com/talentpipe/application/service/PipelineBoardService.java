@@ -164,7 +164,7 @@ public class PipelineBoardService {
         Object scoreObj = rs.getObject("overall_score");
         Integer score = scoreObj instanceof Number num ? num.intValue() : null;
         Object semanticObj = rs.getObject("semantic_match");
-        Double semanticMatch = semanticObj instanceof Number num ? num.doubleValue() : null;
+        Integer semanticMatch = semanticObj instanceof Number num ? num.intValue() : null;
         String scoreStatus = rs.getString("score_status");
         Timestamp appliedAt = rs.getTimestamp("created_at");
         Timestamp enteredAt = rs.getTimestamp("stage_entered_at");

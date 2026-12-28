@@ -4,6 +4,7 @@ import com.talentpipe.matching.dto.CvJobMatchResponse;
 import com.talentpipe.matching.scoring.HybridMatchResult;
 import com.talentpipe.matching.scoring.HybridMatchScorer;
 import com.talentpipe.matching.scoring.JobSkillProfile;
+import com.talentpipe.matching.scoring.PgVectorSimilaritySql;
 import com.talentpipe.matching.scoring.SqlTextArrays;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -26,8 +27,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PgVectorSimilarityRepository implements SimilarityQueryPort {
 
-    private static final int MIN_CANDIDATE_POOL = 200;
-    private static final int CANDIDATE_OVERSAMPLE = 5;
+    private static final int MIN_CANDIDATE_POOL = 500;
+    private static final int CANDIDATE_OVERSAMPLE = 10;
     private static final String MODEL_VERSION = "model_version";
     private static final String MATCH_SCORE = "match_score";
 
@@ -35,7 +36,7 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
             SELECT je.job_id,
                    ce.cv_id,
                    cv.candidate_id,
-                   GREATEST(0.0, LEAST(1.0, 1.0 - (ce.embedding <=> je.embedding))) AS match_score,
+                   %s AS match_score,
                    je.model_version,
                    cv.extracted_text,
                    v.required_skills,
@@ -70,7 +71,7 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
                   )
                   OR (cv.is_active = true AND c.in_talent_pool = true)
               )
-            """;
+            """.formatted(PgVectorSimilaritySql.CLAMPED_COSINE_SCORE);
 
     private static final String COMPARE_ONE_SQL = ELIGIBLE_MATCHES_SELECT + "  AND ce.cv_id = :cvId\n";
 
@@ -80,7 +81,7 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
             """;
 
     private static final String APPLICATION_SCORE_SQL = """
-            SELECT GREATEST(0.0, LEAST(1.0, 1.0 - (ce.embedding <=> je.embedding))) AS match_score,
+            SELECT %s AS match_score,
                    je.model_version,
                    GREATEST(ce.updated_at, je.updated_at) AS scored_at,
                    cv.extracted_text,
@@ -98,7 +99,7 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
             WHERE je.job_id = :jobId
               AND je.tenant_id = :tenantId
               AND ce.cv_id = :cvId
-            """;
+            """.formatted(PgVectorSimilaritySql.CLAMPED_COSINE_SCORE);
 
     private static final Comparator<CvJobMatchResponse> HYBRID_RANK = Comparator
             .comparingDouble(CvJobMatchResponse::score).reversed()

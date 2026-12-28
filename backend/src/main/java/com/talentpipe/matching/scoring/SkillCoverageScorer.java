@@ -19,9 +19,6 @@ public class SkillCoverageScorer {
     private static final String TOKEN_BEFORE = "(?<![a-z0-9+#])";
     // Allow trailing digits so Java8 / Python3 / C++20 match their base skill names.
     private static final String TOKEN_AFTER = "(?![a-z+#])";
-    private static final Map<String, Pattern> CASE_SENSITIVE_PATTERNS = Map.of(
-            "go", Pattern.compile("(?<![A-Za-z0-9+#])(?:Go|GO)(?![A-Za-z+#])"),
-            "r", Pattern.compile("(?<![A-Za-z0-9+#&])R(?![A-Za-z+#&])"));
 
     private final SkillAliasCatalog aliasCatalog;
     private final ConcurrentHashMap<String, Pattern> patternCache = new ConcurrentHashMap<>();
@@ -78,15 +75,15 @@ public class SkillCoverageScorer {
     private boolean matchesAnyAlias(String rawCv, String normalizedCv, String canonicalSkill) {
         Set<String> aliases = aliasCatalog.aliasesOf(canonicalSkill);
         for (String alias : aliases) {
-            Pattern caseSensitive = CASE_SENSITIVE_PATTERNS.get(alias);
+            Pattern caseSensitive = SkillContextGuard.caseSensitivePatternFor(alias);
             if (caseSensitive != null) {
-                if (caseSensitive.matcher(rawCv).find()) {
+                if (SkillContextGuard.findValidMatch(alias, caseSensitive, rawCv)) {
                     return true;
                 }
                 continue;
             }
             Pattern pattern = patternCache.computeIfAbsent(alias, SkillCoverageScorer::compileTokenPattern);
-            if (pattern.matcher(normalizedCv).find()) {
+            if (SkillContextGuard.findValidMatch(alias, pattern, normalizedCv)) {
                 return true;
             }
         }

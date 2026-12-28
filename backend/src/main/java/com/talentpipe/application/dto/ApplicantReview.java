@@ -45,8 +45,8 @@ public record ApplicantReview(
     }
 
     /**
-     * Live hybrid score combining calibrated {@code pgvector} similarity and deterministic
-     * skill/tool coverage.
+     * Stored hybrid score combining calibrated {@code pgvector} similarity and deterministic
+     * skill/tool coverage, read from {@code application_match_scores}.
      *
      * @param status  SCORED when both embeddings share the same model version
      * @param outcome AUTO_ADVANCED, MANUAL_REVIEW or AUTO_REJECTED relative to current thresholds

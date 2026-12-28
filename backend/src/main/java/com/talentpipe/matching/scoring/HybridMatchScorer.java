@@ -16,6 +16,7 @@ public class HybridMatchScorer {
 
     private final VectorScoreCalibrator calibrator;
     private final SkillCoverageScorer coverageScorer;
+    private final MatchCalibrationProperties properties;
     private final Weights weights;
 
     public HybridMatchScorer(VectorScoreCalibrator calibrator,
@@ -23,7 +24,12 @@ public class HybridMatchScorer {
                              MatchCalibrationProperties properties) {
         this.calibrator = calibrator;
         this.coverageScorer = coverageScorer;
+        this.properties = properties;
         this.weights = properties.weights();
+    }
+
+    public String formulaVersion() {
+        return properties.formulaVersion();
     }
 
     public HybridMatchResult score(double rawCosine,

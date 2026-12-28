@@ -31,6 +31,7 @@ spring:
     # If a migration file is edited after being applied, Flyway updates the
     # stored checksum rather than crashing. Set FLYWAY_REPAIR=false in prod.
     repair-on-migrate: ${FLYWAY_REPAIR:true}
+    out-of-order: ${FLYWAY_OUT_OF_ORDER:false}
 
   servlet:
     multipart:
