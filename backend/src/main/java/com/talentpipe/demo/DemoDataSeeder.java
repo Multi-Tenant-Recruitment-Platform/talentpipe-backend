@@ -974,7 +974,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     /**
      * Everything above happened "now". Spread it out: each vacancy was filed
      * {@code daysAgo} days ago and went live a day later; a closed one closed
-     * a week after that; applications arrived in the days after publishing.
+     * a week after that; applications arrived in the days after publishing,
+     * and were decided on a day after they arrived.
      */
     private void backdate(Instant now) {
         for (Posted vacancy : posted) {
@@ -998,8 +999,20 @@ public class DemoDataSeeder implements ApplicationRunner {
             Instant published = now.minus(Duration.ofDays(application.vacancy.daysAgo)).plus(Duration.ofHours(21));
             Instant at = earliest(now, published.plus(Duration.ofDays(application.daysAfterPublishing))
                     .plus(Duration.ofHours(2)));
-            jdbc.update("UPDATE applications SET created_at = ?, updated_at = ? WHERE id = ?",
-                    ts(at), ts(at), application.id);
+            Instant decided = earliest(now, at.plus(Duration.ofDays(1)));
+            jdbc.update("""
+                    UPDATE applications
+                    SET created_at = ?, updated_at = ?,
+                        decided_at = CASE WHEN decided_at IS NULL THEN NULL ELSE CAST(? AS timestamptz) END
+                    WHERE id = ?
+                    """, ts(at), ts(at), ts(decided), application.id);
+            // Its history tells the same dates: submitted then, decided on a day later.
+            jdbc.update("""
+                    UPDATE application_stage_events
+                    SET created_at = CASE WHEN event_type = 'SUBMITTED' THEN CAST(? AS timestamptz)
+                                          ELSE CAST(? AS timestamptz) END
+                    WHERE application_id = ?
+                    """, ts(at), ts(decided), application.id);
         }
     }
 
