@@ -1,3 +1,4 @@
+import asyncio
 import math
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -7,7 +8,11 @@ import pytest
 from google.genai import errors as genai_errors
 
 from app.exceptions import EmbeddingGenerationError
-from app.llm.gemini_embedding_provider import GeminiEmbeddingProvider, normalize_embedding
+from app.llm.gemini_embedding_provider import (
+    GeminiEmbeddingConfig,
+    GeminiEmbeddingProvider,
+    normalize_embedding,
+)
 
 
 def _attach_fake_client(provider: GeminiEmbeddingProvider, embed_mock: AsyncMock) -> AsyncMock:
@@ -43,9 +48,34 @@ def test_normalize_embedding_rejects_invalid_vectors(values, expected_dims, mess
         normalize_embedding(values, expected_dims)
 
 
+@pytest.mark.parametrize(
+    ("model_name", "output_dimensions", "timeout_seconds", "message"),
+    [
+        ("   ", 2, 1.0, "model_name"),
+        ("gemini-embedding-001", 0, 1.0, "output_dimensions"),
+        ("gemini-embedding-001", 2, 0.0, "timeout_seconds"),
+    ],
+)
+def test_config_rejects_invalid_values(
+    model_name: str,
+    output_dimensions: int,
+    timeout_seconds: float,
+    message: str,
+):
+    with pytest.raises(ValueError, match=message):
+        GeminiEmbeddingConfig(
+            model_name=model_name,
+            output_dimensions=output_dimensions,
+            timeout_seconds=timeout_seconds,
+        )
+
+
 @pytest.mark.asyncio
 async def test_embed_raises_when_api_key_missing():
-    provider = GeminiEmbeddingProvider(api_key="", output_dimensions=2)
+    provider = GeminiEmbeddingProvider(
+        api_key="",
+        config=GeminiEmbeddingConfig(output_dimensions=2),
+    )
 
     with pytest.raises(EmbeddingGenerationError, match="GEMINI_API_KEY"):
         await provider.embed("Java developer", "RETRIEVAL_DOCUMENT")
@@ -57,8 +87,7 @@ async def test_embed_raises_when_api_key_missing():
 async def test_embed_returns_normalized_vector_and_closes_client():
     provider = GeminiEmbeddingProvider(
         api_key="",
-        model_name="gemini-embedding-001",
-        output_dimensions=2,
+        config=GeminiEmbeddingConfig(model_name="gemini-embedding-001", output_dimensions=2),
     )
     embed_mock = AsyncMock(
         return_value=SimpleNamespace(embeddings=[SimpleNamespace(values=[3.0, 4.0])])
@@ -76,8 +105,27 @@ async def test_embed_returns_normalized_vector_and_closes_client():
 
 
 @pytest.mark.asyncio
+async def test_embed_enforces_request_timeout():
+    provider = GeminiEmbeddingProvider(
+        api_key="",
+        config=GeminiEmbeddingConfig(output_dimensions=2, timeout_seconds=0.02),
+    )
+
+    async def _slow_embed(**_kwargs):
+        await asyncio.sleep(0.2)
+
+    _attach_fake_client(provider, AsyncMock(side_effect=_slow_embed))
+
+    with pytest.raises(EmbeddingGenerationError, match="TimeoutError"):
+        await provider.embed("Senior Java Engineer", "SEMANTIC_SIMILARITY")
+
+
+@pytest.mark.asyncio
 async def test_embed_wraps_empty_and_transport_errors():
-    provider = GeminiEmbeddingProvider(api_key="", output_dimensions=2)
+    provider = GeminiEmbeddingProvider(
+        api_key="",
+        config=GeminiEmbeddingConfig(output_dimensions=2),
+    )
     empty_mock = AsyncMock(return_value=SimpleNamespace(embeddings=[]))
     _attach_fake_client(provider, empty_mock)
     with pytest.raises(EmbeddingGenerationError, match="empty"):
@@ -98,7 +146,10 @@ async def test_embed_wraps_empty_and_transport_errors():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow")])
 async def test_embed_wraps_network_failures_so_they_are_retried(failure):
-    provider = GeminiEmbeddingProvider(api_key="", output_dimensions=2)
+    provider = GeminiEmbeddingProvider(
+        api_key="",
+        config=GeminiEmbeddingConfig(output_dimensions=2),
+    )
     _attach_fake_client(provider, AsyncMock(side_effect=failure))
 
     with pytest.raises(EmbeddingGenerationError, match="transport"):

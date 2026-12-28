@@ -8,3 +8,7 @@ class UnsupportedDocumentFormatError(ExtractionError):
 
 class EmbeddingGenerationError(Exception):
     """Raised when upstream embedding generation fails or returns an invalid vector."""
+
+
+class InvalidEmbeddingInputError(Exception):
+    """Raised when embedding text is empty or invalid after sanitization."""
