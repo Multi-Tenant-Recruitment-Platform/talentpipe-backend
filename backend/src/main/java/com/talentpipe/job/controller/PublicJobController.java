@@ -18,8 +18,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * The public job board (PB-017): browse, search and filter published
@@ -106,16 +108,17 @@ public class PublicJobController {
     }
 
     /**
-     * Compatibility route used by the public job detail page when submitting
-     * an application. The applications module accepts both a UUID and the
-     * public slug used by the job board.
+     * Where the apply form sends a signed-in candidate's application, with the CV
+     * they picked as the optional {@code resume} part. Accepts the vacancy's id or
+     * the public slug used by the job board.
      */
     @PostMapping("/{jobId}/applications")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('CANDIDATE')")
     public ApplicationResponse submitApplication(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable String jobId) {
-        return applicationService.submit(principal.id(), jobId);
+            @PathVariable String jobId,
+            @RequestPart(name = "resume", required = false) MultipartFile resume) {
+        return applicationService.submit(principal.id(), jobId, resume);
     }
 }

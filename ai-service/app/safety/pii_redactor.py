@@ -92,8 +92,13 @@ _HEADING_AND_ROLE_WORDS = frozenset(
         "mit",
     }
 )
-_NAME_TOKEN_PATTERN = re.compile(r"^[A-Z][A-Za-z'.-]*$")
-_SEGMENT_SPLIT_PATTERN = re.compile(r"[,|/\u2022]|(?:\s+-\s+)")
+_NAME_TOKEN_PATTERN = re.compile(r"^(?:[^\W\d_]|['\u2019.-])+$")
+_SEGMENT_SPLIT_PATTERN = re.compile(r"[,|/\u2022]|\*\*|(?:\s+-\s+)")
+# What can stand before the name: Markdown from the PDF extractor, a masked title, a label.
+_BEFORE_NAME_PATTERN = re.compile(
+    r"^(?:[\s#*_]|\[GENDER_REDACTED\]|(?:full\s+)?name\s*[:-])*", re.IGNORECASE
+)
+_SPLIT_BOLD_PATTERN = re.compile(r"\*\*\s+\*\*")
 
 
 class RedactionRule(Protocol):
@@ -120,7 +125,10 @@ class RegexRule:
 
 
 class NameHeaderRule:
-    """Masks leading candidate name tokens across top header lines without touching headings."""
+    """Masks the candidate name found in the top header lines, there and wherever it recurs.
+
+    The PDF extractor returns Markdown, so the name is usually bold or a heading.
+    """
 
     def apply(self, text: str) -> str:
         lines = text.splitlines()
@@ -129,37 +137,32 @@ class NameHeaderRule:
             if not line.strip():
                 continue
             inspected += 1
-            updated = self._redact_header_line(line)
-            if updated is not None:
-                lines[idx] = updated
-                return "\n".join(lines)
+            name = self._find_name(line)
+            if name is not None:
+                lines[idx] = _SPLIT_BOLD_PATTERN.sub(" ", line)
+                pattern = r"[\s*_]+".join(re.escape(token) for token in name.split())
+                return re.sub(
+                    rf"(?<!\w){pattern}(?!\w)",
+                    "[NAME_REDACTED]",
+                    "\n".join(lines),
+                    flags=re.IGNORECASE,
+                )
             if inspected >= _MAX_HEADER_SCAN_LINES:
                 break
         return text
 
-    def _redact_header_line(self, line: str) -> str | None:
-        prefix = ""
-        remainder = line
-        gender_prefix = "[GENDER_REDACTED] "
-        if remainder.startswith(gender_prefix):
-            prefix = gender_prefix
-            remainder = remainder[len(gender_prefix) :]
-
-        match = _SEGMENT_SPLIT_PATTERN.search(remainder)
-        candidate = remainder[: match.start()] if match else remainder
-        suffix = remainder[match.start() :] if match else ""
-        if not self._looks_like_person_name(candidate.strip()):
-            return None
-
-        leading_ws = candidate[: len(candidate) - len(candidate.lstrip())]
-        return f"{prefix}{leading_ws}[NAME_REDACTED]{suffix}"
+    def _find_name(self, line: str) -> str | None:
+        content = _SPLIT_BOLD_PATTERN.sub(" ", line)
+        content = content[_BEFORE_NAME_PATTERN.match(content).end() :]
+        candidate = _SEGMENT_SPLIT_PATTERN.split(content, maxsplit=1)[0].strip(" *_")
+        return candidate if self._looks_like_person_name(candidate) else None
 
     def _looks_like_person_name(self, segment: str) -> bool:
         tokens = segment.split()
         if not 2 <= len(tokens) <= 4:
             return False
         for token in tokens:
-            if not _NAME_TOKEN_PATTERN.match(token):
+            if not token[0].isupper() or not _NAME_TOKEN_PATTERN.match(token):
                 return False
             if token.rstrip(".,").casefold() in _HEADING_AND_ROLE_WORDS:
                 return False

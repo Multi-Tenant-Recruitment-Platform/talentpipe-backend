@@ -62,6 +62,7 @@ class ApplicantAccessIntegrationTest extends AbstractJobIntegrationTest {
 
         assertThat(jobIdsListed(acme.adminToken())).containsExactlyInAnyOrder(backend, frontend);
         assertThat(jobIdsListed(recruiter.token())).containsExactlyInAnyOrder(backend, frontend);
+        defineEveryScorecard(acme.adminToken(), backend);
         assertThat(moveApplicant(recruiter.token(), toBackend, "SHORTLISTED")).isEqualTo(HttpStatus.OK);
         assertThat(moveApplicant(acme.adminToken(), toBackend, "IN_REVIEW")).isEqualTo(HttpStatus.OK);
     }
@@ -78,6 +79,7 @@ class ApplicantAccessIntegrationTest extends AbstractJobIntegrationTest {
         Object toOthers = apply(candidate, others);
 
         assertThat(jobIdsListed(junior.token())).containsExactly(theirs);
+        defineEveryScorecard(acme.adminToken(), theirs);
         assertThat(moveApplicant(junior.token(), toTheirs, "SHORTLISTED")).isEqualTo(HttpStatus.OK);
         // Someone else's applicant is not there to move: 404, not 403, and nothing changes.
         assertThat(moveApplicant(junior.token(), toOthers, "REJECTED")).isEqualTo(HttpStatus.NOT_FOUND);

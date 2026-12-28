@@ -29,6 +29,13 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "talentpipe.storage.provider", havingValue = "local", matchIfMissing = true)
 public class PublicMediaController {
 
+    /**
+     * Pictures only ever load through an img tag. Opened directly, a file runs
+     * no script and loads nothing: an SVG stored before uploads were limited
+     * to PNG, JPEG and WebP could otherwise act as this origin.
+     */
+    private static final String INERT = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
     private final Path rootDir;
 
     public PublicMediaController(StorageProperties properties) {
@@ -78,11 +85,13 @@ public class PublicMediaController {
         try {
             Resource resource = new FileSystemResource(filePath);
             String contentType = Files.probeContentType(filePath);
-            if (contentType == null) {
+            if (contentType == null || !contentType.startsWith("image/")) {
                 contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
             }
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_TYPE, contentType)
+                    .header("Content-Security-Policy", INERT)
+                    .header("X-Content-Type-Options", "nosniff")
                     .body(resource);
         } catch (IOException e) {
             throw new ResourceNotFoundException(notFoundMessage);

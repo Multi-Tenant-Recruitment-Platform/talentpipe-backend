@@ -71,7 +71,7 @@ class DemoCandidateCvSeederTest {
 
         assertThat(saved.getFileName()).isEqualTo(expectedFile);
         assertThat(saved.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
-        assertThat(saved.getExtractedText()).contains("Candidate Resume");
+        assertThat(saved.getExtractedText()).contains("Software Engineering Candidate");
     }
 
     @Test

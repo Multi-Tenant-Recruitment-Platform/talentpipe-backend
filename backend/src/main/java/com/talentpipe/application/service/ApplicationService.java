@@ -12,9 +12,12 @@ import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.DuplicateResourceException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.job.dto.VacancyApplicationTarget;
+import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.mapper.JobSlug;
 import com.talentpipe.job.repository.JobVacancyRepository;
@@ -22,14 +25,17 @@ import com.talentpipe.job.service.VacancyAccess;
 import com.talentpipe.job.service.VacancyApplicationGate;
 import com.talentpipe.notification.entity.NotificationType;
 import com.talentpipe.notification.event.NotificationRequestedEvent;
+import com.talentpipe.pipeline.entity.StageType;
 import com.talentpipe.security.Permission;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class ApplicationService {
@@ -44,6 +50,9 @@ public class ApplicationService {
     private final VacancyAccess vacancyAccess;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher events;
+    private final ApplicationHistoryRecorder history;
+    private final RejectionNotifier rejections;
+    private final StageScorecards scorecards;
 
     public ApplicationService(ApplicationRepository applicationRepository,
                               CandidateRepository candidateRepository,
@@ -52,7 +61,10 @@ public class ApplicationService {
                               JobVacancyRepository vacancyRepository,
                               VacancyAccess vacancyAccess,
                               UserRepository userRepository,
-                              ApplicationEventPublisher events) {
+                              ApplicationEventPublisher events,
+                              ApplicationHistoryRecorder history,
+                              RejectionNotifier rejections,
+                              StageScorecards scorecards) {
         this.applicationRepository = applicationRepository;
         this.candidateRepository = candidateRepository;
         this.candidateCvService = candidateCvService;
@@ -61,10 +73,20 @@ public class ApplicationService {
         this.vacancyAccess = vacancyAccess;
         this.userRepository = userRepository;
         this.events = events;
+        this.history = history;
+        this.rejections = rejections;
+        this.scorecards = scorecards;
     }
 
+    /** Applies with the CV on the candidate's profile, if there is one. */
     @Transactional
     public ApplicationResponse submit(UUID candidateId, String slugOrId) {
+        return submit(candidateId, slugOrId, null);
+    }
+
+    /** Applies with the CV sent along, or with the one on the profile when none is. */
+    @Transactional
+    public ApplicationResponse submit(UUID candidateId, String slugOrId, MultipartFile resume) {
         if (!candidateRepository.existsById(candidateId)) {
             throw new ResourceNotFoundException("Candidate not found");
         }
@@ -74,9 +96,11 @@ public class ApplicationService {
         if (applicationRepository.existsByCandidateIdAndJobId(candidateId, jobId)) {
             throw new DuplicateResourceException("You have already applied to this job");
         }
+        UUID cvId = resume != null
+                ? candidateCvService.storeForApplication(candidateId, resume)
+                : candidateCvService.findActiveCvId(candidateId).orElse(null);
         Application application = applicationRepository.save(new Application(
-                vacancy.vacancyId(), candidateId, vacancy.tenantId(),
-                candidateCvService.findActiveCvId(candidateId).orElse(null)));
+                vacancy.vacancyId(), candidateId, vacancy.tenantId(), cvId));
         // Starts its history and, once committed, its screening.
         events.publishEvent(new ApplicationSubmittedEvent(application.getId(), application.getTenantId(),
                 application.getJobId()));
@@ -104,9 +128,9 @@ public class ApplicationService {
             return toResponse(application, vacancyTitle(application.getJobId()));
         }
         if (application.getStatus() == ApplicationStatus.REJECTED) {
-            throw new IllegalStateException("Rejected applications cannot be withdrawn");
+            throw new BusinessRuleException("Rejected applications cannot be withdrawn");
         }
-        changeStatus(application, ApplicationStatus.WITHDRAWN, null);
+        changeStatus(application, ApplicationStatus.WITHDRAWN, null, application.getCurrentStageId());
         Application saved = applicationRepository.save(application);
         notifyHiringTeam(saved);
         return toResponse(saved, vacancyTitle(saved.getJobId()));
@@ -138,6 +162,10 @@ public class ApplicationService {
      * {@code applications.manage}; the applicant must also be one the viewer
      * may see, or the answer is 404, as for another company's applicant. The
      * viewer is recorded in the application's history as the one who made the change.
+     * Asking for the status it already has changes nothing; a rejection tells the candidate.
+     *
+     * @throws com.talentpipe.common.exception.ScorecardRequiredException (422 {@code SCORECARD_REQUIRED})
+     *         shortlisting someone into an interview round that has no scorecard yet
      */
     @Transactional
     public ApplicationResponse updateStatus(ApplicantViewer viewer, UUID applicationId,
@@ -148,19 +176,61 @@ public class ApplicationService {
                         || vacancyAccess.worksOn(viewer.tenantId(), viewer.userId(), item.getJobId()))
                 .orElseThrow(() -> new ResourceNotFoundException(APPLICATION_NOT_FOUND));
         if (request.status() == ApplicationStatus.WITHDRAWN) {
-            throw new IllegalArgumentException("HR users cannot withdraw a candidate application");
+            throw new BusinessRuleException("Only the candidate can withdraw an application.");
         }
         if (application.getStatus() == ApplicationStatus.WITHDRAWN) {
-            throw new IllegalStateException("Withdrawn applications cannot change status");
+            throw new BusinessRuleException("Withdrawn applications cannot change status.");
         }
-        changeStatus(application, request.status(), viewer.userId());
+        String jobTitle = vacancyTitle(application.getJobId());
+        if (application.getStatus() == request.status()) {
+            return toResponse(application, jobTitle);
+        }
+        if (request.version() != null && request.version() != application.getVersion()) {
+            throw new ConcurrentUpdateException(
+                    "Someone else updated this applicant after you opened it. Reload to see the latest version.");
+        }
+        if (!application.getStatus().canBeChangedByRecruiterTo(request.status())) {
+            throw new BusinessRuleException("An application that is " + label(application.getStatus())
+                    + " cannot be changed to " + label(request.status()) + ".");
+        }
+        UUID fromStageId = application.getCurrentStageId();
+        if (request.status() == ApplicationStatus.SHORTLISTED) {
+            moveToFirstInterview(application);
+        }
+        changeStatus(application, request.status(), viewer.userId(), fromStageId);
         Application saved = applicationRepository.save(application);
-        return toResponse(saved, vacancyTitle(saved.getJobId()));
+        if (saved.getStatus() == ApplicationStatus.REJECTED) {
+            rejections.notifyRejected(saved, jobTitle);
+        }
+        return toResponse(saved, jobTitle);
+    }
+
+    /**
+     * Shortlisting sends an applicant on to the first interview round, under the
+     * same scorecard rule as every other move into one. Someone already at an
+     * interview or beyond stays where they are.
+     */
+    private void moveToFirstInterview(Application application) {
+        boolean pastScreening = history.currentStageOf(application)
+                .map(JobStage::getStageType)
+                .filter(type -> type == StageType.INTERVIEW || type == StageType.ONBOARD)
+                .isPresent();
+        if (pastScreening) {
+            return;
+        }
+        history.firstStageOfType(application.getJobId(), StageType.INTERVIEW).ifPresent(interview -> {
+            scorecards.requireDefinedBeforeEntering(interview);
+            application.moveToInterviewStage(interview.getId());
+        });
+    }
+
+    private static String label(ApplicationStatus status) {
+        return status.name().toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
     /** Changes the status and announces it, so the history records the change in this transaction. */
-    private void changeStatus(Application application, ApplicationStatus status, UUID actorUserId) {
-        UUID fromStageId = application.getCurrentStageId();
+    private void changeStatus(Application application, ApplicationStatus status, UUID actorUserId,
+                              UUID fromStageId) {
         ReviewStatus fromReviewStatus = application.getReviewStatus();
         Instant at = Instant.now();
         application.changeStatus(status, actorUserId, at);

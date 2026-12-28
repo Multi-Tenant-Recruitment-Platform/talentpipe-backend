@@ -37,7 +37,8 @@ spring:
       # Hard limit applied by Spring before any controller code runs.
       # Per-category limits (logo ≤2 MB, cover ≤4 MB) are enforced in TenantMediaService.
       max-file-size: 5MB
-      max-request-size: 5MB
+      # Room for the form around the file, and for a profile saved with a photo and a CV.
+      max-request-size: 11MB
 
   lifecycle:
     # Bounded by the container's stop timeout (ECS: 30 s between SIGTERM and
@@ -109,12 +110,13 @@ talentpipe:
     # Internal URL of the Python FastAPI AI sidecar on the Docker bridge network.
     base-url: ${AI_SERVICE_URL:http://ai-service:8000}
     timeout-seconds: ${AI_SERVICE_TIMEOUT:30}
-    # Who scores new applications: 'remote' (the AI service above), 'stub' (a
-    # deterministic stand-in for local development and demos — never in
-    # production; it refuses a prod profile) or 'off' (applications wait).
-    screening-mode: ${AI_SCREENING_MODE:remote}
-    # Local/demo only: on startup, screen every application never screened.
-    screening-backfill: ${AI_SCREENING_BACKFILL:false}
+    embedding:
+      # remote (AI sidecar), stub (deterministic local/dev only — never prod), or off.
+      mode: ${AI_EMBEDDING_MODE:remote}
+      model: ${GEMINI_EMBEDDING_MODEL_NAME:gemini-embedding-001}
+      dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:768}
+      # Optional startup backfill for pre-V32 EXTRACTED CVs and PUBLISHED jobs.
+      backfill: ${AI_EMBEDDING_BACKFILL:false}
 
 # Health probes only. Liveness answers "restart me?" and checks nothing
 # external, so a database outage never causes a restart loop. Readiness also
