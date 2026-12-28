@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,6 +24,7 @@ public class SkillCoverageScorer {
     private final SkillAliasCatalog aliasCatalog;
     private final ConcurrentHashMap<String, Pattern> patternCache = new ConcurrentHashMap<>();
 
+    @Autowired
     public SkillCoverageScorer() {
         this.aliasCatalog = SkillAliasCatalog.defaultCatalog();
     }
@@ -105,17 +107,19 @@ public class SkillCoverageScorer {
 
     private void addUnique(Map<String, String> target, Set<String> excluded, List<String> source) {
         for (String raw : source) {
-            if (raw == null || raw.isBlank()) {
-                continue;
-            }
-            String normalized = SkillTextNormalizer.normalize(raw);
-            if (normalized.isEmpty()) {
-                continue;
-            }
-            String key = aliasCatalog.canonicalKeyOf(normalized);
-            if (!excluded.contains(key)) {
+            String key = canonicalKeyOf(raw);
+            if (key != null && !excluded.contains(key)) {
                 target.putIfAbsent(key, raw.trim());
             }
         }
+    }
+
+    /** The catalog key for a job skill, or {@code null} when the entry is blank once normalized. */
+    private String canonicalKeyOf(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String normalized = SkillTextNormalizer.normalize(raw);
+        return normalized.isEmpty() ? null : aliasCatalog.canonicalKeyOf(normalized);
     }
 }

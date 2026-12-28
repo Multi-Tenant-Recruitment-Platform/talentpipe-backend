@@ -62,14 +62,17 @@ public class ApplicantQueryService {
      */
 
     /** Every application of the vacancy, numbered in the order they arrived (the blind-mode label). */
-    private static final String RANKED_FROM_WHERE = """
+    private static final String RANKED = """
             WITH ranked AS (
                 SELECT a.id, a.candidate_id, a.cv_id, a.created_at, a.review_status, a.current_stage_id,
                        row_number() OVER (ORDER BY a.created_at, a.id) AS seq
                 FROM applications a
                 WHERE a.tenant_id = :tenantId AND a.job_id = :jobId
             )
-            %s
+            """;
+
+    /** Joins and filters shared by the count and the page; follows the SELECT list. */
+    private static final String FROM_WHERE = """
             FROM ranked r
             JOIN candidates c ON c.id = r.candidate_id
             LEFT JOIN application_match_scores ams
@@ -81,9 +84,10 @@ public class ApplicantQueryService {
                    OR lower(c.email) LIKE CAST(:q AS text) ESCAPE '\\')
             """;
 
-    private static final String COUNT_SQL = RANKED_FROM_WHERE.formatted("SELECT count(*)");
+    // Only constants are joined with '+' (never String.format), so each statement is fixed text.
+    private static final String COUNT_SQL = RANKED + "SELECT count(*)\n" + FROM_WHERE;
 
-    private static final String PAGE_SQL = RANKED_FROM_WHERE.formatted("""
+    private static final String PAGE_SQL = RANKED + """
             SELECT r.id, r.seq, r.created_at, r.review_status,
                    c.full_name, c.email,
                    CASE WHEN ams.application_id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
@@ -91,7 +95,8 @@ public class ApplicantQueryService {
                    ams.semantic_match,
                    ams.matched_skills,
                    ams.missing_skills,
-                   st.id AS stage_id, st.name AS stage_name, st.stage_type""") + """
+                   st.id AS stage_id, st.name AS stage_name, st.stage_type
+            """ + FROM_WHERE + """
             ORDER BY
                 CASE WHEN :sort = 'DEFAULT' THEN
                     CASE r.review_status

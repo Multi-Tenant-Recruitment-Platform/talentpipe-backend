@@ -32,11 +32,16 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
     private static final String MODEL_VERSION = "model_version";
     private static final String MATCH_SCORE = "match_score";
 
+    /*
+     * Every statement is a compile-time constant joined with '+' (never String.format): nothing a
+     * caller sends reaches the SQL text, and all values are bind parameters.
+     */
     private static final String ELIGIBLE_MATCHES_SELECT = """
             SELECT je.job_id,
                    ce.cv_id,
                    cv.candidate_id,
-                   %s AS match_score,
+            """ + PgVectorSimilaritySql.CLAMPED_COSINE_SCORE + """
+             AS match_score,
                    je.model_version,
                    cv.extracted_text,
                    v.required_skills,
@@ -71,7 +76,7 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
                   )
                   OR (cv.is_active = true AND c.in_talent_pool = true)
               )
-            """.formatted(PgVectorSimilaritySql.CLAMPED_COSINE_SCORE);
+            """;
 
     private static final String COMPARE_ONE_SQL = ELIGIBLE_MATCHES_SELECT + "  AND ce.cv_id = :cvId\n";
 
@@ -80,8 +85,9 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
             LIMIT :candidateLimit
             """;
 
-    private static final String APPLICATION_SCORE_SQL = """
-            SELECT %s AS match_score,
+    private static final String APPLICATION_SCORE_SQL = "SELECT "
+            + PgVectorSimilaritySql.CLAMPED_COSINE_SCORE + """
+             AS match_score,
                    je.model_version,
                    GREATEST(ce.updated_at, je.updated_at) AS scored_at,
                    cv.extracted_text,
@@ -99,7 +105,7 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
             WHERE je.job_id = :jobId
               AND je.tenant_id = :tenantId
               AND ce.cv_id = :cvId
-            """.formatted(PgVectorSimilaritySql.CLAMPED_COSINE_SCORE);
+            """;
 
     private static final Comparator<CvJobMatchResponse> HYBRID_RANK = Comparator
             .comparingDouble(CvJobMatchResponse::score).reversed()

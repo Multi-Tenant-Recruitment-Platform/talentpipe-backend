@@ -178,18 +178,17 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(listRows.get(0))
                 .containsEntry("applicationId", strongAppId.toString())
                 .containsEntry("score", 78)
-                .containsEntry("semanticMatch", 60);
-        assertThat(listRows.get(0).get("matchedSkills"))
-                .isEqualTo(List.of("Java", "Spring Boot", "Docker", "AWS", "Kubernetes"));
-        assertThat(listRows.get(0).get("missingSkills")).isEqualTo(List.of());
+                .containsEntry("semanticMatch", 60)
+                .containsEntry("matchedSkills", List.of("Java", "Spring Boot", "Docker", "AWS", "Kubernetes"))
+                .containsEntry("missingSkills", List.of());
 
         // Partial: 0.55*60 + 0.30*50 + 0.15*0 = 48
         assertThat(listRows.get(1))
                 .containsEntry("applicationId", partialAppId.toString())
                 .containsEntry("score", 48)
-                .containsEntry("semanticMatch", 60);
-        assertThat(listRows.get(1).get("matchedSkills")).isEqualTo(List.of("Java", "Spring Boot"));
-        assertThat(listRows.get(1).get("missingSkills")).isEqualTo(List.of("Docker", "AWS", "Kubernetes"));
+                .containsEntry("semanticMatch", 60)
+                .containsEntry("matchedSkills", List.of("Java", "Spring Boot"))
+                .containsEntry("missingSkills", List.of("Docker", "AWS", "Kubernetes"));
 
         // Review panel and pipeline board read the exact same stored score.
         @SuppressWarnings("unchecked")
@@ -204,12 +203,12 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                         .getBody().get("cards"));
         assertThat(cards.get(0))
                 .containsEntry("applicationId", strongAppId.toString())
-                .containsEntry("score", 78);
-        assertThat(cards.get(0).get("semanticMatch")).isEqualTo(60);
+                .containsEntry("score", 78)
+                .containsEntry("semanticMatch", 60);
         assertThat(cards.get(1))
                 .containsEntry("applicationId", partialAppId.toString())
-                .containsEntry("score", 48);
-        assertThat(cards.get(1).get("semanticMatch")).isEqualTo(60);
+                .containsEntry("score", 48)
+                .containsEntry("semanticMatch", 60);
     }
 
     @Test

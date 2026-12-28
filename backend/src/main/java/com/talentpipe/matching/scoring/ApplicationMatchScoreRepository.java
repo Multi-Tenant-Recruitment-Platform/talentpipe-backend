@@ -41,7 +41,8 @@ public class ApplicationMatchScoreRepository {
                    a.tenant_id,
                    a.job_id,
                    a.cv_id,
-                   %s AS raw_score,
+            """ + PgVectorSimilaritySql.CLAMPED_COSINE_SCORE + """
+             AS raw_score,
                    je.model_version,
                    GREATEST(ce.updated_at, je.updated_at) AS scored_at,
                    cv.extracted_text,
@@ -60,7 +61,7 @@ public class ApplicationMatchScoreRepository {
              AND ce.model_version = je.model_version
             JOIN candidate_cvs cv
               ON cv.id = a.cv_id
-            """.formatted(PgVectorSimilaritySql.CLAMPED_COSINE_SCORE);
+            """;
 
     private static final String SELECT_BY_CV_SQL =
             SCORE_CANDIDATE_SELECT + "WHERE a.cv_id = :cvId\n";

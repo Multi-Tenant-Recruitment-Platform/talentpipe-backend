@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -146,7 +147,7 @@ class EmbeddingPlumbingTest {
         when(scoreRepo.recomputeMissing(200)).thenReturn(200, 17);
         ApplicationMatchScoreBackfill scoreBackfill = new ApplicationMatchScoreBackfill(scoreRepo);
         scoreBackfill.run(new DefaultApplicationArguments());
-        verify(scoreRepo, org.mockito.Mockito.times(2)).recomputeMissing(200);
+        verify(scoreRepo, times(2)).recomputeMissing(200);
 
         CvEmbeddingRepository cvEmbedRepo = mock(CvEmbeddingRepository.class);
         CvEmbeddingTarget cvTarget = mock(CvEmbeddingTarget.class);
