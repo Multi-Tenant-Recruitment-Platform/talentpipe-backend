@@ -315,7 +315,9 @@ the very next call.
 
 ### Match scores
 
-An application's score is stored in `application_match_scores` (`V38`) whenever its CV embedding, vacancy embedding, vacancy skills, or application is created/updated. It combines calibrated `pgvector` cosine similarity (`0.55`, stretching `0.75–0.91` to `0–100` for `gemini-embedding-001`) with deterministic whole-token skill coverage (`0.30` core, `0.15` preferred), renormalized when optional buckets or CV text are missing, rounded `HALF_UP`.
+An application's score is stored in `application_match_scores` (`V39`) whenever its CV embedding, vacancy embedding, vacancy skills, or application is created/updated. On startup, `ApplicationMatchScoreBackfill` automatically backfills any missing or stale rows in batches of `200` until none remain (no `AI_EMBEDDING_BACKFILL` flag or embedding client required; zero AI calls). It combines calibrated `pgvector` cosine similarity (`0.55`, stretching `0.75–0.91` to `0–100` for `gemini-embedding-001`) with deterministic whole-token skill coverage (`0.30` core, `0.15` preferred), renormalized when optional buckets or CV text are missing, rounded `HALF_UP`.
+
+The `0.75–0.91` calibration bounds came from measuring `165` IT×IT pairs (`11` IT demo CVs × `15` published IT vacancies) on `gemini-embedding-001` (`min = 0.7544`, `p25 = 0.7874`, `median = 0.8007`, `p75 = 0.8180`, `max = 0.9073`).
 
 The applicants dashboard (`/applicants`), review panel (`/review`), pipeline board (`/board`), and Overview (`/overview` `topCandidates`) all read this same stored row, so scores always match across every screen and sorting/paging stays 100% in SQL. It is `PENDING` while either embedding is missing. In `/review`, `score.outcome` says which band of the vacancy's thresholds the score falls in (defaults: `80` auto, `70` manual); it is advice only.
 

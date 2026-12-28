@@ -18,6 +18,15 @@ class SkillCoverageScorerTest {
         "Kubernetes, Deployed services to K8s clusters, true",
         "Next.js, Built frontend using NextJS and Tailwind, true",
         "Node.js, Backend services in NodeJS, true",
+        "Node.js, Built APIs with Node and Express, true",
+        "Spring Boot, Microservices in SpringBoot and Docker, true",
+        "Java, Strong Java8 and Python3 skills, true",
+        "Python, Strong Java8 and Python3 skills, true",
+        "Go, Ready to go the extra mile for users, false",
+        "Go, Backend microservices in Go and Docker, true",
+        "Go, Built services using Golang, true",
+        "R, Worked in the R&D engineering team, false",
+        "R, Statistical modeling with R and Python, true",
         "CI/CD, Automated pipelines with CICD workflows, true",
         "AWS, Hosted on Amazon Web Services EC2, true",
         "GCP, Deployed on Google Cloud Platform, true",
@@ -31,7 +40,8 @@ class SkillCoverageScorerTest {
         "Git, Managed repositories on GitHub, false",
         "C++, Built high-frequency engine in C++20? C++ experience, true",
         "C#, Enterprise APIs with C# and .NET 8, true",
-        ".NET, Enterprise APIs with C# and .NET 8, true"
+        ".NET, Enterprise APIs with C# and .NET 8, true",
+        ".NET, Built ASP.NET Core web APIs, true"
     })
     void evaluate_handlesAliasesBoundariesAndSymbols(String requiredSkill, String cvText, boolean expectedMatch) {
         JobSkillProfile profile = new JobSkillProfile(List.of(requiredSkill), List.of(), List.of());
@@ -62,6 +72,21 @@ class SkillCoverageScorerTest {
         assertThat(result.preferredCoverage()).isEqualTo(0.5);
         assertThat(result.matchedSkills()).containsExactly("Java", "AWS", "Kubernetes");
         assertThat(result.missingSkills()).containsExactly("Docker", "Terraform");
+    }
+
+    @Test
+    void evaluate_deduplicatesAliasGroupsAsOneSkill() {
+        JobSkillProfile profile = new JobSkillProfile(
+                List.of("Postgres", "PostgreSQL", "Docker"),
+                List.of("psql"),
+                List.of("k8s", "Kubernetes"));
+
+        SkillCoverageResult result = scorer.evaluate("Used Postgres, Docker, and Kubernetes.", profile);
+
+        assertThat(result.coreCoverage()).isEqualTo(1.0);
+        assertThat(result.preferredCoverage()).isEqualTo(1.0);
+        assertThat(result.matchedSkills()).containsExactly("Postgres", "Docker", "k8s");
+        assertThat(result.missingSkills()).isEmpty();
     }
 
     @Test

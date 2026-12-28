@@ -120,6 +120,8 @@ talentpipe:
   matching:
     calibration:
       bounds:
+        # Derived from 165 ITxIT pairs (11 IT demo CVs x 15 published IT jobs, gemini-embedding-001):
+        # min=0.7544, p25=0.7874, median=0.8007, p75=0.8180, max=0.9073.
         "[gemini-embedding-001]":
           floor: ${MATCH_GEMINI_FLOOR:0.75}
           ceiling: ${MATCH_GEMINI_CEILING:0.91}

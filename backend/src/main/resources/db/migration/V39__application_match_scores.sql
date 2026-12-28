@@ -1,5 +1,5 @@
 -- ---------------------------------------------------------------------------
--- V36: Stored hybrid match scores per application.
+-- V39: Stored hybrid match scores per application.
 --
 -- Keeps ApplicantQueryService sorting/paging 100% in SQL and guarantees the
 -- applicants list, applicant review panel, and pipeline board show the exact

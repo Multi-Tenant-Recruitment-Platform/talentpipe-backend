@@ -260,7 +260,13 @@ The first deploy must wait for the Terraform apply and the Gemini secret; withou
   LIMIT 10;
   ```
 
-  A fresh staging stack applies the full migration chain through V35, including V31 (`auto advanced applicants at interview`), V32 (`interview scorecards`), V33 (`application rejected notification type`), V34 (`cv and job embeddings`) and V35 (`drop application_scores`); every migration in `backend/src/main/resources/db/migration` must appear in the table with `success = true`.
+  A fresh staging stack applies the full migration chain through V39, including V31 (`auto advanced applicants at interview`), V32 (`interview scorecards`), V33 (`application rejected notification type`), V34 (`cv and job embeddings`), V35 (`drop application_scores`), V36 (`interviews`), V37 (`interview feedback`), and V39 (`application_match_scores`); every migration in `backend/src/main/resources/db/migration` must appear in the table with `success = true`.
+
+- **Hybrid match score backfill (automatic on startup):** `ApplicationMatchScoreBackfill` runs on every startup (no `AI_EMBEDDING_BACKFILL` flag and no embedding client needed; zero AI calls) and fills missing or outdated `application_match_scores` rows in batches of `200` until none are left. After deploy, confirm in logs (`Hybrid match score backfill completed: ...`) and check:
+
+  ```sql
+  SELECT count(*) FROM application_match_scores;
+  ```
 
 - **Match scores saved as embeddings:** with the Gemini key in place, publish a vacancy and upload or apply with a CV using a real candidate account. Wait a few seconds, then check RDS (as the database owner, since `job_embeddings` has tenant RLS):
 

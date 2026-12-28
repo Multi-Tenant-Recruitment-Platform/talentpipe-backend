@@ -33,6 +33,7 @@ import com.talentpipe.job.embedding.JobEmbeddingRepository.VacancyKey;
 import com.talentpipe.job.embedding.JobEmbeddingTarget;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.event.VacancyPublishedOrUpdatedEvent;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreBackfill;
 import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
 import org.springframework.context.ApplicationEventPublisher;
 import com.talentpipe.job.repository.JobVacancyRepository;
@@ -127,8 +128,7 @@ class EmbeddingPlumbingTest {
     void backfillRunnerAndSources_skipWithoutClientAndSyncMissing() {
         ObjectProvider<EmbeddingClient> emptyProvider = mock(ObjectProvider.class);
         EmbeddingBackfillSource source = mock(EmbeddingBackfillSource.class);
-        ApplicationMatchScoreRepository scoreRepo = mock(ApplicationMatchScoreRepository.class);
-        new PendingEmbeddingBackfill(emptyProvider, List.of(source), scoreRepo)
+        new PendingEmbeddingBackfill(emptyProvider, List.of(source))
                 .run(new DefaultApplicationArguments());
         verify(source, never()).backfillMissing(any(), eq(500));
 
@@ -138,10 +138,15 @@ class EmbeddingPlumbingTest {
         when(provider.getIfAvailable()).thenReturn(client);
         when(source.sourceName()).thenReturn("CV");
         when(source.backfillMissing(MODEL, 500)).thenReturn(1);
-        new PendingEmbeddingBackfill(provider, List.of(source), scoreRepo)
+        new PendingEmbeddingBackfill(provider, List.of(source))
                 .run(new DefaultApplicationArguments());
         verify(source).backfillMissing(MODEL, 500);
-        verify(scoreRepo).recomputeMissing(500);
+
+        ApplicationMatchScoreRepository scoreRepo = mock(ApplicationMatchScoreRepository.class);
+        when(scoreRepo.recomputeMissing(200)).thenReturn(200, 17);
+        ApplicationMatchScoreBackfill scoreBackfill = new ApplicationMatchScoreBackfill(scoreRepo);
+        scoreBackfill.run(new DefaultApplicationArguments());
+        verify(scoreRepo, org.mockito.Mockito.times(2)).recomputeMissing(200);
 
         CvEmbeddingRepository cvEmbedRepo = mock(CvEmbeddingRepository.class);
         CvEmbeddingTarget cvTarget = mock(CvEmbeddingTarget.class);

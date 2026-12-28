@@ -17,7 +17,11 @@ import org.springframework.stereotype.Component;
 public class SkillCoverageScorer {
 
     private static final String TOKEN_BEFORE = "(?<![a-z0-9+#])";
-    private static final String TOKEN_AFTER = "(?![a-z0-9+#])";
+    // Allow trailing digits so Java8 / Python3 / C++20 match their base skill names.
+    private static final String TOKEN_AFTER = "(?![a-z+#])";
+    private static final Map<String, Pattern> CASE_SENSITIVE_PATTERNS = Map.of(
+            "go", Pattern.compile("(?<![A-Za-z0-9+#])(?:Go|GO)(?![A-Za-z+#])"),
+            "r", Pattern.compile("(?<![A-Za-z0-9+#&])R(?![A-Za-z+#&])"));
 
     private final SkillAliasCatalog aliasCatalog;
     private final ConcurrentHashMap<String, Pattern> patternCache = new ConcurrentHashMap<>();
@@ -46,12 +50,13 @@ public class SkillCoverageScorer {
         }
         List<String> matched = new ArrayList<>();
         List<String> missing = new ArrayList<>();
-        Double coreRatio = scoreBucket(normalizedCv, core, matched, missing);
-        Double preferredRatio = scoreBucket(normalizedCv, preferred, matched, missing);
+        Double coreRatio = scoreBucket(cvText, normalizedCv, core, matched, missing);
+        Double preferredRatio = scoreBucket(cvText, normalizedCv, preferred, matched, missing);
         return new SkillCoverageResult(coreRatio, preferredRatio, matched, missing);
     }
 
-    private Double scoreBucket(String normalizedCv,
+    private Double scoreBucket(String rawCv,
+                               String normalizedCv,
                                Map<String, String> bucket,
                                List<String> matched,
                                List<String> missing) {
@@ -60,7 +65,7 @@ public class SkillCoverageScorer {
         }
         int hits = 0;
         for (Map.Entry<String, String> entry : bucket.entrySet()) {
-            if (matchesAnyAlias(normalizedCv, entry.getKey())) {
+            if (matchesAnyAlias(rawCv, normalizedCv, entry.getKey())) {
                 matched.add(entry.getValue());
                 hits++;
             } else {
@@ -70,9 +75,16 @@ public class SkillCoverageScorer {
         return (double) hits / bucket.size();
     }
 
-    private boolean matchesAnyAlias(String normalizedCv, String normalizedSkill) {
-        Set<String> aliases = aliasCatalog.aliasesOf(normalizedSkill);
+    private boolean matchesAnyAlias(String rawCv, String normalizedCv, String canonicalSkill) {
+        Set<String> aliases = aliasCatalog.aliasesOf(canonicalSkill);
         for (String alias : aliases) {
+            Pattern caseSensitive = CASE_SENSITIVE_PATTERNS.get(alias);
+            if (caseSensitive != null) {
+                if (caseSensitive.matcher(rawCv).find()) {
+                    return true;
+                }
+                continue;
+            }
             Pattern pattern = patternCache.computeIfAbsent(alias, SkillCoverageScorer::compileTokenPattern);
             if (pattern.matcher(normalizedCv).find()) {
                 return true;
@@ -86,7 +98,7 @@ public class SkillCoverageScorer {
     }
 
     @SafeVarargs
-    private static Map<String, String> deduplicate(Set<String> excluded, List<String>... sources) {
+    private Map<String, String> deduplicate(Set<String> excluded, List<String>... sources) {
         Map<String, String> result = new LinkedHashMap<>();
         for (List<String> source : sources) {
             addUnique(result, excluded, source);
@@ -94,13 +106,17 @@ public class SkillCoverageScorer {
         return result;
     }
 
-    private static void addUnique(Map<String, String> target, Set<String> excluded, List<String> source) {
+    private void addUnique(Map<String, String> target, Set<String> excluded, List<String> source) {
         for (String raw : source) {
             if (raw == null || raw.isBlank()) {
                 continue;
             }
-            String key = SkillTextNormalizer.normalize(raw);
-            if (!key.isEmpty() && !excluded.contains(key)) {
+            String normalized = SkillTextNormalizer.normalize(raw);
+            if (normalized.isEmpty()) {
+                continue;
+            }
+            String key = aliasCatalog.canonicalKeyOf(normalized);
+            if (!excluded.contains(key)) {
                 target.putIfAbsent(key, raw.trim());
             }
         }
