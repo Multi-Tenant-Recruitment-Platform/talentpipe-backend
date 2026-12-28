@@ -32,7 +32,7 @@ class DocxXmlCollector:
         """Return ordered text lines from all visible resume regions without duplicates."""
         lines: list[str] = []
         seen_header_footer: set[str] = set()
-        seen_elements: set[int] = set()
+        seen_elements: set[object] = set()
         odd_and_even = bool(getattr(document.settings, "odd_and_even_pages_header_footer", False))
 
         for section in document.sections:
@@ -84,22 +84,21 @@ class DocxXmlCollector:
         return parts
 
     def _collect_unique_lines(
-        self, root_element, seen_lines: set[str], seen_elements: set[int], out: list[str]
+        self, root_element, seen_lines: set[str], seen_elements: set[object], out: list[str]
     ) -> None:
         for line in self._walk_children(root_element, seen_elements):
             if line not in seen_lines:
                 seen_lines.add(line)
                 out.append(line)
 
-    def _walk_children(self, parent, seen_elements: set[int]) -> Iterable[str]:
+    def _walk_children(self, parent, seen_elements: set[object]) -> Iterable[str]:
         for child in parent:
             yield from self._walk_node(child, seen_elements)
 
-    def _walk_node(self, node, seen_elements: set[int]) -> Iterable[str]:
-        node_id = id(node)
-        if node_id in seen_elements:
+    def _walk_node(self, node, seen_elements: set[object]) -> Iterable[str]:
+        if node in seen_elements:
             return
-        seen_elements.add(node_id)
+        seen_elements.add(node)
 
         tag = node.tag
         if tag == _W_P:
@@ -121,7 +120,9 @@ class DocxXmlCollector:
         else:
             yield from self._walk_children(node, seen_elements)
 
-    def _extract_embedded_textboxes(self, paragraph_node, seen_elements: set[int]) -> Iterable[str]:
+    def _extract_embedded_textboxes(
+        self, paragraph_node, seen_elements: set[object]
+    ) -> Iterable[str]:
         for child in paragraph_node:
             if child.tag == _MC_ALT_CONTENT:
                 yield from self._extract_alternate_content(child, seen_elements)
@@ -130,21 +131,21 @@ class DocxXmlCollector:
             elif child.tag != _W_P:
                 yield from self._extract_embedded_textboxes(child, seen_elements)
 
-    def _extract_alternate_content(self, node, seen_elements: set[int]) -> Iterable[str]:
+    def _extract_alternate_content(self, node, seen_elements: set[object]) -> Iterable[str]:
         """Prefer mc:Choice over mc:Fallback so Word text boxes are never extracted twice."""
         choice = node.find(_MC_CHOICE)
         target = choice if choice is not None else node.find(_MC_FALLBACK)
         if target is not None:
             yield from self._walk_children(target, seen_elements)
 
-    def _extract_table(self, table_node, seen_elements: set[int]) -> Iterable[str]:
+    def _extract_table(self, table_node, seen_elements: set[object]) -> Iterable[str]:
         for row in table_node.findall(_W_TR):
             row_cells: list[str] = []
             nested_lines: list[str] = []
             for tc in row.findall(_W_TC):
-                if id(tc) in seen_elements:
+                if tc in seen_elements:
                     continue
-                seen_elements.add(id(tc))
+                seen_elements.add(tc)
                 cell_parts: list[str] = []
                 for child in tc:
                     if child.tag == _W_TBL:

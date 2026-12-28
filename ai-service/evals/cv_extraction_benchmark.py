@@ -12,7 +12,6 @@ import io
 import json
 import re
 import time
-import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -148,31 +147,35 @@ def _build_hybrid_image_pdf() -> bytes:
 
 
 def _build_hyperlinked_docx() -> bytes:
+    document = docx.Document()
+    document.add_paragraph("Kasun Silva")
+    document.add_paragraph("Senior Backend Engineer with 6 years Java Spring Boot")
+    r_id_1 = document.part.relate_to(
+        "https://linkedin.com/in/kasun-dev", _HYPERLINK_REL, is_external=True
+    )
+    r_id_2 = document.part.relate_to(
+        "mailto:kasun@example.com", _HYPERLINK_REL, is_external=True
+    )
+    from lxml import etree
+
+    ns_w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    ns_r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    document.element.body.append(
+        etree.fromstring(
+            f'<w:p xmlns:w="{ns_w}" xmlns:r="{ns_r}">'
+            f'<w:hyperlink r:id="{r_id_1}"><w:r><w:t>LinkedIn Profile</w:t></w:r></w:hyperlink>'
+            "</w:p>"
+        )
+    )
+    document.element.body.append(
+        etree.fromstring(
+            f'<w:p xmlns:w="{ns_w}" xmlns:r="{ns_r}">'
+            f'<w:hyperlink r:id="{r_id_2}"><w:r><w:t>kasun@example.com</w:t></w:r></w:hyperlink>'
+            "</w:p>"
+        )
+    )
     buf = io.BytesIO()
-    rels_xml = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        f'<Relationship Id="rId1" Type="{_HYPERLINK_REL}" '
-        'Target="https://linkedin.com/in/kasun-dev" TargetMode="External"/>'
-        f'<Relationship Id="rId2" Type="{_HYPERLINK_REL}" '
-        'Target="mailto:kasun@example.com" TargetMode="External"/>'
-        "</Relationships>"
-    )
-    document_xml = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        "<w:body>"
-        "<w:p><w:r><w:t>Kasun Silva</w:t></w:r></w:p>"
-        "<w:p><w:r><w:t>Senior Backend Engineer with 6 years Java Spring Boot</w:t></w:r></w:p>"
-        '<w:p><w:hyperlink r:id="rId1"><w:r><w:t>LinkedIn Profile</w:t></w:r></w:hyperlink></w:p>'
-        '<w:p><w:hyperlink r:id="rId2"><w:r><w:t>kasun@example.com</w:t></w:r></w:hyperlink></w:p>'
-        "</w:body></w:document>"
-    )
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", "<Types/>")
-        zf.writestr("word/document.xml", document_xml)
-        zf.writestr("word/_rels/document.xml.rels", rels_xml)
+    document.save(buf)
     return buf.getvalue()
 
 

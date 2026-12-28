@@ -1,5 +1,4 @@
 import io
-import zipfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -32,14 +31,6 @@ _HYPERLINK_REL = (
 _TEMPLATE_REL = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate"
 )
-
-
-def _zip_of(entries: dict[str, str]) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, text in entries.items():
-            archive.writestr(name, text.encode())
-    return buf.getvalue()
 
 
 def _rels_xml(rel_type: str, target: str, target_mode: str = "External") -> bytes:
@@ -136,22 +127,14 @@ def test_docx_extractor_accepts_hyperlinks_and_extracts_sdts_textboxes_nested_ta
 
 
 def test_docx_extractor_allows_safe_external_hyperlink_rels():
-    data = _zip_of(
-        {
-            "[Content_Types].xml": "<Types/>",
-            "word/document.xml": (
-                "<w:document "
-                'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-                "<w:body><w:p><w:r><w:t>"
-                "Senior Java Engineer with Spring Boot experience"
-                "</w:t></w:r></w:p></w:body></w:document>"
-            ),
-            "word/_rels/document.xml.rels": _rels_xml(
-                _HYPERLINK_REL, "https://github.com/example"
-            ).decode(),
-        }
-    )
-    result = DocxExtractor(CvTextNormalizer()).extract(data)
+    document = docx.Document()
+    document.add_paragraph("Senior Java Engineer with Spring Boot experience")
+    document.part.relate_to("https://github.com/example", _HYPERLINK_REL, is_external=True)
+    document.part.relate_to("mailto:kasun@example.com", _HYPERLINK_REL, is_external=True)
+    buf = io.BytesIO()
+    document.save(buf)
+
+    result = DocxExtractor(CvTextNormalizer()).extract(buf.getvalue())
     assert "Senior Java Engineer" in result.extracted_text
 
 
