@@ -58,10 +58,19 @@ public class RestEmbeddingClient implements EmbeddingClient {
 
     private EmbeddingResult toEmbeddingResult(EmbeddingResponsePayload response) {
         try {
+            validateReportedDimensions(response.dimensions());
             EmbeddingVector vector = EmbeddingVector.of(response.embedding(), embeddingProperties.dimensions());
             return new EmbeddingResult(vector, response.modelVersion());
         } catch (IllegalArgumentException | NullPointerException ex) {
             throw new EmbeddingUnavailableException("AI embedding service returned an invalid vector", ex);
+        }
+    }
+
+    private void validateReportedDimensions(int reportedDimensions) {
+        if (reportedDimensions != embeddingProperties.dimensions()) {
+            throw new IllegalArgumentException(
+                    "Response dimensions " + reportedDimensions
+                            + " did not match expected " + embeddingProperties.dimensions());
         }
     }
 }

@@ -30,6 +30,7 @@ import com.talentpipe.security.Permission;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -255,8 +256,11 @@ public class ApplicationService {
     }
 
     private ApplicationResponse toResponse(Application application, String jobTitle) {
+        JobStage stage = history.currentStageOf(application).orElse(null);
         return new ApplicationResponse(application.getId(), application.getJobId(), application.getCandidateId(),
                 application.getTenantId(), jobTitle, application.getStatus().name(),
-                application.getCreatedAt(), application.getUpdatedAt(), application.getWithdrawnAt());
+                application.getCreatedAt(), application.getUpdatedAt(), application.getWithdrawnAt(),
+                application.getCurrentStageId(), stage == null ? null : stage.getName(),
+                stage == null ? null : stage.getStageType().name());
     }
 }
