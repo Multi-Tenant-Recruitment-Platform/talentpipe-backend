@@ -52,27 +52,32 @@ Both work without a token and only return `UP` or `DOWN`. Nothing else under `/a
 ```
                       viewers (HTTPS only)
                               |
+                     +--------v---------+
+                     |    AWS WAF       |  managed rules + per-IP rate limit
+                     +--------+---------+
+                              |
                  +------------v-------------+
-                 |  CloudFront (global)     |   TLS, HTTP/2 and 3, security headers
+                 |  CloudFront (global)     |   TLS, HTTP/2 and 3, CSP + security headers
                  |                          |
-                 |  /api/*   ---------------+--> VPC origin ----+
-                 |  /media/* --> S3 media   |   (logos, covers, |
-                 |  /*       --> S3 SPA     |    photos only)   |
+                 |  /api/*   ---------------+--> internal ALB --> ECS Fargate task
+                 |  /media/* --> S3 media   |     (no public IP)   backend + AI sidecar
+                 |  /*       --> S3 SPA     |                       |       (loopback)
                  +--------------------------+                   |
                                                                 |
   VPC 10.40.0.0/16, 2 Availability Zones                        |
   +-------------------------------------------------------------|-----+
   |  public subnets:  NAT gateway (outbound only)               |     |
   |                                                             v     |
-  |  app subnets:     internal load balancer --> ECS Fargate tasks    |
-  |                   (no public address)        backend, 2-4 tasks   |
-  |                                                     |   |         |
-  |  data subnets:    RDS PostgreSQL 15 <---------------+   +--> S3 media
-  |                   (no route out of the VPC)               (gateway endpoint)
+  |  app subnets:     internal ALB --> ECS Fargate tasks              |
+  |                   (no public address)  backend + AI sidecar, 2-4 |
+  |                                                     |             |
+  |  data subnets:    RDS PostgreSQL 15 (Multi-AZ) <-----+   +--> S3 media
+  |                   (no route out of the VPC)               (logos/covers public;
+  |                                                            candidate photos/CVs private)
   +-------------------------------------------------------------------+
 
-  Secrets Manager: DB password, JWT key, Resend key    ECR: backend images
-  CloudWatch: logs, alarms -> SNS -> email             GitHub Actions: OIDC deploy roles
+  Secrets Manager: DB password, JWT key, Resend key, Gemini key     ECR: backend + AI images
+  CloudWatch: logs, alarms -> SNS -> email                          GitHub Actions: OIDC deploy roles
 ```
 
 CloudFront is the only public part. The load balancer is internal and CloudFront reaches it through a VPC origin. The tasks and the database have no public IPs, and the database subnets have no route out of the VPC. Each security group only lets in traffic from the layer in front of it.
@@ -95,11 +100,9 @@ CloudFront is the only public part. The load balancer is internal and CloudFront
 
 ### Cost
 
-Roughly US$110-140 a month at low traffic in `ap-south-1` with the defaults. That's an estimate, so check the [AWS Pricing Calculator](https://calculator.aws/) before relying on it.
+Roughly **US$135-180 a month** at low traffic in `ap-south-1` with the production defaults (including the WAF and the Multi-AZ standby database, and running the backend and AI sidecar together in 2 tasks). Staging with one task and single-AZ RDS is roughly **US$70-95 a month**. These are estimates; check the [AWS Pricing Calculator](https://calculator.aws/) before relying on them. Item-by-item breakdown and cost levers are in [RUNBOOK.md](RUNBOOK.md#6-monthly-cost-estimate).
 
-Most of it is the NAT gateway (about 35%), Fargate (about 25%, two 0.5 vCPU / 1 GiB tasks on Graviton), the load balancer (about 20%) and RDS (about 15%, `db.t4g.micro` with 20 GiB). CloudFront, Secrets Manager, CloudWatch and S3 make up the rest and grow with traffic.
-
-The settings that change the bill the most are `db_multi_az` (adds a standby database, roughly doubling its cost), `single_nat_gateway = false` (one NAT gateway per AZ) and `backend_min_count`.
+The settings that change the bill the most are `db_multi_az` (adds a standby database, roughly doubling RDS cost), `single_nat_gateway = false` (one NAT gateway per AZ), `backend_min_count` and `waf_rate_limit`/WAF requests. `staging.tfvars.example` keeps staging small (`backend_min_count = 1`, `db_multi_az = false`).
 
 ### First-time setup
 
