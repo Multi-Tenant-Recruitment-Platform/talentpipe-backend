@@ -38,7 +38,7 @@ def _zip_of(entries: dict[str, str]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, text in entries.items():
-            archive.writestr(name, text.encode("utf-8"))
+            archive.writestr(name, text.encode())
     return buf.getvalue()
 
 
@@ -48,7 +48,7 @@ def _rels_xml(rel_type: str, target: str, target_mode: str = "External") -> byte
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         f'<Relationship Id="rId1" Type="{rel_type}" Target="{target}" TargetMode="{target_mode}"/>'
         "</Relationships>"
-    ).encode("utf-8")
+    ).encode()
 
 
 @pytest.mark.parametrize(
@@ -148,7 +148,7 @@ def test_docx_extractor_allows_safe_external_hyperlink_rels():
             ),
             "word/_rels/document.xml.rels": _rels_xml(
                 _HYPERLINK_REL, "https://github.com/example"
-            ).decode("utf-8"),
+            ).decode(),
         }
     )
     result = DocxExtractor(CvTextNormalizer()).extract(data)

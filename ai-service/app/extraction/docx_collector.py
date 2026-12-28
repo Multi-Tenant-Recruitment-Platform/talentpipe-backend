@@ -1,3 +1,4 @@
+import contextlib
 import io
 import zipfile
 from collections.abc import Iterable
@@ -49,17 +50,17 @@ class DocxXmlCollector:
     @staticmethod
     def read_page_count(data: bytes, fallback_sections: int) -> tuple[int, bool]:
         """Read cached page count from docProps/app.xml; return (count, is_estimated)."""
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                if "docProps/app.xml" in archive.namelist():
-                    root = ET.fromstring(archive.read("docProps/app.xml"))
-                    for elem in root.iter():
-                        if elem.tag.rsplit("}", 1)[-1] == "Pages" and elem.text:
-                            parsed = int(elem.text.strip())
-                            if parsed > 0:
-                                return parsed, False
-        except (zipfile.BadZipFile, ET.ParseError, ValueError):
-            pass
+        with (
+            contextlib.suppress(zipfile.BadZipFile, ET.ParseError, ValueError),
+            zipfile.ZipFile(io.BytesIO(data)) as archive,
+        ):
+            if "docProps/app.xml" in archive.namelist():
+                root = ET.fromstring(archive.read("docProps/app.xml"))
+                for elem in root.iter():
+                    if elem.tag.rsplit("}", 1)[-1] == "Pages" and elem.text:
+                        parsed = int(elem.text.strip())
+                        if parsed > 0:
+                            return parsed, False
         return max(fallback_sections, 1), True
 
     @staticmethod
