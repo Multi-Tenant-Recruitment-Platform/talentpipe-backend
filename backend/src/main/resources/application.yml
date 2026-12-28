@@ -116,6 +116,16 @@ talentpipe:
       dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:768}
       # Optional startup backfill for pre-V32 EXTRACTED CVs and PUBLISHED jobs.
       backfill: ${AI_EMBEDDING_BACKFILL:false}
+  matching:
+    calibration:
+      bounds:
+        "[gemini-embedding-001]":
+          floor: ${MATCH_GEMINI_FLOOR:0.75}
+          ceiling: ${MATCH_GEMINI_CEILING:0.91}
+      weights:
+        vector: ${MATCH_WEIGHT_VECTOR:0.55}
+        core: ${MATCH_WEIGHT_CORE:0.30}
+        preferred: ${MATCH_WEIGHT_PREFERRED:0.15}
 
 # Health probes only. Liveness answers "restart me?" and checks nothing
 # external, so a database outage never causes a restart loop. Readiness also
