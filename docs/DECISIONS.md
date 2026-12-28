@@ -656,6 +656,38 @@ original CV.
 
 ---
 
+## ADR-18 — What the Overview page counts
+
+**Date:** 2026-12-28 · **Status:** Accepted
+
+### Context
+
+The Overview page showed sample figures. Real ones need fixed definitions, or
+two numbers on the same page can disagree.
+
+### Decision
+
+- One read-only endpoint, `GET /overview`, in the `analytics` module. It owns no
+  tables and reuses the applicant list's visibility (ADR-11), blind-mode rule
+  (ADR-17) and score.
+- Applicant figures cover published vacancies. Stage names differ per vacancy,
+  so applicants are grouped by the four kinds of stage, and those counts add up
+  to the active applicants.
+- Job figures follow `jobs.view.all` and applicant figures
+  `applications.view.all`, because a role can hold one without the other.
+- No conversion rate, time to hire or offer acceptance: offers and hire dates
+  are not recorded, so any such figure would be a guess.
+- "Upcoming interviews" lists who is in an interview round and how long they
+  have waited. TalentPipe does not store interview dates yet.
+
+### Consequences
+
+- Once interviews can be scheduled, that list should show dates and sort by them.
+- Figures are read live on every request. If a company grows large enough for
+  that to be slow, index `application_stage_events (tenant_id, created_at)` first.
+
+---
+
 ## Standing conventions (not individually numbered)
 
 - **Deferred-work marker:** `// TODO(sprint2): ...` — grep for it at sprint

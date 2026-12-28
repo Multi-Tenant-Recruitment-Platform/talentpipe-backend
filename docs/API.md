@@ -82,6 +82,7 @@ needs a token of an active company user, whatever their role; a key such as
 | DELETE | `/applications/{applicationId}` | `CANDIDATE` | Withdraws an application and notifies the company's active members holding `applications.view.all` (by default Owners and Recruiters). Idempotent when already withdrawn. `422` once rejected. |
 | GET | `/applications/tenant` | company member | The company's applicants, newest first. With `applications.view.all`, all of them; otherwise only those to vacancies you work on (created, recruit for, manage, or are on the hiring team or an interview panel of). |
 | PATCH | `/applications/{applicationId}/status` | `applications.manage` | Body `{ status, version? }`. Allowed: `APPLIED` → `IN_REVIEW`, `SHORTLISTED`, `REJECTED`; `IN_REVIEW` → `SHORTLISTED`, `REJECTED`; `SHORTLISTED` → `IN_REVIEW`, `REJECTED`; `REJECTED` → `IN_REVIEW`, `SHORTLISTED`. Anything else, and any change to a withdrawn application, answers `422`. Asking for the current status changes nothing. `SHORTLISTED` moves the applicant to the first interview stage, unless they are already at an interview or beyond, and answers `422` `SCORECARD_REQUIRED` (with `details.stageId`) while that round has no scorecard; `REJECTED` emails the candidate. With `version` (from `/review`), a stale copy answers `409`. Without `applications.view.all`, only for applicants to vacancies you work on; any other applicant answers `404`, as if it did not exist. |
+| GET | `/overview` | company member | The Overview page's figures: open jobs, applicants per kind of stage, top candidates, people in interviews and recent activity — see [Overview](#overview). |
 | GET | `/applicants/vacancies` | company member | The vacancies whose applicants you may review, each with its counts. `status=published` (default) or `closed`; archived vacancies are never listed. |
 | GET | `/jobs/{id}/applicants` | member (`applications.view.all` or vacancy team) | One ranked, filtered page of the vacancy's applicants for the dashboard: `{ content: [{ applicationId, candidateName, email, appliedAt, score, scoreStatus, reviewStatus, currentStage }], page, size, totalElements, totalPages, counts, thresholds, blindMode, lastChangedAt }`. Query options: `band` (`all`, `auto`, `manual`, `pending`, `rejected`, `withdrawn`), `q` (name/email substring, ignored in blind mode), `sort` (`default`, `score`, `appliedAt`, `name`), `direction` (`asc`/`desc`), `page`, `size` (max 100). Effective blind mode (vacancy or company setting) shows `candidateName` as `Applicant #n` and `email` as `null` until the applicant reaches Onboard. `404` if the vacancy is outside the caller's scope; `400` for invalid query options. |
 | GET | `/jobs/{id}/applicants/summary` | company member | The same counts and when anything last changed; cheap, for polling. |
@@ -287,6 +288,22 @@ screening questions.
 
 Results are read live on every request — a publish, edit or close is visible on
 the very next call.
+
+### Overview
+
+`GET /overview` answers `{ scope, jobs, applicants, stages, topCandidates, interviews, activity }`.
+
+| Field | What it holds |
+|---|---|
+| `scope` | `{ allJobs, allApplicants }`: whether the figures are the whole company's. Jobs follow `jobs.view.all` and everything about applicants follows `applications.view.all`; without one, that part covers only the vacancies you work on. |
+| `jobs` | `{ open, drafts, total }`. `total` counts every status, so zero means none was ever created. |
+| `applicants` | `{ active, awaitingReview, inInterview, rejected, withdrawn }`, over published vacancies only. Active is neither rejected nor withdrawn; awaiting review is `PENDING_SCREENING` or `MANUAL_REVIEW`. |
+| `stages` | `[{ type, count }]`, always all four kinds in pipeline order. The counts add up to `applicants.active`; an application on no stage counts as `POST_APPLICATION`. |
+| `topCandidates` | Up to 5 `{ person, score, thresholds, appliedAt }`: the best match scores among applicants awaiting review. |
+| `interviews` | Up to 5 `{ person, stageName, interviewers, yours, since }`: who is in an interview round now, your own rounds first, then the longest waiting. There are no interview dates: scheduling is not stored. |
+| `activity` | The latest 8 `{ id, person, type, toStage, toStatus, actorName, origin, at }`, closed vacancies included. Reasons are never sent. |
+
+`person` is `{ applicationId, jobId, jobTitle, name, blind }`. While blind mode hides an applicant (until Onboard), `name` is "Applicant #n", the same number as on the applicant list.
 
 ### Match scores
 
