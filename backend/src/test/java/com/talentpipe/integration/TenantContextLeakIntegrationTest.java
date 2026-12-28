@@ -77,7 +77,7 @@ class TenantContextLeakIntegrationTest extends AbstractIntegrationTest {
 
         // Verify the admin's email first — unverified accounts get an
         // actionable 403 at login (PB-001), and we need a real session.
-        String verificationLink = emailCapture.lastVerificationLink();
+        String verificationLink = emailCapture.lastVerificationLinkFor("grace@probe.io");
         String rawToken = verificationLink.substring(verificationLink.indexOf("token=") + 6);
         rest.postForEntity("/api/v1/auth/verify-email", json(Map.of("token", rawToken)), String.class);
 

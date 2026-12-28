@@ -53,6 +53,14 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
                 WHERE (e.event_type = 'SUBMITTED') <> (e.created_at = a.created_at) OR e.created_at < a.created_at
                 """, Long.class)).as("events dated apart from their application").isZero();
 
+        // So do the notifications about them, and nobody's bell is full of old news.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM in_app_notifications", Long.class)).isPositive();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM in_app_notifications n JOIN applications a ON a.id = n.application_id
+                WHERE (n.type = 'NEW_APPLICATION' AND n.created_at <> a.created_at)
+                   OR (n.read_at IS NULL AND n.created_at < now() - interval '4 days')
+                """, Long.class)).as("notifications dated apart, or old and unread").isZero();
+
         // The Owner signs in the way the sign-in modal does (no workspace header).
         Map<String, Object> owner = signIn("dilini.wickramasinghe@lumora.test");
         assertThat((Map<String, Object>) owner.get("user"))

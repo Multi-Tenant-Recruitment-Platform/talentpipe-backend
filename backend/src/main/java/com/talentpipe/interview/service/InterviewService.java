@@ -41,6 +41,8 @@ import com.talentpipe.interview.entity.InterviewLocationType;
 import com.talentpipe.interview.entity.InterviewPanelMember;
 import com.talentpipe.interview.entity.InterviewResultOutcome;
 import com.talentpipe.interview.entity.InterviewStatus;
+import com.talentpipe.interview.event.InterviewChangedEvent;
+import com.talentpipe.interview.event.InterviewFeedbackSubmittedEvent;
 import com.talentpipe.interview.repository.InterviewFeedbackRepository;
 import com.talentpipe.interview.repository.InterviewFeedbackScoreRepository;
 import com.talentpipe.interview.repository.InterviewHistoryRepository;
@@ -88,6 +90,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -133,6 +136,7 @@ public class InterviewService {
     private final HtmlSanitizer htmlSanitizer;
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @SuppressWarnings("java:S107") // the scheduling and feedback read model touches these collaborators once each
     public InterviewService(InterviewRepository interviews,
@@ -154,7 +158,8 @@ public class InterviewService {
                             RejectionNotifier rejectionNotifier,
                             HtmlSanitizer htmlSanitizer,
                             NamedParameterJdbcTemplate jdbc,
-                            Clock clock) {
+                            Clock clock,
+                            ApplicationEventPublisher events) {
         this.interviews = interviews;
         this.panelMembers = panelMembers;
         this.histories = histories;
@@ -175,6 +180,7 @@ public class InterviewService {
         this.htmlSanitizer = htmlSanitizer;
         this.jdbc = jdbc;
         this.clock = clock;
+        this.events = events;
     }
 
     // --------------------------------------------------------------- writes
@@ -217,6 +223,7 @@ public class InterviewService {
         savePanel(interview, chosen);
         histories.save(new InterviewHistory(viewer.tenantId(), interview.getId(), InterviewAction.SCHEDULED,
                 actorId, Map.of(), stateOf(interview, chosen), now));
+        announce(interview, application, InterviewAction.SCHEDULED, List.of(), chosen, actorId);
         return describe(interview, viewer.userId());
     }
 
@@ -250,6 +257,8 @@ public class InterviewService {
         interviews.saveAndFlush(interview);
         histories.save(new InterviewHistory(viewer.tenantId(), interviewId, InterviewAction.RESCHEDULED,
                 actorId, previous, stateOf(interview, chosen), now));
+        announce(interview, requireApplication(interview.getApplicationId()), InterviewAction.RESCHEDULED,
+                beforePanel, chosen, actorId);
         return describe(interview, viewer.userId());
     }
 
@@ -269,6 +278,8 @@ public class InterviewService {
         interviews.saveAndFlush(interview);
         histories.save(new InterviewHistory(viewer.tenantId(), interviewId, InterviewAction.CANCELLED,
                 actorId, previous, stateOf(interview, panel), now));
+        announce(interview, requireApplication(interview.getApplicationId()), InterviewAction.CANCELLED,
+                panel, panel, actorId);
         return describe(interview, viewer.userId());
     }
 
@@ -310,6 +321,7 @@ public class InterviewService {
                     criterion.getName(), position, submitted.get(criterion.getId())));
         }
         feedbackScores.saveAllAndFlush(scoreRows);
+        events.publishEvent(new InterviewFeedbackSubmittedEvent(viewer.tenantId(), interviewId, actorId));
 
         int panelCount = panelMembers.findAllByInterviewIdOrderByAddedAtAscUserIdAsc(interviewId).size();
         int submittedCount = feedbacks.findAllByInterviewId(interviewId).size();
@@ -435,6 +447,12 @@ public class InterviewService {
     }
 
     // ------------------------------------------------------------- internals
+
+    private void announce(Interview interview, Application application, InterviewAction action,
+                          List<UUID> panelBefore, List<UUID> panel, UUID actorId) {
+        events.publishEvent(new InterviewChangedEvent(interview.getTenantId(), interview.getId(),
+                application.getId(), application.getCandidateId(), action, panelBefore, panel, actorId));
+    }
 
     private void finalizeResult(Interview interview, Application application, JobVacancy vacancy, JobStage round,
                                 UUID actorId, Instant now) {

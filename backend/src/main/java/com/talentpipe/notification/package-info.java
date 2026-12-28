@@ -1,7 +1,9 @@
 /**
- * Notification module — email/in-app notifications.
+ * Notification module: emails, and the in-app notifications behind the bell.
  *
- * <p>Placeholder only: implemented in a later sprint. Module boundary exists
- * from day one; modules communicate via services/DTOs, never entities.</p>
+ * <p>Emails: a module publishes {@code NotificationRequestedEvent} and the
+ * dispatcher sends it after commit. In-app notifications live in
+ * {@code notification.inapp}, which listens to what the other modules announce
+ * (ADR-19).</p>
  */
 package com.talentpipe.notification;

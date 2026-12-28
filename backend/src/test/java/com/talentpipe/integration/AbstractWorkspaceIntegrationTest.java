@@ -83,7 +83,7 @@ abstract class AbstractWorkspaceIntegrationTest extends AbstractIntegrationTest 
                 "admin", Map.of("firstName", "Ada", "lastName", "Lovelace",
                         "email", adminEmail, "password", PASSWORD)), null), String.class);
         rest.postForEntity("/api/v1/auth/verify-email",
-                json(Map.of("token", tokenIn(emailCapture.lastVerificationLink())), null), String.class);
+                json(Map.of("token", tokenIn(emailCapture.lastVerificationLinkFor(adminEmail))), null), String.class);
         emailCapture.clear();
 
         String token = login(subdomain, adminEmail);
