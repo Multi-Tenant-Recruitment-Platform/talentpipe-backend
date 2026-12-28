@@ -214,3 +214,32 @@ Validated on 2026-12-28 against the repository:
   sections 2–4 in a staging account, record timestamps/results, and update this
   section. Live AWS steps require the client AWS account, domain/certificate
   and secrets; they are intentionally deferred from local-only delivery.
+
+### Local browser QA (S10-QA1.3)
+
+On 2026-12-28 the combined Sprint 9/10 feature branches were exercised in real
+Chrome (Playwright) against a local backend (`demo` profile, stub embeddings)
+and the frontend production build served by `vite preview` with the strict SPA
+CSP. All 12 smoke groups passed with **no CSP violations**, no uncaught page
+errors and no 5xx responses:
+
+- public job board, keyword search, job advert, and strict-CSP rendering;
+- cookie auth: `refresh_token` is `HttpOnly; Secure; SameSite=Strict` scoped to
+  `/api/v1/auth`, absent from `localStorage`, survives page reload via
+  `POST /auth/refresh`, and is cleared by logout;
+- candidate profile photo upload/storage and reload: rendered only through the
+  authenticated `/candidates/me/photo` blob URL, with zero requests to the
+  removed public candidate media route;
+- platform admin `/platform`: company list, suspend and reactivate both require
+  a reason and update status;
+- recruiter dashboard, applicants list, review drawer, blob PDF CV iframe, and
+  interview scheduling (`POST /interviews` → 201);
+- multi-workspace login shows the workspace chooser (expected 409 from the
+  login probe).
+
+**Bug found and fixed:** React StrictMode's double startup effect fired two
+parallel `POST /auth/refresh` calls; because refresh tokens rotate, the second
+call spent an already-rotated cookie and signed the user out. Fixed by sharing a
+single-flight `refreshSession()` between the 401 interceptor and AuthContext
+startup restore (frontend commit `7fa5ca3`, PR #39), with a regression test for
+concurrent calls.
