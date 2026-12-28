@@ -1,14 +1,21 @@
 package com.talentpipe.application.entity;
 
+import com.talentpipe.application.event.CandidateStatusChangedEvent;
 import com.talentpipe.common.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.AfterDomainEventPublication;
+import org.springframework.data.domain.DomainEvents;
 
 @Entity
 @Table(name = "applications")
@@ -58,6 +65,10 @@ public class Application extends BaseEntity {
     @Column(name = "version", nullable = false)
     private long version;
 
+    /** Status changes not announced yet; see {@link #setStatus}. */
+    @Transient
+    private final List<Object> statusChanges = new ArrayList<>();
+
     protected Application() {
         // for JPA
     }
@@ -101,7 +112,7 @@ public class Application extends BaseEntity {
      * @param actorUserId the recruiter who decided; null for the candidate's own withdrawal
      */
     public void changeStatus(ApplicationStatus status, UUID actorUserId, Instant at) {
-        this.status = status;
+        setStatus(status);
         this.withdrawnAt = status == ApplicationStatus.WITHDRAWN ? at : null;
         ReviewStatus decided = switch (status) {
             case REJECTED -> ReviewStatus.REJECTED;
@@ -150,7 +161,7 @@ public class Application extends BaseEntity {
             throw new IllegalStateException("Only an applicant waiting for a decision can be sent to interview");
         }
         this.reviewStatus = ReviewStatus.ADVANCED_BY_RECRUITER;
-        this.status = ApplicationStatus.SHORTLISTED;
+        setStatus(ApplicationStatus.SHORTLISTED);
         if (interviewStageId != null) {
             this.currentStageId = interviewStageId;
         }
@@ -186,7 +197,7 @@ public class Application extends BaseEntity {
                 || reviewStatus == ReviewStatus.MANUAL_REVIEW
                 || reviewStatus == ReviewStatus.AUTO_ADVANCED)) {
             this.reviewStatus = ReviewStatus.ADVANCED_BY_RECRUITER;
-            this.status = ApplicationStatus.SHORTLISTED;
+            setStatus(ApplicationStatus.SHORTLISTED);
             this.decidedAt = at;
             this.decidedBy = actorUserId;
         }
@@ -208,14 +219,36 @@ public class Application extends BaseEntity {
             return false;
         }
         this.reviewStatus = verdict;
-        this.status = switch (verdict) {
+        setStatus(switch (verdict) {
             case MANUAL_REVIEW -> ApplicationStatus.IN_REVIEW;
             case REJECTED -> ApplicationStatus.REJECTED;
             default -> this.status;
-        };
+        });
         if (screeningStageId != null) {
             this.currentStageId = screeningStageId;
         }
         return true;
+    }
+
+    /**
+     * The only place the status changes, so that every feature that changes it
+     * announces it: saving the application publishes the event. Setting the
+     * status it already has announces nothing.
+     */
+    private void setStatus(ApplicationStatus next) {
+        if (status != next) {
+            this.status = next;
+            statusChanges.add(new CandidateStatusChangedEvent(getId(), tenantId, jobId, candidateId, next));
+        }
+    }
+
+    @DomainEvents
+    Collection<Object> statusChanges() {
+        return List.copyOf(statusChanges);
+    }
+
+    @AfterDomainEventPublication
+    void statusChangesPublished() {
+        statusChanges.clear();
     }
 }
