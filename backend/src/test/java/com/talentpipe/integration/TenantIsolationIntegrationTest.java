@@ -98,7 +98,7 @@ class TenantIsolationIntegrationTest extends AbstractIntegrationTest {
                 "/api/v1/auth/register", jsonEntity(body, null), String.class);
         assertThat(registered.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
-        String link = emailCapture.lastVerificationLink();
+        String link = emailCapture.lastVerificationLinkFor(email);
         rest.postForEntity("/api/v1/auth/verify-email",
                 jsonEntity(Map.of("token", link.substring(link.indexOf("token=") + 6)), null),
                 String.class);

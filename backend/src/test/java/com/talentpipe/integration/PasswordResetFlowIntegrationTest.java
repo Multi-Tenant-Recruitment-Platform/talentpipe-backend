@@ -55,7 +55,7 @@ class PasswordResetFlowIntegrationTest extends AbstractIntegrationTest {
                         "email", email, "password", password));
         rest.postForEntity("/api/v1/auth/register", jsonEntity(body, null), String.class);
 
-        String rawVerifyToken = extractToken(emailCapture.lastVerificationLink(), "token");
+        String rawVerifyToken = extractToken(emailCapture.lastVerificationLinkFor(email), "token");
         rest.postForEntity("/api/v1/auth/verify-email",
                 jsonEntity(Map.of("token", rawVerifyToken), null), String.class);
         emailCapture.clear();

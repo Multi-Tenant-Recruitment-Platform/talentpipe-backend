@@ -169,7 +169,7 @@ class WorkspaceSelectionIntegrationTest extends AbstractWorkspaceIntegrationTest
         assertThat(registered.getStatusCode()).as("candidate sign-up: %s", registered.getBody())
                 .isEqualTo(HttpStatus.CREATED);
         rest.postForEntity("/api/v1/auth/verify-email",
-                json(Map.of("token", tokenIn(emailCapture.lastVerificationLink())), null), String.class);
+                json(Map.of("token", tokenIn(emailCapture.lastVerificationLinkFor(email))), null), String.class);
         emailCapture.clear();
     }
 

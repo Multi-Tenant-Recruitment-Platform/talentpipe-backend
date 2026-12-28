@@ -49,6 +49,20 @@ public class TestEmailConfig {
             return awaitLastLinkContaining("/verify-email");
         }
 
+        /**
+         * Most recent verification link sent to {@code to}, waiting for it if the send is in flight.
+         *
+         * <p>Use this when a test registers more than one account: the plain accessor returns
+         * whichever link is already captured, so it can hand back the previous account's link
+         * while the new one is still being delivered.</p>
+         */
+        public String lastVerificationLinkFor(String to) {
+            return org.awaitility.Awaitility.await()
+                    .atMost(TIMEOUT)
+                    .pollInterval(Duration.ofMillis(50))
+                    .until(() -> findLastLink("/verify-email", to), java.util.Objects::nonNull);
+        }
+
         /** Most recent password-reset link, waiting for it if the send is in flight. */
         public String lastResetLink() {
             return awaitLastLinkContaining("/reset-password");
@@ -76,7 +90,15 @@ public class TestEmailConfig {
         }
 
         private String findLastLink(String pathFragment) {
+            return findLastLink(pathFragment, null);
+        }
+
+        /** Last link containing {@code pathFragment}; only in mail to {@code to} unless it is null. */
+        private String findLastLink(String pathFragment, String to) {
             for (int i = messages.size() - 1; i >= 0; i--) {
+                if (to != null && !to.equalsIgnoreCase(messages.get(i).to())) {
+                    continue;
+                }
                 Matcher matcher = HREF.matcher(messages.get(i).html());
                 while (matcher.find()) {
                     String href = matcher.group(1);

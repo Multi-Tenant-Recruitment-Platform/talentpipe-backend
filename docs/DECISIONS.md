@@ -688,6 +688,44 @@ two numbers on the same page can disagree.
 
 ---
 
+## ADR-19 — In-app notifications
+
+**Date:** 2026-12-28 · **Status:** Accepted
+
+### Context
+
+The dashboard needs a bell that says what wants attention. Several modules
+cause notifications, two servers or more run in production, and blind hiring
+can be switched on after a notification was saved.
+
+### Decision
+
+- A new table, `in_app_notifications`. `notifications` stays what it is: the
+  delivery log of staff emails (ADR-5).
+- **Ids, not text.** A row holds the type and what it is about. Names, titles
+  and times are read with the list, under the blind-mode rule and the vacancy
+  visibility (ADR-11) of that moment.
+- **Same transaction.** `InAppNotificationListener` listens synchronously to
+  what modules announce, so a notification exists exactly when its change does.
+- **One source for status changes.** `Application` raises
+  `CandidateStatusChangedEvent` in its only status setter, published when it is
+  saved. A new feature that changes the status cannot forget to announce it.
+- **Owed feedback is looked for every minute**, because nothing happens in the
+  system when an interview ends. Interviews are locked with `SKIP LOCKED` and a
+  unique index allows one request per person per interview, so every server may
+  run it.
+- **Clients poll** the unread count. Pushing would need sticky connections or a
+  broker between servers, for news that can wait half a minute.
+
+### Consequences
+
+- An application must be changed through its repository's `save`: a bulk
+  `UPDATE` of `applications.status` announces nothing.
+- Nothing deletes old notifications yet. The unread count has its own index, so
+  this costs storage only.
+
+---
+
 ## Standing conventions (not individually numbered)
 
 - **Deferred-work marker:** `// TODO(sprint2): ...` — grep for it at sprint

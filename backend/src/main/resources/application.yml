@@ -118,6 +118,12 @@ talentpipe:
       dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:768}
       # Optional startup backfill for pre-V32 EXTRACTED CVs and PUBLISHED jobs.
       backfill: ${AI_EMBEDDING_BACKFILL:false}
+  notifications:
+    feedback-owed:
+      # Asks interviewers for feedback once their interview has ended. Safe with
+      # several servers running: each person is asked once.
+      enabled: ${NOTIFICATIONS_FEEDBACK_OWED_ENABLED:true}
+      interval: ${NOTIFICATIONS_FEEDBACK_OWED_INTERVAL:1m}
   matching:
     calibration:
       bounds:

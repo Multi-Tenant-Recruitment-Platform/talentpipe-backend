@@ -5,6 +5,7 @@ import com.talentpipe.auth.entity.RoleName;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.entity.UserStatus;
 import com.talentpipe.auth.repository.UserRepository;
+import com.talentpipe.security.Permission;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -80,6 +81,15 @@ public class UserDirectoryService {
             return Set.of();
         }
         return userRepository.findAllByTenantIdAndIdIn(tenantId, userIds).stream()
+                .filter(UserDirectoryService::isActiveStaff)
+                .map(User::getId)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The ACTIVE staff of {@code tenantId} whose role holds {@code permission}; the Owner always does. */
+    @Transactional(readOnly = true)
+    public Set<UUID> activeStaffHolding(UUID tenantId, Permission permission) {
+        return userRepository.findActiveMembersHolding(tenantId, permission.key()).stream()
                 .filter(UserDirectoryService::isActiveStaff)
                 .map(User::getId)
                 .collect(Collectors.toUnmodifiableSet());
