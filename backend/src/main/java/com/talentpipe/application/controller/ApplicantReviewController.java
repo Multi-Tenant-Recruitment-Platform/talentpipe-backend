@@ -78,9 +78,9 @@ public class ApplicantReviewController {
     }
 
     /**
-     * Sends an applicant waiting for manual review to the vacancy's first
-     * interview stage. Only from manual review: auto-advanced applicants are
-     * there already, and rejected ones stay rejected.
+     * Sends an applicant nobody has decided on yet to the vacancy's first
+     * interview stage. Advanced applicants are there already, and rejected or
+     * withdrawn ones stay where they stopped.
      *
      * @return the application as it now stands
      */

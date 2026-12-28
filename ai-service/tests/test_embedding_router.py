@@ -1,8 +1,10 @@
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app.exceptions import EmbeddingGenerationError
+from app.config import Settings
+from app.exceptions import EmbeddingGenerationError, InvalidEmbeddingInputError
 from app.models.embedding_response import EmbeddingResponse
 
 VALID_PAYLOAD = {
@@ -42,12 +44,35 @@ async def test_embed_returns_200_on_valid_request(client, mock_embedding_service
 
 
 @pytest.mark.asyncio
-async def test_embed_returns_422_for_invalid_payload(client):
-    empty_resp = await client.post("/api/v1/embed", json={"text": "", "kind": "cv"})
-    assert empty_resp.status_code == 422
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"text": "", "kind": "cv"},
+        {"text": "   \t\n", "kind": "cv"},
+        {"text": "\x00  ", "kind": "job"},
+        {"text": "Java", "kind": "video"},
+    ],
+)
+async def test_embed_returns_422_for_invalid_payload(client, payload):
+    response = await client.post("/api/v1/embed", json=payload)
 
-    bad_kind = await client.post("/api/v1/embed", json={"text": "Java", "kind": "video"})
-    assert bad_kind.status_code == 422
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_embed_returns_immediate_422_on_invalid_sanitized_input(
+    client,
+    mock_embedding_service,
+):
+    mock_embedding_service.generate.side_effect = InvalidEmbeddingInputError(
+        "Text is empty after sanitization"
+    )
+
+    response = await client.post("/api/v1/embed", json=VALID_PAYLOAD)
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"] == "INVALID_INPUT"
+    assert mock_embedding_service.generate.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -82,3 +107,26 @@ async def test_embed_returns_502_when_retries_exhausted(
     assert response.status_code == 502
     assert response.json()["detail"]["error"] == "EMBEDDING_FAILED"
     assert mock_embedding_service.generate.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_embed_gives_up_within_the_configured_time(
+    client,
+    mock_embedding_service,
+    monkeypatch,
+):
+    """The backend stops waiting after 30 s, so a hung model call must end before that."""
+
+    async def hang(_request):
+        await asyncio.sleep(30)
+
+    mock_embedding_service.generate.side_effect = hang
+    monkeypatch.setattr(
+        "app.api.embedding_router.get_settings",
+        lambda: Settings(llm_timeout_seconds=0.05),
+    )
+
+    response = await asyncio.wait_for(client.post("/api/v1/embed", json=VALID_PAYLOAD), timeout=2)
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["error"] == "EMBEDDING_FAILED"

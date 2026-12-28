@@ -14,6 +14,7 @@ import com.talentpipe.common.exception.DuplicateResourceException;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.common.storage.FileStorageService;
+import com.talentpipe.common.util.TransactionOutcome;
 import com.talentpipe.common.util.HtmlSanitizer;
 import com.talentpipe.common.util.PhoneValidator;
 import java.io.IOException;
@@ -167,8 +168,9 @@ public class CandidateProfileService {
     private void handlePhotoUpdate(Candidate candidate, MultipartFile photo, Boolean removePhoto) {
         if (Boolean.TRUE.equals(removePhoto)) {
             if (candidate.getPhotoUrl() != null) {
-                storageService.delete(candidate.getPhotoUrl());
+                String removed = candidate.getPhotoUrl();
                 candidate.setPhotoUrl(null);
+                TransactionOutcome.afterCommit(() -> storageService.delete(removed));
                 log.info("Deleted profile photo for candidate {}", candidate.getId());
             }
             return;
@@ -186,11 +188,12 @@ public class CandidateProfileService {
                         photo.getOriginalFilename(),
                         photo.getBytes(),
                         photo.getContentType());
+                TransactionOutcome.afterRollback(() -> storageService.delete(photoUrl));
                 candidate.setPhotoUrl(photoUrl);
                 log.info("Stored new profile photo for candidate {}", candidate.getId());
 
                 if (oldPhotoUrl != null) {
-                    storageService.delete(oldPhotoUrl);
+                    TransactionOutcome.afterCommit(() -> storageService.delete(oldPhotoUrl));
                 }
             } catch (IOException e) {
                 throw new IllegalStateException("Failed to read photo data", e);

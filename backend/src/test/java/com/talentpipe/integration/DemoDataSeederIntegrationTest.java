@@ -47,6 +47,12 @@ class DemoDataSeederIntegrationTest extends AbstractWorkspaceIntegrationTest {
         assertThat(seeder.seedIfEmpty()).isTrue();
         assertThat(seeder.seedIfEmpty()).as("second run").isFalse();
 
+        // Applications are spread over the past weeks, and their history with them.
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM applications a JOIN application_stage_events e ON e.application_id = a.id
+                WHERE (e.event_type = 'SUBMITTED') <> (e.created_at = a.created_at) OR e.created_at < a.created_at
+                """, Long.class)).as("events dated apart from their application").isZero();
+
         // The Owner signs in the way the sign-in modal does (no workspace header).
         Map<String, Object> owner = signIn("dilini.wickramasinghe@lumora.test");
         assertThat((Map<String, Object>) owner.get("user"))

@@ -92,8 +92,20 @@ _HEADING_AND_ROLE_WORDS = frozenset(
         "mit",
     }
 )
-_NAME_TOKEN_PATTERN = re.compile(r"^[A-Z][A-Za-z'.-]*$")
-_SEGMENT_SPLIT_PATTERN = re.compile(r"[,|/\u2022]|(?:\s+-\s+)")
+_NAME_TOKEN_PATTERN = re.compile(r"^(?:[^\W\d_]|['\u2019.-])+$")
+_SEGMENT_SPLIT_PATTERN = re.compile(r"[,|/\u2022]|\*\*|(?:\s+-\s+)")
+# What can stand before the name: Markdown from the PDF extractor, a masked title, a label.
+_BEFORE_NAME_PATTERN = re.compile(
+    r"^(?:[\s#*_]|\[GENDER_REDACTED\]|(?:full\s+)?name\s*[:-])*", re.IGNORECASE
+)
+_SPLIT_BOLD_PATTERN = re.compile(r"\*\*\s+\*\*")
+
+
+class TextRedactor(Protocol):
+    """Minimal contract shared by CV and job-advert privacy redactors."""
+
+    def redact(self, text: str) -> str:
+        """Return text with this policy's target personal details masked."""
 
 
 class RedactionRule(Protocol):
@@ -120,7 +132,10 @@ class RegexRule:
 
 
 class NameHeaderRule:
-    """Masks leading candidate name tokens across top header lines without touching headings."""
+    """Masks the candidate name found in the top header lines, there and wherever it recurs.
+
+    The PDF extractor returns Markdown, so the name is usually bold or a heading.
+    """
 
     def apply(self, text: str) -> str:
         lines = text.splitlines()
@@ -129,45 +144,40 @@ class NameHeaderRule:
             if not line.strip():
                 continue
             inspected += 1
-            updated = self._redact_header_line(line)
-            if updated is not None:
-                lines[idx] = updated
-                return "\n".join(lines)
+            name = self._find_name(line)
+            if name is not None:
+                lines[idx] = _SPLIT_BOLD_PATTERN.sub(" ", line)
+                pattern = r"[\s*_]+".join(re.escape(token) for token in name.split())
+                return re.sub(
+                    rf"(?<!\w){pattern}(?!\w)",
+                    "[NAME_REDACTED]",
+                    "\n".join(lines),
+                    flags=re.IGNORECASE,
+                )
             if inspected >= _MAX_HEADER_SCAN_LINES:
                 break
         return text
 
-    def _redact_header_line(self, line: str) -> str | None:
-        prefix = ""
-        remainder = line
-        gender_prefix = "[GENDER_REDACTED] "
-        if remainder.startswith(gender_prefix):
-            prefix = gender_prefix
-            remainder = remainder[len(gender_prefix) :]
-
-        match = _SEGMENT_SPLIT_PATTERN.search(remainder)
-        candidate = remainder[: match.start()] if match else remainder
-        suffix = remainder[match.start() :] if match else ""
-        if not self._looks_like_person_name(candidate.strip()):
-            return None
-
-        leading_ws = candidate[: len(candidate) - len(candidate.lstrip())]
-        return f"{prefix}{leading_ws}[NAME_REDACTED]{suffix}"
+    def _find_name(self, line: str) -> str | None:
+        content = _SPLIT_BOLD_PATTERN.sub(" ", line)
+        content = content[_BEFORE_NAME_PATTERN.match(content).end() :]
+        candidate = _SEGMENT_SPLIT_PATTERN.split(content, maxsplit=1)[0].strip(" *_")
+        return candidate if self._looks_like_person_name(candidate) else None
 
     def _looks_like_person_name(self, segment: str) -> bool:
         tokens = segment.split()
         if not 2 <= len(tokens) <= 4:
             return False
         for token in tokens:
-            if not _NAME_TOKEN_PATTERN.match(token):
+            if not token[0].isupper() or not _NAME_TOKEN_PATTERN.match(token):
                 return False
             if token.rstrip(".,").casefold() in _HEADING_AND_ROLE_WORDS:
                 return False
         return True
 
 
-def _privacy_rules() -> tuple[RedactionRule, ...]:
-    # Order matters: emails and URLs precede names so domain/profile tokens never linger.
+def _contact_rules() -> tuple[RedactionRule, ...]:
+    # Shared by CVs and job adverts without masking capitalized job titles.
     return (
         RegexRule.from_pattern(
             r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
@@ -188,12 +198,60 @@ def _privacy_rules() -> tuple[RedactionRule, ...]:
             r"\b(?:\d{9}[VvXx]|(?:19|20)\d{10})\b",
             "[NIC_REDACTED]",
         ),
+    )
+
+
+_CV_NAME_LABELS = r"name|full\s+name|contact"
+_JOB_NAME_LABELS = (
+    r"name|full\s+name|contact|hiring\s+manager|recruiter"
+    r"|apply\s+to|reach\s+out\s+to|send\s+(?:your\s+)?cv\s+to|email\s+to|attn"
+)
+
+
+def _labeled_name_rule(labels: str) -> RedactionRule:
+    return RegexRule.from_pattern(
+        rf"(?im)(\b(?:{labels})\s*:\s*)"
+        r"[A-Z][A-Za-z'.-]+(?:\s+[A-Z][A-Za-z'.-]+){0,3}",
+        r"\1[NAME_REDACTED]",
+    )
+
+
+def _labeled_line_rule(labels: str, placeholder: str) -> RedactionRule:
+    return RegexRule.from_pattern(
+        rf"(?im)(\b(?:{labels})\s*:\s*)[^\r\n]+",
+        rf"\1{placeholder}",
+    )
+
+
+def _labeled_token_rule(labels: str, placeholder: str) -> RedactionRule:
+    return RegexRule.from_pattern(
+        rf"(?im)(\b(?:{labels})\s*:\s*)[A-Za-z0-9-]+",
+        rf"\1{placeholder}",
+    )
+
+
+def _privacy_rules() -> tuple[RedactionRule, ...]:
+    # Order matters: emails and URLs precede names so domain/profile tokens never linger.
+    return (
+        *_contact_rules(),
         RegexRule.from_pattern(
             r"(?:\b(?:male|female|he/him|she/her|they/them|non-binary)\b|\b(?:mr|mrs|ms)\.)",
             "[GENDER_REDACTED]",
             flags=re.IGNORECASE,
         ),
+        _labeled_name_rule(_CV_NAME_LABELS),
+        _labeled_line_rule(r"(?:home\s+|residential\s+)?address", "[ADDRESS_REDACTED]"),
+        _labeled_line_rule(r"dob|date\s+of\s+birth", "[DOB_REDACTED]"),
+        _labeled_token_rule(r"passport(?:\s+(?:no|number))?", "[PASSPORT_REDACTED]"),
         NameHeaderRule(),
+    )
+
+
+def _job_contact_rules() -> tuple[RedactionRule, ...]:
+    # Redact labeled contact names without touching capitalized job titles.
+    return (
+        *_contact_rules(),
+        _labeled_name_rule(_JOB_NAME_LABELS),
     )
 
 
@@ -211,7 +269,22 @@ class CvPiiRedactor:
     def redact(self, cv_text: str, *, blind_mode: bool = True) -> str:
         """Mask direct personal and contact identifiers while keeping education and timelines."""
         _ = blind_mode
-        sanitized = cv_text
-        for rule in self._rules:
-            sanitized = rule.apply(sanitized)
-        return sanitized
+        return _apply_rules(self._rules, cv_text)
+
+
+class JobContactRedactor:
+    """Masks contact identifiers and labeled names in job adverts without altering role titles."""
+
+    def __init__(self, extra_rules: Sequence[RedactionRule] = ()):
+        self._rules: tuple[RedactionRule, ...] = (*_job_contact_rules(), *extra_rules)
+
+    def redact(self, text: str) -> str:
+        """Mask emails, phone numbers, URLs, NICs, and labeled contact names."""
+        return _apply_rules(self._rules, text)
+
+
+def _apply_rules(rules: tuple[RedactionRule, ...], text: str) -> str:
+    sanitized = text
+    for rule in rules:
+        sanitized = rule.apply(sanitized)
+    return sanitized

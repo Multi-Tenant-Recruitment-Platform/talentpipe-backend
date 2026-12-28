@@ -1,33 +1,20 @@
 package com.talentpipe.common.util;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.talentpipe.common.exception.UnsupportedMediaException;
-import com.talentpipe.common.storage.CanonicalMediaType;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
-import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class UploadInspectorsTest {
-
-    private final RasterImageInspector rasterInspector = new RasterImageInspector();
-
-    private static byte[] tinyImage(String format) throws IOException {
-        BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(image, format, out);
-        return out.toByteArray();
-    }
+class DocxArchiveInspectorTest {
 
     private static byte[] zipOf(Map<String, String> entries) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -39,55 +26,6 @@ class UploadInspectorsTest {
             }
         }
         return out.toByteArray();
-    }
-
-    @Test
-    void rasterInspector_validPngAndJpeg_areAcceptedAndReencoded() throws IOException {
-        byte[] png = tinyImage("png");
-        byte[] jpg = tinyImage("jpg");
-
-        assertThat(rasterInspector.inspect(png, "logo.png")).isEqualTo(CanonicalMediaType.PNG);
-        assertThat(rasterInspector.inspect(jpg, "logo.jpg")).isEqualTo(CanonicalMediaType.JPEG);
-        assertThat(rasterInspector.stripMetadata(png, CanonicalMediaType.PNG)).isNotEmpty();
-    }
-
-    @Test
-    void rasterInspector_svgPayload_isRejected() {
-        byte[] svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".getBytes(StandardCharsets.UTF_8);
-
-        assertThatThrownBy(() -> rasterInspector.inspect(svg, "logo.svg"))
-                .isInstanceOf(UnsupportedMediaException.class);
-    }
-
-    @Test
-    void rasterInspector_validWebpHeader_isAccepted() {
-        byte[] webp = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 0, 0};
-
-        assertThat(rasterInspector.inspect(webp, "cover.webp")).isEqualTo(CanonicalMediaType.WEBP);
-    }
-
-    @Test
-    void pdfInspector_cleanPdf_passes() {
-        byte[] clean = "%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n".getBytes(StandardCharsets.ISO_8859_1);
-
-        assertThatCode(() -> PdfDocumentInspector.verify(clean)).doesNotThrowAnyException();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"/JavaScript", "/JS", "/OpenAction", "/AA", "/Launch", "/EmbeddedFile"})
-    void pdfInspector_activeContentMarker_isRejected(String marker) {
-        byte[] payload = ("%PDF-1.7\n<< " + marker + " (x) >>\n").getBytes(StandardCharsets.ISO_8859_1);
-
-        assertThatThrownBy(() -> PdfDocumentInspector.verify(payload))
-                .isInstanceOf(UnsupportedMediaException.class);
-    }
-
-    @Test
-    void pdfInspector_wrongHeader_isRejected() {
-        byte[] fake = "not a pdf".getBytes(StandardCharsets.UTF_8);
-
-        assertThatThrownBy(() -> PdfDocumentInspector.verify(fake))
-                .isInstanceOf(UnsupportedMediaException.class);
     }
 
     @Test

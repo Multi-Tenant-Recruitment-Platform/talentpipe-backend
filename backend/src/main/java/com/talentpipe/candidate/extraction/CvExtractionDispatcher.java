@@ -21,7 +21,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * <p>Built like {@code NotificationDispatcher} (ADR-6): after the upload has
  * committed, and on its own threads. An AI service that is down, slow or not
  * deployed can therefore never fail or delay an upload — the CV stays PENDING,
- * and screening extracts it when it needs it.</p>
+ * and {@link PendingCvExtractionSource} reads it on the next backfill.</p>
  *
  * <p>No transaction is open while the file is fetched or extracted; the database
  * is only touched before and after, in {@link CvExtractionRecorder}'s short
@@ -50,25 +50,34 @@ public class CvExtractionDispatcher {
     @Async(CvExtractionConfig.CV_EXTRACTION_EXECUTOR)
     @TransactionalEventListener(fallbackExecution = true)
     public void onCvUploaded(CvUploadedEvent event) {
+        extractNow(event.cvId());
+    }
+
+    /**
+     * Extracts a CV on the calling thread. Never throws.
+     *
+     * @return false when the CV could not be read this time and stays PENDING
+     */
+    boolean extractNow(UUID cvId) {
         CvTextExtractor extractor = extractorProvider.getIfAvailable();
         if (extractor == null) {
-            log.debug("No CV text extractor is configured - CV {} stays PENDING", event.cvId());
-            return;
+            log.debug("No CV text extractor is configured - CV {} stays PENDING", cvId);
+            return false;
         }
         try {
-            Optional<CvFile> file = recorder.findFileToExtract(event.cvId());
-            if (file.isPresent()) {
-                extract(event.cvId(), file.get(), extractor);
-            }
+            Optional<CvFile> file = recorder.findFileToExtract(cvId);
+            return file.isEmpty() || extract(cvId, file.get(), extractor);
         } catch (RuntimeException ex) {
             // The type only: an HTTP client's message can quote the response body,
             // and a database error the row — both of which are the CV's text.
             log.warn("CV {} could not be extracted now and stays PENDING ({})",
-                    event.cvId(), ex.getClass().getSimpleName());
+                    cvId, ex.getClass().getSimpleName());
+            return false;
         }
     }
 
-    private void extract(UUID cvId, CvFile file, CvTextExtractor extractor) {
+    /** @return false when the extractor had no answer, so the CV stays PENDING */
+    private boolean extract(UUID cvId, CvFile file, CvTextExtractor extractor) {
         byte[] bytes = storageService.load(file.storageKey());
         ExtractedCvResult result;
         try {
@@ -76,13 +85,14 @@ public class CvExtractionDispatcher {
         } catch (UnreadableCvException ex) {
             recorder.recordUnreadable(cvId);
             log.warn("CV {} cannot be read", cvId);
-            return;
+            return true;
         }
         if (result == null) {
             log.warn("The extractor returned nothing for CV {}, which stays PENDING", cvId);
-            return;
+            return false;
         }
         recorder.recordExtracted(cvId, result);
         log.info("Extracted CV {}: {}", cvId, result);
+        return true;
     }
 }

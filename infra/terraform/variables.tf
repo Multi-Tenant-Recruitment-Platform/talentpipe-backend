@@ -87,6 +87,18 @@ variable "backend_image_tag" {
   default     = "bootstrap"
 }
 
+variable "ai_image_tag" {
+  description = "AI service image tag Terraform's own task definition revision uses; the deployment workflow replaces it with the commit tag."
+  type        = string
+  default     = "bootstrap"
+}
+
+variable "gemini_embedding_model_name" {
+  description = "Gemini embedding model the backend and AI sidecar use. Must produce the 768-dimension vectors stored by V34."
+  type        = string
+  default     = "gemini-embedding-001"
+}
+
 variable "backend_cpu" {
   description = "Fargate CPU units per task (1024 = 1 vCPU)."
   type        = number
@@ -94,9 +106,9 @@ variable "backend_cpu" {
 }
 
 variable "backend_memory" {
-  description = "Fargate memory per task, MiB. The JVM heap takes 75% of it."
+  description = "Fargate memory per task, MiB (shared by the backend and its AI sidecar). The JVM heap takes 75% of it."
   type        = number
-  default     = 1024
+  default     = 2048
 }
 
 variable "backend_cpu_architecture" {

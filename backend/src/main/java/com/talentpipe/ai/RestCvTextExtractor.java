@@ -7,8 +7,6 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import com.talentpipe.common.storage.CanonicalMediaType;
-import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
@@ -89,19 +87,13 @@ public class RestCvTextExtractor implements CvTextExtractor {
     }
 
     private String safeFilename(String filename) {
-        return CanonicalMediaType.fromFilename(filename)
-                .map(type -> "cv" + type.extension())
-                .orElse(DEFAULT_FILENAME);
+        return (filename == null || filename.isBlank()) ? DEFAULT_FILENAME : filename;
     }
 
     private MediaType resolveMediaType(String mimeType) {
         if (mimeType == null || mimeType.isBlank()) {
             return MediaType.APPLICATION_OCTET_STREAM;
         }
-        try {
-            return MediaType.parseMediaType(mimeType);
-        } catch (InvalidMediaTypeException ex) {
-            return MediaType.APPLICATION_OCTET_STREAM;
-        }
+        return MediaType.parseMediaType(mimeType);
     }
 }

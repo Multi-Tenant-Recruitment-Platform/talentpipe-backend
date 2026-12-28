@@ -128,6 +128,21 @@ class CvExtractionDispatcherTest {
     }
 
     @Test
+    void extractNow_saysWhetherTheCvIsSettled_orStaysPending() {
+        fileToExtract();
+        when(extractor.extract(any(), any(), any()))
+                .thenThrow(new ResourceAccessException("Connection refused"))
+                .thenReturn(null)
+                .thenThrow(new UnreadableCvException("encrypted"))
+                .thenReturn(new ExtractedCvResult(CV_TEXT, 30, 1, false));
+
+        assertThat(dispatcher.extractNow(cvId)).as("service down").isFalse();
+        assertThat(dispatcher.extractNow(cvId)).as("no answer").isFalse();
+        assertThat(dispatcher.extractNow(cvId)).as("unreadable for good").isTrue();
+        assertThat(dispatcher.extractNow(cvId)).as("read").isTrue();
+    }
+
+    @Test
     void whenTheExtractorAnswersNothing_theCvStaysPending() {
         fileToExtract();
         when(extractor.extract(any(), any(), any())).thenReturn(null);

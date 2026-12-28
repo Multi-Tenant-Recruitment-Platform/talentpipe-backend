@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 
 /**
- * Sends an applicant waiting for manual review on to interview.
+ * Sends an applicant waiting for a decision on to interview.
  *
  * @param version the application's version as the recruiter saw it; a stale one answers 409
  */

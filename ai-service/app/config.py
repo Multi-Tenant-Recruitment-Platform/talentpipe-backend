@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,11 +10,12 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    gemini_api_key: SecretStr = SecretStr("")
-    internal_api_key: SecretStr = SecretStr("")
+    gemini_api_key: str = ""
     gemini_embedding_model_name: str = "gemini-embedding-001"
     gemini_embedding_dimensions: int = Field(default=768, gt=0, le=2000)
     max_embedding_input_chars: int = Field(default=8_000, gt=0, le=50_000)
+    embedding_cache_max_size: int = Field(default=512, ge=0)
+    embedding_timeout_seconds: float = Field(default=8.0, gt=0.0, le=120.0)
     llm_timeout_seconds: float = Field(default=25.0, gt=0.0, le=120.0)
     max_cv_upload_bytes: int = Field(default=5 * 1024 * 1024, gt=0, le=20 * 1024 * 1024)
     max_pdf_pages: int = Field(default=30, gt=0, le=100)

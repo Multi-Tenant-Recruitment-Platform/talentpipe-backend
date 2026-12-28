@@ -10,6 +10,7 @@ import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.entity.StageEventType;
 import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.application.repository.ApplicationStageEventRepository;
+import com.talentpipe.application.screening.BlindApplicationMasker;
 import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
@@ -52,13 +53,15 @@ import org.springframework.transaction.annotation.Transactional;
  * answers 404, like a missing application.</p>
  *
  * <p>Blind mode hides who the candidate is — name, email, phone and address —
- * using the same "Applicant #n" label as the list. The CV is still served:
- * the recruiter reads it to judge the application.</p>
+ * using the same "Applicant #n" label as the list, until the applicant reaches
+ * Onboard. Until then the original CV is refused, and the recruiter judges the
+ * application by the CV's text with the identity masked.</p>
  */
 @Service
 public class ApplicantReviewService {
 
     private static final String NOT_FOUND = "Application not found";
+    private static final String HIDDEN_CV_NAME = "CV";
 
     private final ApplicationRepository applications;
     private final VacancyAccess vacancyAccess;
@@ -101,12 +104,12 @@ public class ApplicantReviewService {
     }
 
     /**
-     * Sends an applicant waiting for manual review on to the vacancy's first
+     * Sends an applicant nobody has decided on yet to the vacancy's first
      * interview stage, and records who did it.
      *
      * @param version the version the recruiter was looking at
      * @throws ConcurrentUpdateException (409) when the application changed since
-     * @throws BusinessRuleException     (422) unless it is waiting for manual review
+     * @throws BusinessRuleException     (422) unless it is new or waiting for manual review
      * @throws com.talentpipe.common.exception.ScorecardRequiredException (422 {@code SCORECARD_REQUIRED})
      *         the first interview round has no scorecard yet
      */
@@ -119,8 +122,8 @@ public class ApplicantReviewService {
             throw new ConcurrentUpdateException(
                     "Someone else updated this applicant after you opened it. The latest version is now showing.");
         }
-        if (application.getReviewStatus() != ReviewStatus.MANUAL_REVIEW) {
-            throw new BusinessRuleException("Only applicants waiting for manual review can be sent to interview.");
+        if (!application.getReviewStatus().awaitsRecruiter()) {
+            throw new BusinessRuleException("Only applicants waiting for a decision can be sent to interview.");
         }
         UUID fromStage = application.getCurrentStageId();
         ReviewStatus fromReview = application.getReviewStatus();
@@ -140,14 +143,9 @@ public class ApplicantReviewService {
 
     private ApplicantReview present(Application application, JobVacancy vacancy) {
         List<JobStage> pipeline = stages.findAllByJobIdOrderByPositionAsc(vacancy.getId());
-        StageType currentStageType = pipeline.stream()
-                .filter(stage -> stage.getId().equals(application.getCurrentStageId()))
-                .map(JobStage::getStageType)
-                .findFirst()
-                .orElse(null);
         boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(),
                 vacancy.isBlindModeEnabled());
-        boolean hidden = BlindMode.hidesIdentity(blind, currentStageType);
+        boolean hidden = BlindMode.hidesIdentity(blind, stageTypeOf(application, pipeline));
 
         Candidate person = candidates.findById(application.getCandidateId())
                 .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
@@ -178,7 +176,12 @@ public class ApplicantReviewService {
                 application.getCurrentStageId(),
                 history(application, stageNames),
                 application.getCvId() == null ? null : cvs.findById(application.getCvId())
-                        .map(cv -> new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(), cv.getFileSizeBytes()))
+                        .map(cv -> hidden
+                                ? new ApplicantReview.Cv(HIDDEN_CV_NAME, cv.getMimeType(), cv.getFileSizeBytes(),
+                                        BlindApplicationMasker.scrubText(cv.getExtractedText(),
+                                                person.getFullName(), person.getEmail()))
+                                : new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(),
+                                        cv.getFileSizeBytes(), null))
                         .orElse(null));
     }
 
@@ -197,7 +200,13 @@ public class ApplicantReviewService {
     @Transactional(readOnly = true)
     public CandidateCvService.CvDownloadPayload cv(VacancyViewer viewer, UUID applicationId) {
         Application application = require(viewer, applicationId);
-        vacancyOf(viewer, application);
+        JobVacancy vacancy = vacancyOf(viewer, application);
+        boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(), vacancy.isBlindModeEnabled());
+        if (BlindMode.hidesIdentity(blind, stageTypeOf(application,
+                stages.findAllByJobIdOrderByPositionAsc(vacancy.getId())))) {
+            throw new BusinessRuleException("This vacancy hides who its applicants are until they reach Onboard, "
+                    + "so the original CV can't be opened yet.");
+        }
         if (application.getCvId() == null) {
             throw new ResourceNotFoundException("This application has no CV");
         }
@@ -219,6 +228,15 @@ public class ApplicantReviewService {
         } catch (ResourceNotFoundException ex) {
             throw new ResourceNotFoundException(NOT_FOUND);
         }
+    }
+
+    /** The type of the stage the application is in; null when it is in none of the vacancy's stages. */
+    private static StageType stageTypeOf(Application application, List<JobStage> pipeline) {
+        return pipeline.stream()
+                .filter(stage -> stage.getId().equals(application.getCurrentStageId()))
+                .map(JobStage::getStageType)
+                .findFirst()
+                .orElse(null);
     }
 
     /** The same "Applicant #n" the list shows: its place in the order the vacancy's applications arrived. */
@@ -267,21 +285,8 @@ public class ApplicantReviewService {
                 line.getReason(),
                 line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null,
                 Boolean.TRUE.equals(line.getMetadata().get("heldForScorecard")),
-                originOf(line)))
+                HistoryOrigin.of(line.getEventType(), line.getActorUserId())))
                 .toList();
-    }
-
-    /**
-     * System = platform/candidate events with no company actor; Automatic = AI
-     * screening; Manual = a company member acted (actor user id present).
-     */
-    private static HistoryOrigin originOf(ApplicationStageEvent line) {
-        if (line.getEventType() == StageEventType.AI_SCREENED
-                || line.getEventType() == StageEventType.SCREENING_FAILED
-                || line.getEventType() == StageEventType.SCREENING_SKIPPED) {
-            return HistoryOrigin.AUTOMATIC;
-        }
-        return line.getActorUserId() == null ? HistoryOrigin.SYSTEM : HistoryOrigin.MANUAL;
     }
 
     private static Integer scoreIn(Map<String, Object> metadata) {

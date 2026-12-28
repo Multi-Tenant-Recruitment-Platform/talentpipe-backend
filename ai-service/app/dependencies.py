@@ -21,9 +21,10 @@ from app.extraction.pdf_strategies import (
     PyMuPdfBlocksPageStrategy,
 )
 from app.extraction.text_normalizer import CvTextNormalizer
-from app.llm.gemini_embedding_provider import GeminiEmbeddingProvider
+from app.llm.gemini_embedding_provider import GeminiEmbeddingConfig, GeminiEmbeddingProvider
+from app.safety.embedding_cache import EmbeddingCache
 from app.safety.injection_guard import PromptInjectionGuard
-from app.safety.pii_redactor import CvPiiRedactor
+from app.safety.pii_redactor import CvPiiRedactor, JobContactRedactor
 from app.services.embedding_service import (
     CvPreparationStrategy,
     EmbeddingPreparationRegistry,
@@ -49,13 +50,10 @@ def build_extraction_limits() -> ExtractionLimits:
 
 def build_ocr_provider(settings: Settings) -> OcrProvider:
     """Return cost-bounded GeminiVisionOcrAdapter when OCR is explicitly enabled, else NoOp."""
-    if not settings.ocr_enabled:
-        return NoOpOcrProvider()
-    api_key = settings.gemini_api_key.get_secret_value()
-    if not api_key:
+    if not settings.ocr_enabled or not settings.gemini_api_key:
         return NoOpOcrProvider()
     return GeminiVisionOcrAdapter(
-        api_key=api_key,
+        api_key=settings.gemini_api_key,
         model_name=settings.ocr_model_name,
         max_output_tokens=settings.ocr_max_output_tokens,
         timeout_seconds=settings.ocr_timeout_seconds,
@@ -103,24 +101,26 @@ def get_extractor_factory() -> DocumentExtractorFactory:
 def get_embedding_service() -> EmbeddingService:
     """Lazy singleton factory for embedding generation (overrideable in tests)."""
     settings = get_settings()
-    provider = GeminiEmbeddingProvider(
-        api_key=settings.gemini_api_key.get_secret_value(),
+    provider_config = GeminiEmbeddingConfig(
         model_name=settings.gemini_embedding_model_name,
         output_dimensions=settings.gemini_embedding_dimensions,
-        timeout_seconds=settings.llm_timeout_seconds,
+        timeout_seconds=settings.embedding_timeout_seconds,
     )
+    provider = GeminiEmbeddingProvider(api_key=settings.gemini_api_key, config=provider_config)
     injection_guard = PromptInjectionGuard()
     registry = EmbeddingPreparationRegistry(
         {
             "cv": CvPreparationStrategy(
-                pii_redactor=CvPiiRedactor(),
+                redactor=CvPiiRedactor(),
                 injection_guard=injection_guard,
                 max_chars=settings.max_embedding_input_chars,
             ),
             "job": JobPreparationStrategy(
+                redactor=JobContactRedactor(),
                 injection_guard=injection_guard,
                 max_chars=settings.max_embedding_input_chars,
             ),
         }
     )
-    return EmbeddingService(provider=provider, preparation_registry=registry)
+    cache = EmbeddingCache(max_size=settings.embedding_cache_max_size)
+    return EmbeddingService(provider=provider, preparation_registry=registry, cache=cache)
