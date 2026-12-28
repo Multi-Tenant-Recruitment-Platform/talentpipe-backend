@@ -3,6 +3,7 @@ package com.talentpipe.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,6 +64,9 @@ class SecurityConfigWebTest {
     @Autowired
     private MockMvc mvc;
 
+    @Autowired
+    private org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource;
+
     @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
@@ -94,8 +98,29 @@ class SecurityConfigWebTest {
     }
 
     @Test
-    void publicPathsAreOpen() throws Exception {
-        mvc.perform(get("/api/v1/public/probe")).andExpect(status().isOk());
+    void publicPathsAreOpen_andCarryARestrictiveCsp() throws Exception {
+        mvc.perform(get("/api/v1/public/probe"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy",
+                        org.hamcrest.Matchers.containsString("default-src 'none'")))
+                .andExpect(header().string("Content-Security-Policy",
+                        org.hamcrest.Matchers.containsString("frame-ancestors 'none'")));
+    }
+
+    @Test
+    void refreshAndLogoutUseTheCookieAndAreReachableWithoutABearerToken() throws Exception {
+        mvc.perform(post("/api/v1/auth/refresh")).andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/auth/logout")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void corsAllowsCredentialsOnlyForConfiguredOrigins() {
+        org.springframework.web.cors.CorsConfigurationSource source = corsConfigurationSource;
+        org.springframework.web.cors.CorsConfiguration config =
+                source.getCorsConfiguration(new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/jobs"));
+        org.assertj.core.api.Assertions.assertThat(config).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(config.getAllowCredentials()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(config.getAllowedOrigins()).containsExactly("http://localhost:5173");
     }
 
     @Test

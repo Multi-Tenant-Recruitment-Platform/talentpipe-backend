@@ -69,6 +69,7 @@ public class AuthController {
     private final TenantService tenantService;
     private final RefreshTokenCookies refreshTokenCookies;
 
+    @SuppressWarnings("java:S107") // one authentication endpoint group per service
     public AuthController(AuthService authService,
                           EmailVerificationService emailVerificationService,
                           CandidateVerificationService candidateVerificationService,

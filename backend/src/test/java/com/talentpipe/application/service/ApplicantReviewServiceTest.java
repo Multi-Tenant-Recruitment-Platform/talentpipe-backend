@@ -207,6 +207,16 @@ class ApplicantReviewServiceTest {
     }
 
     @Test
+    void anApplicationWithoutAPhoto_hasNoPhotoToServe() {
+        when(photoService.loadForCandidate(application.getCandidateId()))
+                .thenThrow(new ResourceNotFoundException("Profile photo not found"));
+
+        assertThatThrownBy(() -> service.photo(viewer, application.getId()))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("This application has no photo");
+    }
+
+    @Test
     void inBlindMode_withNoCountBack_theFirstLabelIsUsed() {
         when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(null);

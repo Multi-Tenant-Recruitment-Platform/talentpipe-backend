@@ -11,12 +11,12 @@ import org.springframework.mock.env.MockEnvironment;
 class EmailConfigTest {
 
     private final EmailConfig config = new EmailConfig();
+    private final RestTemplateBuilder builder = new RestTemplateBuilder();
 
     @Test
     void localDevelopmentWithoutAKeyUsesConsoleMode() {
         EmailService service = config.emailService(
-                new ResendProperties("", "onboarding@resend.dev", false),
-                new RestTemplateBuilder(), new MockEnvironment());
+                new ResendProperties("", "onboarding@resend.dev", false), builder, new MockEnvironment());
 
         assertThat(service).isInstanceOf(ConsoleEmailService.class);
     }
@@ -25,10 +25,9 @@ class EmailConfigTest {
     void productionProfileWithoutAKeyFailsStartup() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");
+        ResendProperties properties = new ResendProperties("", "onboarding@resend.dev", false);
 
-        assertThatThrownBy(() -> config.emailService(
-                new ResendProperties("", "onboarding@resend.dev", false),
-                new RestTemplateBuilder(), environment))
+        assertThatThrownBy(() -> config.emailService(properties, builder, environment))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("RESEND_API_KEY");
     }
@@ -37,19 +36,19 @@ class EmailConfigTest {
     void stagingProfileWithoutAKeyFailsStartup() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("staging");
+        ResendProperties properties = new ResendProperties("   ", "onboarding@resend.dev", false);
 
-        assertThatThrownBy(() -> config.emailService(
-                new ResendProperties("   ", "onboarding@resend.dev", false),
-                new RestTemplateBuilder(), environment))
+        assertThatThrownBy(() -> config.emailService(properties, builder, environment))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("RESEND_API_KEY");
     }
 
     @Test
     void requireKeyFlagWithoutALiveProfileAlsoFailsStartup() {
-        assertThatThrownBy(() -> config.emailService(
-                new ResendProperties("", "onboarding@resend.dev", true),
-                new RestTemplateBuilder(), new MockEnvironment()))
+        ResendProperties properties = new ResendProperties("", "onboarding@resend.dev", true);
+        MockEnvironment environment = new MockEnvironment();
+
+        assertThatThrownBy(() -> config.emailService(properties, builder, environment))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("RESEND_API_KEY");
     }
@@ -57,8 +56,7 @@ class EmailConfigTest {
     @Test
     void aConfiguredKeySelectsTheResendTransport() {
         EmailService service = config.emailService(
-                new ResendProperties("re_test_key", "no-reply@example.com", true),
-                new RestTemplateBuilder(), new MockEnvironment());
+                new ResendProperties("re_test_key", "no-reply@example.com", true), builder, new MockEnvironment());
 
         assertThat(service).isInstanceOf(ResendEmailService.class);
     }

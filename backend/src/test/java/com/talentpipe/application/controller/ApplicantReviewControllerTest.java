@@ -18,6 +18,7 @@ import com.talentpipe.application.service.ApplicantQueryService;
 import com.talentpipe.application.service.ApplicantReviewService;
 import com.talentpipe.application.service.ApplicantVacancyService;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.candidate.service.CandidatePhotoService;
 import com.talentpipe.job.service.VacancyViewer;
 import com.talentpipe.security.Permission;
 import com.talentpipe.testsupport.WebMvcSecurityTestConfig;
@@ -118,6 +119,21 @@ class ApplicantReviewControllerTest {
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
                 .andExpect(content().contentType("application/pdf"))
                 .andExpect(content().bytes(new byte[] {1, 2, 3}));
+    }
+
+    @Test
+    void aProfilePhoto_isStreamedWithPrivateNoStoreHeaders() throws Exception {
+        when(reviews.photo(any(), eq(APPLICATION_ID))).thenReturn(
+                new CandidatePhotoService.PhotoPayload(new byte[] {1, 2}, "image/png"));
+
+        mockMvc.perform(get("/api/v1/applications/{id}/photo", APPLICATION_ID)
+                        .with(asUser(USER_ID, TENANT_ID, "HR_MANAGER")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("inline")))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(new byte[] {1, 2}));
     }
 
     @Test

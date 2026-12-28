@@ -254,6 +254,25 @@ class LocalFileStorageServiceTest {
     }
 
     @Test
+    void delete_legacyPublicCandidatePhotoUrl_removesFile() {
+        UUID candidateId = UUID.randomUUID();
+        String key = storageService.store("candidate", candidateId, "photos", "old.jpg", "old-photo".getBytes(), "image/jpeg");
+        String filename = key.substring(key.lastIndexOf('/') + 1);
+        String legacyUrl = "/api/v1/public/media/candidate/" + candidateId + "/photos/" + filename;
+
+        storageService.delete(legacyUrl);
+
+        assertThatThrownBy(() -> storageService.load(key))
+                .isInstanceOf(com.talentpipe.common.exception.ResourceNotFoundException.class);
+    }
+
+    @Test
+    void load_pathOutsideTheStorageRoot_isNotFound() {
+        assertThatThrownBy(() -> storageService.load("../../outside.txt"))
+                .isInstanceOf(com.talentpipe.common.exception.ResourceNotFoundException.class);
+    }
+
+    @Test
     void delete_candidateCvByRelativeKey_removesFile() {
         UUID candidateId = UUID.randomUUID();
         String key = storageService.store("candidate", candidateId, "cvs", "resume.pdf", "pdf".getBytes(), "application/pdf");

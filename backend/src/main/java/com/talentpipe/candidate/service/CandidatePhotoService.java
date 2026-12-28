@@ -8,6 +8,8 @@ import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.common.storage.FileStorageService;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,27 @@ public class CandidatePhotoService {
     }
 
     public record PhotoPayload(byte[] data, String mimeType) {
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof PhotoPayload payload)) {
+                return false;
+            }
+            return Objects.equals(mimeType, payload.mimeType) && Arrays.equals(data, payload.data);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Objects.hash(mimeType) + Arrays.hashCode(data);
+        }
+
+        @Override
+        public String toString() {
+            return "PhotoPayload[mimeType=" + mimeType + ", dataLength=" + (data == null ? 0 : data.length) + "]";
+        }
     }
 
     /** The signed-in candidate's own photo. */
