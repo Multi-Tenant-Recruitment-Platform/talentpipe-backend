@@ -79,6 +79,9 @@ public class CandidateCv extends BaseEntity {
     @Column(name = "text_extracted_at")
     private Instant textExtractedAt;
 
+    @Column(name = "extractor_version", length = 20)
+    private String extractorVersion;
+
     protected CandidateCv() {
         // for JPA
     }
@@ -162,6 +165,10 @@ public class CandidateCv extends BaseEntity {
         return textExtractedAt;
     }
 
+    public String getExtractorVersion() {
+        return extractorVersion;
+    }
+
     /**
      * Marks this CV as archived and inactive.
      */
@@ -170,13 +177,20 @@ public class CandidateCv extends BaseEntity {
         this.archivedAt = now;
     }
 
-    /** Stores what was found in the file. */
+    /** Stores what was found in the file (legacy overload leaving extractor version unset). */
     public void recordExtraction(String text, boolean emptyOrScanned, Instant extractedAt) {
+        recordExtraction(text, emptyOrScanned, extractedAt, null);
+    }
+
+    /** Stores what was found in the file together with the extractor version that produced it. */
+    public void recordExtraction(
+            String text, boolean emptyOrScanned, Instant extractedAt, String version) {
         this.extractedText = storable(text);
         this.extractionStatus = emptyOrScanned || extractedText.isBlank()
                 ? CvExtractionStatus.EMPTY_OR_SCANNED
                 : CvExtractionStatus.EXTRACTED;
         this.textExtractedAt = extractedAt;
+        this.extractorVersion = version;
     }
 
     /** Marks the file as one that cannot be read. */
@@ -184,6 +198,7 @@ public class CandidateCv extends BaseEntity {
         this.extractedText = null;
         this.extractionStatus = CvExtractionStatus.FAILED;
         this.textExtractedAt = null;
+        this.extractorVersion = null;
     }
 
     /** Takes over the result of a CV whose file is identical. */
@@ -194,6 +209,7 @@ public class CandidateCv extends BaseEntity {
         this.extractedText = identical.extractedText;
         this.extractionStatus = identical.extractionStatus;
         this.textExtractedAt = identical.textExtractedAt;
+        this.extractorVersion = identical.extractorVersion;
     }
 
     /** PostgreSQL cannot store NUL characters, which the text of a PDF can contain. */

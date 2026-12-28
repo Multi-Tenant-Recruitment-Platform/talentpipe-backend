@@ -28,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class CvExtractionRecorder {
 
+    public static final String CURRENT_EXTRACTOR_VERSION = "v2";
+
     private static final List<CvExtractionStatus> READ =
             List.of(CvExtractionStatus.EXTRACTED, CvExtractionStatus.EMPTY_OR_SCANNED);
 
@@ -56,7 +58,8 @@ public class CvExtractionRecorder {
         }
         CandidateCv cv = pending.get();
         Optional<CandidateCv> identical =
-                cvRepository.findFirstByFileHashSha256AndExtractionStatusIn(cv.getFileHashSha256(), READ);
+                cvRepository.findFirstByFileHashSha256AndExtractionStatusInAndExtractorVersion(
+                        cv.getFileHashSha256(), READ, CURRENT_EXTRACTOR_VERSION);
         if (identical.isPresent()) {
             cv.copyExtractionFrom(identical.get());
             publishIfExtracted(cvId, cv);
@@ -69,7 +72,10 @@ public class CvExtractionRecorder {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordExtracted(UUID cvId, ExtractedCvResult result) {
         findPending(cvId).ifPresent(cv -> {
-            cv.recordExtraction(result.text(), result.emptyOrScanned(), Instant.now());
+            String version = result.extractorVersion() == null || result.extractorVersion().isBlank()
+                    ? CURRENT_EXTRACTOR_VERSION
+                    : result.extractorVersion();
+            cv.recordExtraction(result.text(), result.emptyOrScanned(), Instant.now(), version);
             publishIfExtracted(cvId, cv);
         });
     }
