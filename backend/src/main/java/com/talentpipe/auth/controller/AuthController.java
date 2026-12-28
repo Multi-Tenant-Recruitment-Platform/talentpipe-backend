@@ -39,7 +39,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Authentication endpoints. Controllers speak DTOs exclusively â€” entities and
+ * Authentication endpoints. Controllers speak DTOs exclusively — entities and
  * password hashes never cross this boundary.
  *
  * <p>register / login / refresh / logout / verify-email / resend-verification /
@@ -54,7 +54,7 @@ public class AuthController {
     /**
      * Tenant resolution for login: localhost has no real subdomains, so the SPA
      * sends the company subdomain in this header. Production derives it from the
-     * Host header instead â€” see docs/DECISIONS.md (ADR-1). Absent header means the
+     * Host header instead — see docs/DECISIONS.md (ADR-1). Absent header means the
      * credentials are tried against every account using the email (company
      * member, candidate or SUPER_ADMIN), with a choice offered when several fit.
      */
@@ -198,7 +198,7 @@ public class AuthController {
     // ------------------------------------------------------------------ PB-008
 
     /**
-     * Starts a password reset. Always 200 â€” the response is identical whether
+     * Starts a password reset. Always 200 — the response is identical whether
      * or not the email is registered, so it cannot be used to probe for
      * accounts. Every account using that address receives its own link.
      */

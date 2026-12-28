@@ -54,11 +54,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Two distinct identities authenticate here and are never merged:</p>
  * <ul>
- *   <li><strong>Company users</strong> â€” rows in {@code users}, unique per
+ *   <li><strong>Company users</strong> — rows in {@code users}, unique per
  *       (tenant, email), identified by the {@code X-Tenant-Subdomain} header,
  *       or without it by the person choosing among the accounts their
  *       credentials fit.</li>
- *   <li><strong>Candidates</strong> â€” tenant-independent, globally unique
+ *   <li><strong>Candidates</strong> — tenant-independent, globally unique
  *       email, no subdomain. Their credentials are checked inside the candidate
  *       module via {@link CandidateAuthService}; this service only ever sees a
  *       {@link CandidateProfile}, never a candidate row or password hash.</li>
@@ -66,8 +66,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Failure semantics: bad credentials are always the same generic 401,
  * whichever step failed, so account existence never leaks. Two states are
- * deliberate exceptions and answer 403 with an actionable message â€”
- * unverified email and brute-force lockout â€” because both are only reachable
+ * deliberate exceptions and answer 403 with an actionable message —
+ * unverified email and brute-force lockout — because both are only reachable
  * once the caller has already proven they know the password.</p>
  */
 @Service
@@ -148,7 +148,7 @@ public class AuthService {
 
     /**
      * Login (PB-007). The tenant comes from transport context (the
-     * {@code X-Tenant-Subdomain} header this sprint) â€” never from the body.
+     * {@code X-Tenant-Subdomain} header this sprint) — never from the body.
      * Without that header, which is how the sign-in modal calls it, the
      * credentials are tried against every account using the email; see
      * {@link #loginWithoutWorkspace}.
@@ -211,7 +211,7 @@ public class AuthService {
      * Rotates a refresh token: validates it (signature, stored hash, revocation
      * state), revokes it, and returns a brand-new pair.
      *
-     * <p>The owner may be a company user or a candidate â€” both identities share
+     * <p>The owner may be a company user or a candidate — both identities share
      * the refresh-token table (ADR-4), so both are resolved here. Resolving
      * only against {@code users} would silently cap candidate sessions at the
      * access-token lifetime.</p>
@@ -376,7 +376,7 @@ public class AuthService {
      *
      * <p>Failure and success are recorded through {@link LoginAttemptService},
      * whose {@code REQUIRES_NEW} transactions commit the counter independently.
-     * Mutating {@code user} directly here would be pointless â€” throwing
+     * Mutating {@code user} directly here would be pointless — throwing
      * "invalid credentials" rolls this transaction back and takes the increment
      * with it, so the account could never actually lock.</p>
      */
@@ -414,7 +414,7 @@ public class AuthService {
                             + "invitation email to set a password.");
         }
         if (user.getStatus() != UserStatus.ACTIVE) {
-            throw invalidCredentials(); // DISABLED â€” stays a generic 401
+            throw invalidCredentials(); // DISABLED — stays a generic 401
         }
 
         loginAttemptService.recordSuccess(user.getId());
@@ -465,7 +465,7 @@ public class AuthService {
 
     private String resolveTenantName(UUID tenantId) {
         if (tenantId == null) {
-            return null; // SUPER_ADMIN â€” no tenant
+            return null; // SUPER_ADMIN — no tenant
         }
         return tenantService.findById(tenantId).map(TenantResponse::name).orElse(null);
     }
