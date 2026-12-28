@@ -131,6 +131,44 @@ class InterviewSchedulingIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     @Test
+    void coordinatorWhoSeesEveryApplicant_readsPanelsAndSchedules_butStillCannotSeeTheVacancy() {
+        Workspace acme = newWorkspace("Acme");
+        Member interviewer = newMemberWithRole(acme, roleId(acme, "Interviewer"));
+        Member coordinator = newMemberWithRole(acme, customRole(acme, "Hiring Coordinator",
+                "applications.view.all", "interviews.schedule"));
+        UUID adminId = UUID.fromString((String) call(HttpMethod.GET, "/api/v1/auth/me", acme.adminToken(), null)
+                .getBody().get("id"));
+        Job job = publishedJob(acme, List.of(adminId, interviewer.id()), "Backend Engineer");
+        CandidateCred candidate = candidateAtInterview(acme, job.id(), "Coordinator Candidate");
+
+        // The applicant screens rely on the panel list to schedule; seeing every applicant includes these panels.
+        ResponseEntity<List<Map<String, Object>>> panels = panelsOf(coordinator.token(), job.id());
+        assertThat(panels.getStatusCode()).as("panels: %s", panels.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(panels.getBody()).extracting(round -> round.get("name"))
+                .containsExactly("Technical interview");
+        assertThat((List<Map<String, Object>>) panels.getBody().get(0).get("interviewers"))
+                .extracting(person -> person.get("id"))
+                .containsExactlyInAnyOrder(adminId.toString(), interviewer.id().toString());
+
+        // It does not widen the vacancy itself: full job reads keep the jobs.view.all rule.
+        assertThat(statusOf(HttpMethod.GET, "/api/v1/jobs/" + job.id(), coordinator.token()))
+                .isEqualTo(HttpStatus.NOT_FOUND);
+
+        // And the coordinator can book with the configured panel.
+        ResponseEntity<Map<String, Object>> scheduled = call(HttpMethod.POST,
+                "/api/v1/applications/" + candidate.applicationId() + "/interviews", coordinator.token(),
+                scheduleBody(job.roundId(), DAY, "10:30", "Asia/Colombo", "ONLINE",
+                        "https://meet.example.com/coordinator", List.of(adminId, interviewer.id())));
+        assertThat(scheduled.getStatusCode()).as("schedule: %s", scheduled.getBody())
+                .isEqualTo(HttpStatus.CREATED);
+
+        // A plain interviewer outside the vacancy's team still cannot read its panels.
+        Member outsider = newMemberWithRole(acme, roleId(acme, "Interviewer"));
+        assertThat(statusOf(HttpMethod.GET, "/api/v1/jobs/" + job.id() + "/interview-panels", outsider.token()))
+                .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
     void blocksBookingOutsideAnInterviewStageAndDoubleBooking() {
         Workspace acme = newWorkspace("Acme");
         Member interviewer = newMemberWithRole(acme, roleId(acme, "Interviewer"));
@@ -324,6 +362,13 @@ class InterviewSchedulingIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private UUID customRole(Workspace workspace, String name, String... permissions) {
+        ResponseEntity<Map<String, Object>> role = call(HttpMethod.POST, "/api/v1/roles", workspace.adminToken(),
+                Map.of("name", name, "permissions", List.of(permissions)));
+        assertThat(role.getStatusCode()).as("role: %s", role.getBody()).isEqualTo(HttpStatus.CREATED);
+        return UUID.fromString((String) role.getBody().get("id"));
+    }
 
     private record Job(Object id, String roundId) {
     }

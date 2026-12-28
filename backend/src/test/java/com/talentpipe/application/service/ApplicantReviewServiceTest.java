@@ -129,6 +129,7 @@ class ApplicantReviewServiceTest {
         when(stage.getName()).thenReturn(name);
         when(stage.getStageType()).thenReturn(type);
         when(stage.getPosition()).thenReturn(position);
+        when(stage.getBenchmark()).thenReturn(type == StageType.INTERVIEW ? 75 : null);
         return stage;
     }
 
@@ -145,6 +146,7 @@ class ApplicantReviewServiceTest {
         assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.PENDING_SCREENING);
         assertThat(review.thresholds().auto()).isEqualTo(85);
         assertThat(review.stages()).extracting(ApplicantReview.Stage::name).containsExactly("Screening", "Interview");
+        assertThat(review.stages()).extracting(ApplicantReview.Stage::benchmark).containsExactly(null, 75);
         assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L, null));
         assertThat(review.score()).isNull();
         assertThat(review.history()).isEmpty();

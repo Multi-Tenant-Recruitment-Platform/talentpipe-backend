@@ -61,7 +61,11 @@ public record ApplicantReview(
         }
     }
 
-    public record Stage(UUID id, String name, String type, int position) {
+    /**
+     * @param benchmark the pass mark of an interview round; {@code null} for
+     *                  every other stage or when none was set
+     */
+    public record Stage(UUID id, String name, String type, int position, Integer benchmark) {
     }
 
     /**

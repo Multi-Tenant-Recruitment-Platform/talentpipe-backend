@@ -171,7 +171,7 @@ public class ApplicantReviewService {
                 score,
                 new ApplicantPage.Thresholds(bands.auto(), bands.manual(), bands.fromPipeline()),
                 pipeline.stream().map(stage -> new ApplicantReview.Stage(stage.getId(), stage.getName(),
-                        stage.getStageType().name(), stage.getPosition())).toList(),
+                        stage.getStageType().name(), stage.getPosition(), stage.getBenchmark())).toList(),
                 application.getCurrentStageId(),
                 history(application, stageNames),
                 application.getCvId() == null ? null : cvs.findById(application.getCvId())
