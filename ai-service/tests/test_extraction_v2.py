@@ -1,4 +1,6 @@
 import io
+import time
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -6,9 +8,10 @@ import docx
 import pymupdf
 import pytest
 
-from app.exceptions import ExtractionError
+from app.exceptions import ExtractionError, TransientExtractionError
 from app.extraction.docx_extractor import DocxExtractor
 from app.extraction.docx_security import DocxRelationshipPolicy
+from app.extraction.limits import ExtractionLimits
 from app.extraction.normalization import (
     LineWrapHyphenJoinRule,
     MarkdownNoiseStripRule,
@@ -50,31 +53,32 @@ def _rels_xml(rel_type: str, target: str, target_mode: str = "External") -> byte
         "mailto:kasun@example.com",
     ],
 )
-def test_relationship_policy_allows_safe_external_hyperlinks(target: str):
+def test_relationship_policy_counts_zero_ignored_for_safe_hyperlinks(target: str):
     policy = DocxRelationshipPolicy()
-    policy.validate_rels_bytes(_rels_xml(_HYPERLINK_REL, target))
+    assert policy.count_ignored_external_links(_rels_xml(_HYPERLINK_REL, target)) == 0
 
 
 @pytest.mark.parametrize(
     ("rel_type", "target"),
     [
-        (_TEMPLATE_REL, "https://evil.example/template.dotm"),
+        (_TEMPLATE_REL, "file:///C:/Users/nimal/resume.dotm"),
+        (_HYPERLINK_REL, "tel:+94771234567"),
+        (_HYPERLINK_REL, "linkedin.com/in/nimal"),
+        (_HYPERLINK_REL, "mailto:nimal perera@example.com"),
         (_HYPERLINK_REL, "file:///etc/passwd"),
         (_HYPERLINK_REL, "javascript:alert(1)"),
-        (_HYPERLINK_REL, "https://evil.example/bad url"),
         (_HYPERLINK_REL, "mailto:"),
     ],
 )
-def test_relationship_policy_rejects_unsafe_external_relationships(rel_type: str, target: str):
+def test_relationship_policy_ignores_non_allowlisted_external_links(rel_type: str, target: str):
     policy = DocxRelationshipPolicy()
-    with pytest.raises(ExtractionError, match="Unsafe external relationship"):
-        policy.validate_rels_bytes(_rels_xml(rel_type, target))
+    assert policy.count_ignored_external_links(_rels_xml(rel_type, target)) == 1
 
 
 def test_relationship_policy_rejects_malformed_xml():
     policy = DocxRelationshipPolicy()
     with pytest.raises(ExtractionError, match="Malformed OOXML"):
-        policy.validate_rels_bytes(b"<Relationships><broken")
+        policy.count_ignored_external_links(b"<Relationships><broken")
 
 
 def test_docx_extractor_accepts_hyperlinks_and_extracts_sdts_textboxes_nested_tables_and_footers():
@@ -126,16 +130,67 @@ def test_docx_extractor_accepts_hyperlinks_and_extracts_sdts_textboxes_nested_ta
     assert "Footer Contact Info" in result.extracted_text
 
 
-def test_docx_extractor_allows_safe_external_hyperlink_rels():
+@pytest.mark.parametrize(
+    ("rel_type", "target"),
+    [
+        (_TEMPLATE_REL, "file:///C:/Users/nimal/MyTemplate.dotx"),
+        (_HYPERLINK_REL, "tel:+94771234567"),
+        (_HYPERLINK_REL, "linkedin.com/in/nimal"),
+        (_HYPERLINK_REL, "mailto:nimal perera@example.com"),
+        (_HYPERLINK_REL, "file:///Users/nimal/portfolio.pdf"),
+        (_HYPERLINK_REL, "https://github.com/example"),
+    ],
+)
+def test_docx_extractor_accepts_real_word_links_and_templates(rel_type: str, target: str):
     document = docx.Document()
-    document.add_paragraph("Senior Java Engineer with Spring Boot experience")
-    document.part.relate_to("https://github.com/example", _HYPERLINK_REL, is_external=True)
-    document.part.relate_to("mailto:kasun@example.com", _HYPERLINK_REL, is_external=True)
+    document.add_paragraph("Senior Java Engineer with Spring Boot and PostgreSQL experience")
+    document.part.relate_to(target, rel_type, is_external=True)
     buf = io.BytesIO()
     document.save(buf)
 
     result = DocxExtractor(CvTextNormalizer()).extract(buf.getvalue())
     assert "Senior Java Engineer" in result.extracted_text
+
+
+def test_docx_extractor_accepts_embedded_excel_chart_and_repetitive_bullet_styles():
+    document = docx.Document()
+    document.add_paragraph("Senior Data Engineer with Python, SQL, and Power BI experience")
+    raw_docx = io.BytesIO()
+    document.save(raw_docx)
+
+    # Inject an embedded Excel chart part + a highly compressible bullet-style XML entry (>50:1).
+    patched = io.BytesIO()
+    bullet_styles = "<style/>" * 500
+    with (
+        zipfile.ZipFile(io.BytesIO(raw_docx.getvalue()), "r") as src,
+        zipfile.ZipFile(patched, "w", compression=zipfile.ZIP_DEFLATED) as dst,
+    ):
+        for item in src.infolist():
+            dst.writestr(item, src.read(item.filename))
+        dst.writestr("word/embeddings/Microsoft_Excel_Worksheet1.xlsx", b"PK\x03\x04chart-bytes")
+        dst.writestr("word/numbering_extra.xml", f"<numbering>{bullet_styles}</numbering>")
+
+    result = DocxExtractor(CvTextNormalizer()).extract(patched.getvalue())
+    assert "Senior Data Engineer" in result.extracted_text
+
+
+def test_docx_extractor_still_blocks_macros_and_dtd():
+    document = docx.Document()
+    document.add_paragraph("Resume text")
+    raw = io.BytesIO()
+    document.save(raw)
+
+    macro_buf = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(raw.getvalue()), "r") as src,
+        zipfile.ZipFile(macro_buf, "w", compression=zipfile.ZIP_DEFLATED) as dst,
+    ):
+        for item in src.infolist():
+            dst.writestr(item, src.read(item.filename))
+        dst.writestr("word/vbaProject.bin", b"macro-bytes")
+
+    with pytest.raises(ExtractionError, match="Macro"):
+        DocxExtractor(CvTextNormalizer()).extract(macro_buf.getvalue())
 
 
 def test_normalization_rules_strip_markdown_join_hyphens_and_preserve_newlines():
@@ -217,7 +272,41 @@ def test_pdf_extractor_falls_back_to_next_strategy_when_primary_degrades():
     fallback.extract_page.assert_called_once()
 
 
-def test_daily_ocr_budget_and_gemini_adapter_cost_guardrails():
+def test_pdf_extractor_propagates_transient_error_and_enforces_deadline():
+    doc = pymupdf.open()
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 280), False)
+    pix.clear_with(120)
+    for _ in range(2):
+        page = doc.new_page(width=595, height=842)
+        page.insert_image(pymupdf.Rect(40, 80, 555, 760), pixmap=pix)
+    pdf_bytes = doc.tobytes()
+
+    transient_strategy = MagicMock()
+    transient_strategy.name.return_value = "mock-ocr"
+    transient_strategy.extract_page.side_effect = TransientExtractionError("Gemini 503")
+
+    extractor = PdfLayoutExtractor(CvTextNormalizer(), strategies=(transient_strategy,))
+    with pytest.raises(TransientExtractionError, match="Gemini 503"):
+        extractor.extract(pdf_bytes)
+
+    def slow_extract(_doc, _page_index):
+        time.sleep(0.08)
+        return "Some short text"
+
+    slow_strategy = MagicMock()
+    slow_strategy.name.return_value = "slow-ocr"
+    slow_strategy.extract_page.side_effect = slow_extract
+
+    timed_extractor = PdfLayoutExtractor(
+        CvTextNormalizer(),
+        limits=ExtractionLimits(timeout_seconds=0.05),
+        strategies=(slow_strategy,),
+    )
+    with pytest.raises(TransientExtractionError, match="time limit"):
+        timed_extractor.extract(pdf_bytes)
+
+
+def test_daily_ocr_budget_and_gemini_adapter_raise_transient_for_retry():
     budget = DailyOcrBudget(max_pages_per_day=1)
     assert budget.remaining() == 1
     assert budget.try_consume() is True
@@ -239,10 +328,22 @@ def test_daily_ocr_budget_and_gemini_adapter_cost_guardrails():
     assert adapter.is_available() is True
     res1 = adapter.extract_page(b"img", "image/jpeg", 0)
     assert res1 == OcrPageResult(text="Senior Python Engineer", input_tokens=250, output_tokens=12)
-    # Second call exceeds daily budget and fails soft with zero API calls.
-    res2 = adapter.extract_page(b"img", "image/jpeg", 1)
-    assert res2 == OcrPageResult(text="")
+
+    # Exhausted daily budget raises TransientExtractionError so CV stays PENDING.
+    with pytest.raises(TransientExtractionError, match="budget"):
+        adapter.extract_page(b"img", "image/jpeg", 1)
     assert fake_client.models.generate_content.call_count == 1
+
+    # Upstream API error raises TransientExtractionError so CV stays PENDING.
+    failing_client = MagicMock()
+    failing_client.models.generate_content.side_effect = RuntimeError("503 Unavailable")
+    failing_adapter = GeminiVisionOcrAdapter(
+        api_key="test-key",
+        daily_budget=DailyOcrBudget(max_pages_per_day=5),
+        client=failing_client,
+    )
+    with pytest.raises(TransientExtractionError, match="temporarily unavailable"):
+        failing_adapter.extract_page(b"img", "image/jpeg", 0)
 
     assert NoOpOcrProvider().is_available() is False
     assert NoOpOcrProvider().extract_page(b"img", "image/jpeg", 0).text == ""

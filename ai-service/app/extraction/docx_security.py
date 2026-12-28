@@ -1,4 +1,5 @@
 import io
+import logging
 import zipfile
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
@@ -6,9 +7,10 @@ from xml.etree import ElementTree as ET
 from app.exceptions import ExtractionError
 from app.extraction.limits import ExtractionLimits
 
+logger = logging.getLogger(__name__)
+
 _REQUIRED_PARTS = frozenset({"[Content_Types].xml", "word/document.xml"})
 _FORBIDDEN_PARTS = frozenset({"word/vbaProject.bin"})
-_FORBIDDEN_PREFIXES = ("word/embeddings/",)
 _READ_CHUNK_BYTES = 64 * 1024
 _XML_SUFFIXES = (".xml", ".rels")
 _UNSAFE_DECLARATION_MARKERS = (b"<!DOCTYPE", b"<!ENTITY")
@@ -19,20 +21,21 @@ _ALLOWED_LINK_SCHEMES = frozenset({"http", "https", "mailto"})
 
 
 class DocxRelationshipPolicy:
-    """Strict allowlist validating OOXML .rels entries against external-resource attacks.
+    """Inspects OOXML .rels entries and ignores unsafe external links instead of rejecting CVs.
 
-    Valid resumes commonly contain clickable email, LinkedIn, GitHub, and portfolio links
-    stored as TargetMode="External". Only hyperlink relationships using http, https, or
-    mailto schemes are allowed; external templates, OLE objects, frames, and images remain
-    strictly blocked.
+    Real resumes created in Word routinely contain local template references, tel: links,
+    bare domains (linkedin.com/in/name), mailto links with spaces, or local file links.
+    Because extraction reads XML text only and never follows or fetches relationships,
+    non-allowlisted external targets are safely ignored and counted without failing the CV.
     """
 
-    def validate_rels_bytes(self, data: bytes) -> None:
+    def count_ignored_external_links(self, data: bytes) -> int:
         try:
             root = ET.fromstring(data)
         except ET.ParseError as exc:
             raise ExtractionError("Malformed OOXML relationship XML") from exc
 
+        ignored = 0
         for elem in root.iter():
             local_name = elem.tag.rsplit("}", 1)[-1]
             if local_name != "Relationship":
@@ -43,7 +46,10 @@ class DocxRelationshipPolicy:
             rel_type = (elem.attrib.get("Type") or "").strip()
             target = (elem.attrib.get("Target") or "").strip()
             if not self._is_safe_external_hyperlink(rel_type, target):
-                raise ExtractionError("Unsafe external relationship in DOCX archive")
+                ignored += 1
+        if ignored > 0:
+            logger.debug("Ignored %d non-allowlisted external relationship(s) in DOCX", ignored)
+        return ignored
 
     @staticmethod
     def _is_safe_external_hyperlink(rel_type: str, target: str) -> bool:
@@ -57,12 +63,11 @@ class DocxRelationshipPolicy:
             return False
         if scheme in {"http", "https"}:
             return bool(parsed.netloc)
-        # mailto: requires a non-empty recipient path
         return bool(parsed.path)
 
 
 class DocxArchiveValidator:
-    """Stream-verifies DOCX ZIP entries and XML safety before python-docx parsing."""
+    """Stream-verifies DOCX ZIP entries, bounds, and DTD safety before python-docx parsing."""
 
     def __init__(
         self,
@@ -73,7 +78,7 @@ class DocxArchiveValidator:
         self._relationship_policy = relationship_policy or DocxRelationshipPolicy()
 
     def validate(self, data: bytes) -> None:
-        """Verify entry metadata, decompression bounds, declarations, and .rels allowlist."""
+        """Verify entry metadata, decompression bounds, declarations, and well-formed .rels."""
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 infos = archive.infolist()
@@ -90,8 +95,6 @@ class DocxArchiveValidator:
             raise ExtractionError("Archive is missing required OOXML parts")
         if names.intersection(_FORBIDDEN_PARTS):
             raise ExtractionError("Macro-enabled DOCX documents are not permitted")
-        if any(name.startswith(_FORBIDDEN_PREFIXES) for name in names):
-            raise ExtractionError("Embedded objects in DOCX documents are not permitted")
         if len(names) != len(infos):
             raise ExtractionError("Duplicate entries detected in DOCX archive")
 
@@ -132,7 +135,7 @@ class DocxArchiveValidator:
         ):
             raise ExtractionError("DOCX compression ratio exceeds limit")
         if is_rels and rels_chunks:
-            self._relationship_policy.validate_rels_bytes(b"".join(rels_chunks))
+            self._relationship_policy.count_ignored_external_links(b"".join(rels_chunks))
         return actual_size
 
     @staticmethod

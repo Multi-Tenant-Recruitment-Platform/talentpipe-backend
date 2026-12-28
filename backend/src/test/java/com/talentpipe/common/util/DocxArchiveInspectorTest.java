@@ -12,7 +12,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class DocxArchiveInspectorTest {
 
@@ -29,10 +29,11 @@ class DocxArchiveInspectorTest {
     }
 
     @Test
-    void docxInspector_validArchive_passes() throws IOException {
+    void docxInspector_validArchiveWithEmbeddedChart_passes() throws IOException {
         byte[] docx = zipOf(Map.of(
                 "[Content_Types].xml", "<Types/>",
-                "word/document.xml", "<w:document/>"));
+                "word/document.xml", "<w:document/>",
+                "word/embeddings/Microsoft_Excel_Worksheet1.xlsx", "chart-bytes"));
 
         assertThatCode(() -> DocxArchiveInspector.verify(docx)).doesNotThrowAnyException();
     }
@@ -57,49 +58,37 @@ class DocxArchiveInspectorTest {
     }
 
     @Test
-    void docxInspector_dtdAndUnsafeExternalRelationships_areRejected() throws IOException {
+    void docxInspector_dtdAndMalformedRels_areRejected() throws IOException {
         byte[] dtd = zipOf(Map.of(
                 "[Content_Types].xml", "<!DOCTYPE foo SYSTEM 'http://evil'>",
                 "word/document.xml", "<w:document/>"));
-        byte[] externalTemplate = zipOf(Map.of(
+        byte[] malformed = zipOf(Map.of(
                 "[Content_Types].xml", "<Types/>",
                 "word/document.xml", "<w:document/>",
-                "word/_rels/document.xml.rels",
-                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-                        + "<Relationship Id=\"rId1\" "
-                        + "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate\" "
-                        + "TargetMode=\"External\" Target=\"http://evil/t.dotm\"/></Relationships>"));
-        byte[] unsafeScheme = zipOf(Map.of(
-                "[Content_Types].xml", "<Types/>",
-                "word/document.xml", "<w:document/>",
-                "word/_rels/document.xml.rels",
-                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-                        + "<Relationship Id=\"rId1\" "
-                        + "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" "
-                        + "TargetMode=\"External\" Target=\"javascript:alert(1)\"/></Relationships>"));
+                "word/_rels/document.xml.rels", "<Relationships><broken"));
 
         assertThatThrownBy(() -> DocxArchiveInspector.verify(dtd))
                 .isInstanceOf(UnsupportedMediaException.class);
-        assertThatThrownBy(() -> DocxArchiveInspector.verify(externalTemplate))
-                .isInstanceOf(UnsupportedMediaException.class);
-        assertThatThrownBy(() -> DocxArchiveInspector.verify(unsafeScheme))
+        assertThatThrownBy(() -> DocxArchiveInspector.verify(malformed))
                 .isInstanceOf(UnsupportedMediaException.class);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-            "https://linkedin.com/in/kasun-dev",
-            "http://example.com/portfolio",
-            "mailto:kasun@example.com"
+    @CsvSource({
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink, https://linkedin.com/in/kasun-dev",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink, tel:+94771234567",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink, linkedin.com/in/nimal",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink, mailto:nimal perera@example.com",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink, file:///Users/nimal/portfolio.pdf",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate, file:///C:/Users/nimal/resume.dotx"
     })
-    void docxInspector_safeExternalHyperlink_isAccepted(String target) throws IOException {
+    void docxInspector_externalRelationshipsAreIgnoredNotRejected(String relType, String target) throws IOException {
         byte[] docx = zipOf(Map.of(
                 "[Content_Types].xml", "<Types/>",
                 "word/document.xml", "<w:document/>",
                 "word/_rels/document.xml.rels",
                 "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-                        + "<Relationship Id=\"rId1\" "
-                        + "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" "
+                        + "<Relationship Id=\"rId1\" Type=\"" + relType + "\" "
                         + "TargetMode=\"External\" Target=\"" + target + "\"/></Relationships>"));
 
         assertThatCode(() -> DocxArchiveInspector.verify(docx)).doesNotThrowAnyException();

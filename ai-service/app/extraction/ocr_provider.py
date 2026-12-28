@@ -7,6 +7,8 @@ from typing import Protocol
 from google import genai
 from google.genai import types
 
+from app.exceptions import TransientExtractionError
+
 logger = logging.getLogger(__name__)
 
 _OCR_TRANSCRIPTION_PROMPT = (
@@ -84,11 +86,12 @@ class NoOpOcrProvider:
 class GeminiVisionOcrAdapter:
     """Cost-bounded Adapter wrapping google-genai multimodal OCR for failing PDF pages only.
 
-    Cost guardrails:
+    Cost and reliability guardrails:
     - Opt-in via OCR_ENABLED=false by default.
     - Uses configurable Flash/Flash-Lite tier model at temperature=0.0.
     - Tight max_output_tokens cap and commentary-free transcription prompt.
-    - Thread-safe DailyOcrBudget fails soft when exhausted.
+    - Raises TransientExtractionError on API errors or exhausted daily budget so the backend
+      keeps the CV PENDING for retry instead of permanently marking it EMPTY_OR_SCANNED.
     - Logs counters only (never CV text or page bytes).
     """
 
@@ -120,10 +123,10 @@ class GeminiVisionOcrAdapter:
 
     def extract_page(self, page_image: bytes, mime_type: str, page_index: int) -> OcrPageResult:
         if self._client is None:
-            return OcrPageResult(text="")
+            raise TransientExtractionError("OCR provider is not configured")
         if not self._daily_budget.try_consume():
-            logger.warning("Daily OCR page budget exhausted; skipping OCR for page %d", page_index)
-            return OcrPageResult(text="")
+            logger.warning("Daily OCR page budget exhausted; deferring page %d", page_index)
+            raise TransientExtractionError("Daily OCR page budget exhausted")
 
         try:
             response = self._client.models.generate_content(
@@ -139,9 +142,11 @@ class GeminiVisionOcrAdapter:
             )
         except Exception as exc:
             logger.warning(
-                "Gemini Vision OCR failed on page %d (%s)", page_index, type(exc).__name__
+                "Gemini Vision OCR failed on page %d (%s); deferring for retry",
+                page_index,
+                type(exc).__name__,
             )
-            return OcrPageResult(text="")
+            raise TransientExtractionError("OCR service temporarily unavailable") from exc
 
         text = (getattr(response, "text", None) or "").strip()
         usage = getattr(response, "usage_metadata", None)

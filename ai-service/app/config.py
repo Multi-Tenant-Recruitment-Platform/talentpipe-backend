@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     max_docx_uncompressed_bytes: int = Field(default=25 * 1024 * 1024, gt=0, le=100 * 1024 * 1024)
     max_docx_entry_bytes: int = Field(default=10 * 1024 * 1024, gt=0, le=50 * 1024 * 1024)
     max_docx_entries: int = Field(default=200, gt=0, le=1_000)
-    max_docx_compression_ratio: int = Field(default=50, gt=0, le=200)
+    max_docx_compression_ratio: int = Field(default=250, gt=0, le=1_000)
     max_extraction_output_chars: int = Field(default=200_000, gt=0, le=1_000_000)
     extraction_timeout_seconds: float = Field(default=15.0, gt=0.0, le=60.0)
     # Opt-in cost-bounded Vision OCR fallback for scanned/hybrid/garbled PDF pages only.

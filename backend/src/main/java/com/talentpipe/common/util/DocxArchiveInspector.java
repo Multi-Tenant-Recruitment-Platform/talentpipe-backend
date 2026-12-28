@@ -4,12 +4,10 @@ import com.talentpipe.common.exception.UnsupportedMediaException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
+import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import javax.xml.XMLConstants;
@@ -20,22 +18,19 @@ import javax.xml.stream.XMLStreamReader;
 
 /**
  * Verifies DOCX archives use the {@code PK\x03\x04} signature, contain required
- * OOXML parts, omit macros/embeddings/DTDs and unsafe external links, and stay
- * within streamed decompression limits (preventing spoofed ZIP-header bombs).
+ * OOXML parts, omit macros and DTD/ENTITY declarations, and stay within streamed
+ * decompression limits (preventing spoofed ZIP-header bombs).
  *
- * <p>External hyperlink relationships ({@code http}, {@code https}, {@code mailto})
- * are permitted so legitimate resumes with clickable links are accepted; external
- * templates, OLE objects, frames, images, and unsafe schemes remain blocked.</p>
+ * <p>External relationships (local templates, {@code tel:}, bare domains,
+ * {@code mailto:} with spaces, local file links) and embedded charts under
+ * {@code word/embeddings/} are ignored rather than rejected, because extraction
+ * reads XML text only and never fetches or executes linked resources.</p>
  */
 public final class DocxArchiveInspector {
 
     private static final byte[] ZIP_LOCAL_HEADER = {0x50, 0x4B, 0x03, 0x04};
     private static final Set<String> REQUIRED_PARTS = Set.of("[Content_Types].xml", "word/document.xml");
     private static final String MACRO_PART = "word/vbaProject.bin";
-    private static final String EMBEDDINGS_PREFIX = "word/embeddings/";
-    private static final String HYPERLINK_REL_TYPE =
-            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
-    private static final Set<String> ALLOWED_LINK_SCHEMES = Set.of("http", "https", "mailto");
     private static final String UNSAFE_XML_MESSAGE = "DOCX archive contains unsafe XML constructs.";
     private static final int MAX_ENTRIES = 200;
     private static final long MAX_ENTRY_BYTES = 10L * 1024 * 1024;
@@ -78,8 +73,8 @@ public final class DocxArchiveInspector {
         if (!seen.add(name)) {
             throw new UnsupportedMediaException("DOCX archive contains duplicate entries.");
         }
-        if (MACRO_PART.equalsIgnoreCase(name) || name.toLowerCase(Locale.ROOT).startsWith(EMBEDDINGS_PREFIX)) {
-            throw new UnsupportedMediaException("DOCX files containing macros or embedded objects are not allowed.");
+        if (MACRO_PART.equalsIgnoreCase(name)) {
+            throw new UnsupportedMediaException("DOCX files containing macros are not allowed.");
         }
     }
 
@@ -106,7 +101,7 @@ public final class DocxArchiveInspector {
             }
         }
         if (relsOut != null && relsOut.size() > 0) {
-            validateRelsXml(relsOut.toByteArray());
+            verifyWellFormedRels(relsOut.toByteArray());
         }
         return entryRead;
     }
@@ -125,72 +120,22 @@ public final class DocxArchiveInspector {
         }
     }
 
-    private static void validateRelsXml(byte[] relsBytes) {
+    private static void verifyWellFormedRels(byte[] relsBytes) {
         XMLInputFactory factory = createHardenedXmlFactory();
         try {
             XMLStreamReader reader = factory.createXMLStreamReader(new ByteArrayInputStream(relsBytes));
             try {
-                scanRelationshipElements(reader);
+                while (reader.hasNext()) {
+                    if (reader.next() == XMLStreamConstants.DTD) {
+                        throw new UnsupportedMediaException(UNSAFE_XML_MESSAGE);
+                    }
+                }
             } finally {
                 reader.close();
             }
         } catch (XMLStreamException ex) {
             throw new UnsupportedMediaException(UNSAFE_XML_MESSAGE);
         }
-    }
-
-    private static void scanRelationshipElements(XMLStreamReader reader) throws XMLStreamException {
-        while (reader.hasNext()) {
-            if (reader.next() != XMLStreamConstants.START_ELEMENT) {
-                continue;
-            }
-            if (!"Relationship".equals(reader.getLocalName())) {
-                continue;
-            }
-            String targetMode = attr(reader, "TargetMode");
-            if (!"external".equalsIgnoreCase(targetMode)) {
-                continue;
-            }
-            String type = attr(reader, "Type");
-            String target = attr(reader, "Target");
-            if (!isSafeExternalHyperlink(type, target)) {
-                throw new UnsupportedMediaException(UNSAFE_XML_MESSAGE);
-            }
-        }
-    }
-
-    private static boolean isSafeExternalHyperlink(String type, String target) {
-        if (!HYPERLINK_REL_TYPE.equals(type) || target.isEmpty() || containsWhitespaceOrControl(target)) {
-            return false;
-        }
-        try {
-            URI uri = new URI(target);
-            String scheme = uri.getScheme();
-            if (scheme == null || !ALLOWED_LINK_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT))) {
-                return false;
-            }
-            if ("mailto".equalsIgnoreCase(scheme)) {
-                return uri.getRawSchemeSpecificPart() != null && !uri.getRawSchemeSpecificPart().isEmpty();
-            }
-            return uri.getHost() != null && !uri.getHost().isEmpty();
-        } catch (URISyntaxException ex) {
-            return false;
-        }
-    }
-
-    private static boolean containsWhitespaceOrControl(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            if (ch < 32 || Character.isWhitespace(ch)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static String attr(XMLStreamReader reader, String name) {
-        String value = reader.getAttributeValue(null, name);
-        return value == null ? "" : value.trim();
     }
 
     private static XMLInputFactory createHardenedXmlFactory() {

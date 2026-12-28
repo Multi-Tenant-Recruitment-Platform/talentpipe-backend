@@ -1,8 +1,9 @@
+import time
 from collections.abc import Sequence
 
 import pymupdf
 
-from app.exceptions import ExtractionError
+from app.exceptions import ExtractionError, TransientExtractionError
 from app.extraction.extractor import DocumentExtractor
 from app.extraction.limits import ExtractionLimits
 from app.extraction.pdf_quality import (
@@ -67,6 +68,7 @@ class PdfLayoutExtractor(DocumentExtractor):
 
     def _read_pdf(self, data: bytes) -> tuple[int, list[str], list[str], list[int], set[str]]:
         self._reset_document_strategies()
+        deadline = time.monotonic() + self._limits.timeout_seconds
         try:
             with pymupdf.open(stream=data, filetype="pdf") as doc:
                 if doc.is_encrypted or doc.needs_pass:
@@ -74,14 +76,14 @@ class PdfLayoutExtractor(DocumentExtractor):
                 page_count = len(doc)
                 if page_count > self._limits.max_pdf_pages:
                     raise ExtractionError("PDF page count exceeds allowed limit")
-                return self._extract_all_pages(doc, page_count)
-        except ExtractionError:
+                return self._extract_all_pages(doc, page_count, deadline)
+        except (ExtractionError, TransientExtractionError):
             raise
         except Exception as exc:
             raise ExtractionError("Failed to parse PDF document") from exc
 
     def _extract_all_pages(
-        self, doc, page_count: int
+        self, doc, page_count: int, deadline: float
     ) -> tuple[int, list[str], list[str], list[int], set[str]]:
         page_texts: list[str] = []
         used_extractors: list[str] = []
@@ -89,7 +91,10 @@ class PdfLayoutExtractor(DocumentExtractor):
         warnings: set[str] = set()
 
         for page_index in range(page_count):
-            text, strategy_name, verdict = self._extract_page_with_fallback(doc, page_index)
+            self._check_deadline(deadline)
+            text, strategy_name, verdict = self._extract_page_with_fallback(
+                doc, page_index, deadline
+            )
             page_texts.append(text)
             if strategy_name and strategy_name not in used_extractors:
                 used_extractors.append(strategy_name)
@@ -100,7 +105,7 @@ class PdfLayoutExtractor(DocumentExtractor):
         return page_count, page_texts, used_extractors, degraded_pages, warnings
 
     def _extract_page_with_fallback(
-        self, doc, page_index: int
+        self, doc, page_index: int, deadline: float
     ) -> tuple[str, str, PageQualityVerdict]:
         page = doc[page_index]
         image_ratio = compute_image_coverage_ratio(page)
@@ -118,6 +123,7 @@ class PdfLayoutExtractor(DocumentExtractor):
             return "", best_strategy, best_verdict
 
         for idx, strategy in enumerate(self._strategies):
+            self._check_deadline(deadline)
             raw_text = strategy.extract_page(doc, page_index)
             normalized = self._normalizer.normalize(raw_text)
             verdict = self._quality_evaluator.evaluate(
@@ -132,6 +138,11 @@ class PdfLayoutExtractor(DocumentExtractor):
                 return best_text, best_strategy, best_verdict
 
         return best_text, best_strategy, best_verdict
+
+    @staticmethod
+    def _check_deadline(deadline: float) -> None:
+        if time.monotonic() >= deadline:
+            raise TransientExtractionError("Document extraction exceeded time limit")
 
     def _reset_document_strategies(self) -> None:
         for strategy in self._strategies:
