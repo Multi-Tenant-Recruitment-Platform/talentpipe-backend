@@ -592,9 +592,9 @@ deployed from GitHub Actions. Details are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### Consequences
 
-- About US$110–140 a month at low traffic, mostly the NAT gateway, the load
+- About US$135-180 a month at low traffic (with WAF and the production Multi-AZ standby), mostly the NAT gateway, the load balancer, Fargate tasks and RDS; see RUNBOOK.md.
   balancer and the two tasks that are always running.
-- Media URLs look like `<site>/media/<key>` (`AWS_CDN_BASE_URL`). Only logos,
+- Media URLs look like `<site>/media/<key>` (`AWS_CDN_BASE_URL`). Only company logos and covers can be fetched that way. Candidate photos and CVs only go through authenticated API endpoints.
   covers and photos can be fetched that way. CVs only go through the API.
 - SPA routes are rewritten to `index.html` by a CloudFront function. CloudFront
   error pages would do the same, but they'd also replace the API's real 403
