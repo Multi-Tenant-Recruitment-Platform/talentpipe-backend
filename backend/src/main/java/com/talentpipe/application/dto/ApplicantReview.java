@@ -45,13 +45,20 @@ public record ApplicantReview(
     }
 
     /**
-     * Live vector-similarity score computed from {@code cv_embeddings} and {@code job_embeddings}.
+     * Stored hybrid score combining calibrated {@code pgvector} similarity and deterministic
+     * skill/tool coverage, read from {@code application_match_scores}.
      *
      * @param status  SCORED when both embeddings share the same model version
      * @param outcome AUTO_ADVANCED, MANUAL_REVIEW or AUTO_REJECTED relative to current thresholds
      */
-    public record Score(String status, Integer overallScore, String outcome, Integer autoThresholdUsed,
-                        Integer manualThresholdUsed, String modelVersion, Instant scoredAt) {
+    public record Score(String status, Integer overallScore, Integer semanticMatch, String outcome,
+                        Integer autoThresholdUsed, Integer manualThresholdUsed, String modelVersion,
+                        Instant scoredAt, List<String> matchedSkills, List<String> missingSkills) {
+
+        public Score {
+            matchedSkills = matchedSkills == null ? List.of() : List.copyOf(matchedSkills);
+            missingSkills = missingSkills == null ? List.of() : List.copyOf(missingSkills);
+        }
     }
 
     /**

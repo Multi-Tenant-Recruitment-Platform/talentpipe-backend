@@ -68,7 +68,8 @@ class ApplicantQueryServiceTest {
         when(rs.getString("full_name")).thenReturn("Ann Perera");
         when(rs.getString("email")).thenReturn("ann@example.com");
         when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(changed));
-        when(rs.getObject("overall_score")).thenReturn(81);
+        when(rs.getObject("final_score")).thenReturn(81);
+        when(rs.getObject("semantic_match")).thenReturn(75);
         when(rs.getString("score_status")).thenReturn("SCORED");
         when(rs.getString("review_status")).thenReturn("AUTO_ADVANCED");
         when(jdbc.query(anyString(), any(MapSqlParameterSource.class), any(RowMapper.class)))
@@ -85,6 +86,7 @@ class ApplicantQueryServiceTest {
             assertThat(row.candidateName()).isEqualTo("Ann Perera");
             assertThat(row.email()).isEqualTo("ann@example.com");
             assertThat(row.score()).isEqualTo(81);
+            assertThat(row.semanticMatch()).isEqualTo(75);
             assertThat(row.reviewStatus()).isEqualTo(ReviewStatus.AUTO_ADVANCED);
             assertThat(row.currentStage()).isNull();
         });
@@ -121,7 +123,19 @@ class ApplicantQueryServiceTest {
         assertThat(params.getValue("statuses")).isEqualTo(List.of("AUTO_ADVANCED", "ADVANCED_BY_RECRUITER"));
         assertThat(params.getValue("sort")).isEqualTo("SCORE");
         assertThat(params.getValue("ascending")).isEqualTo(false);
+        assertThat(params.getValue("limit")).isEqualTo(10);
         assertThat(params.getValue("offset")).isEqualTo(10L);
+    }
+
+    @Test
+    void semanticMatchSort_usesSqlPaginationHighestFirstByDefault() {
+        service.list(viewer, jobId, null, null, "semanticMatch", null, 2, 15);
+
+        MapSqlParameterSource params = pageParams();
+        assertThat(params.getValue("sort")).isEqualTo("SEMANTIC_MATCH");
+        assertThat(params.getValue("ascending")).isEqualTo(false);
+        assertThat(params.getValue("limit")).isEqualTo(15);
+        assertThat(params.getValue("offset")).isEqualTo(30L);
     }
 
     @Test
@@ -149,7 +163,8 @@ class ApplicantQueryServiceTest {
         when(rs.getObject("stage_id", UUID.class)).thenReturn(stageId);
         when(rs.getString("stage_name")).thenReturn("Interview");
         when(rs.getString("stage_type")).thenReturn("INTERVIEW");
-        when(rs.getObject("overall_score")).thenReturn(null);
+        when(rs.getObject("final_score")).thenReturn(null);
+        when(rs.getObject("semantic_match")).thenReturn(null);
         when(rs.getString("score_status")).thenReturn(null);
 
         ApplicantPage page = service.list(viewer, jobId, null, "ann", null, null, 0, 20);
@@ -249,6 +264,10 @@ class ApplicantQueryServiceTest {
     void sorts_acceptTheirNames_andAnUnknownOneIsRefused() {
         assertThat(ApplicantQueryService.SortBy.parse(" ")).isEqualTo(ApplicantQueryService.SortBy.DEFAULT);
         assertThat(ApplicantQueryService.SortBy.parse("default")).isEqualTo(ApplicantQueryService.SortBy.DEFAULT);
+        assertThat(ApplicantQueryService.SortBy.parse("semanticMatch"))
+                .isEqualTo(ApplicantQueryService.SortBy.SEMANTIC_MATCH);
+        assertThat(ApplicantQueryService.SortBy.parse("semantic_match"))
+                .isEqualTo(ApplicantQueryService.SortBy.SEMANTIC_MATCH);
         assertThat(ApplicantQueryService.SortBy.parse("appliedAt")).isEqualTo(ApplicantQueryService.SortBy.APPLIED_AT);
         assertThatThrownBy(() -> ApplicantQueryService.SortBy.parse("salary"))
                 .isInstanceOf(InvalidRequestException.class);

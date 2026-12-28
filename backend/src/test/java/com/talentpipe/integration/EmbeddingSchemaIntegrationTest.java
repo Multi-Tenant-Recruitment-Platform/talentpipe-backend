@@ -172,7 +172,9 @@ class EmbeddingSchemaIntegrationTest extends AbstractIntegrationTest {
         assertThat(similarity.findApplicationScore(tenantA, publishedJobA, cv))
                 .get()
                 .satisfies(score -> {
-                    assertThat(score.score()).isEqualTo(1.0);
+                    assertThat(score.rawScore()).isEqualTo(1.0);
+                    assertThat(score.semanticMatch()).isEqualTo(100);
+                    assertThat(score.finalScore()).isEqualTo(100);
                     assertThat(score.modelVersion()).isEqualTo(MODEL);
                     assertThat(score.scoredAt()).isNotNull();
                 });

@@ -1,6 +1,7 @@
 package com.talentpipe.candidate.embedding;
 
 import com.talentpipe.ai.ContentHash;
+import com.talentpipe.ai.CvEmbeddingUpdatedEvent;
 import com.talentpipe.ai.EmbeddingKind;
 import com.talentpipe.ai.EmbeddingResult;
 import com.talentpipe.ai.EmbeddingSyncTarget;
@@ -10,6 +11,7 @@ import com.talentpipe.candidate.entity.CvExtractionStatus;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,11 +25,14 @@ public class CvEmbeddingTarget implements EmbeddingSyncTarget<UUID> {
 
     private final CandidateCvRepository cvRepository;
     private final CvEmbeddingRepository embeddingRepository;
+    private final ApplicationEventPublisher events;
 
     public CvEmbeddingTarget(CandidateCvRepository cvRepository,
-                             CvEmbeddingRepository embeddingRepository) {
+                             CvEmbeddingRepository embeddingRepository,
+                             ApplicationEventPublisher events) {
         this.cvRepository = cvRepository;
         this.embeddingRepository = embeddingRepository;
+        this.events = events;
     }
 
     @Override
@@ -50,12 +55,17 @@ public class CvEmbeddingTarget implements EmbeddingSyncTarget<UUID> {
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean tryReuseByHash(UUID cvId, ContentHash contentHash, String modelVersion) {
-        return embeddingRepository.copyByContentHash(cvId, contentHash, modelVersion);
+        boolean reused = embeddingRepository.copyByContentHash(cvId, contentHash, modelVersion);
+        if (reused) {
+            events.publishEvent(new CvEmbeddingUpdatedEvent(cvId));
+        }
+        return reused;
     }
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void save(UUID cvId, ContentHash contentHash, EmbeddingResult result) {
         embeddingRepository.upsert(cvId, contentHash, result);
+        events.publishEvent(new CvEmbeddingUpdatedEvent(cvId));
     }
 }

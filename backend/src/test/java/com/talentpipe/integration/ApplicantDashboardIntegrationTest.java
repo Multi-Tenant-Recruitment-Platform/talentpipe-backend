@@ -9,6 +9,7 @@ import com.talentpipe.ai.Sha256ContentHasher;
 import com.talentpipe.candidate.embedding.CvEmbeddingRepository;
 import com.talentpipe.job.embedding.JobEmbeddingRepository;
 import com.talentpipe.job.embedding.JobEmbeddingRepository.VacancyKey;
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -54,6 +55,9 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
     @Autowired
     private JobEmbeddingRepository jobEmbeddings;
 
+    @Autowired
+    private ApplicationMatchScoreRepository matchScores;
+
     private Workspace company;
     private Object vacancyId;
 
@@ -81,6 +85,7 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(row).containsEntry("candidateName", "Nimal Perera");
         assertThat(row).containsEntry("scoreStatus", "SCORED");
         assertThat(row).containsEntry("score", 82);
+        assertThat(row).containsEntry("semanticMatch", 82);
         assertThat(row).containsEntry("reviewStatus", "PENDING_SCREENING");
         assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
                 + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
@@ -96,7 +101,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 .containsEntry("applicationId", applicationId)
                 .containsEntry("reviewStatus", "PENDING_SCREENING")
                 .containsEntry("scoreStatus", "PENDING")
-                .containsEntry("score", null);
+                .containsEntry("score", null)
+                .containsEntry("semanticMatch", null);
     }
 
     // ---------------------------------------------------------------- ranking
@@ -143,6 +149,80 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(rows(list(company.adminToken(), "?q=perera"))).hasSize(1);
         assertThat(rows(list(company.adminToken(), "?q=" + "%25"))).isEmpty();
         assertThat(rows(list(company.adminToken(), "?q=example.com"))).hasSize(2);
+    }
+
+    @Test
+    void hybridScoring_usesGeminiCalibrationAndSkills_andMatchesAcrossAllThreeScreens() {
+        Map<String, Object> jobBody = completeVacancy("Cloud Platform Engineer");
+        jobBody.put("status", "PUBLISHED");
+        jobBody.put("requiredSkills", List.of("Java", "Spring Boot"));
+        jobBody.put("toolsAndTechnologies", List.of("Docker", "AWS"));
+        jobBody.put("preferredSkills", List.of("Kubernetes"));
+        UUID hybridJobId = UUID.fromString(create(company.adminToken(), jobBody).get("id").toString());
+        seedJobEmbedding(hybridJobId, company.tenantId());
+
+        UUID strongAppId = applyWithExtractedCv(hybridJobId, "Strong Dev",
+                "Senior engineer experienced with Java, Spring Boot, Docker, AWS, and K8s.");
+        UUID partialAppId = applyWithExtractedCv(hybridJobId, "Partial Dev",
+                "Backend engineer experienced with Java and Spring Boot.");
+
+        // Both CVs have identical raw cosine 0.846 (calibrated 60); only skill coverage separates them.
+        seedCvScoreForJob(strongAppId, hybridJobId, 60);
+        seedCvScoreForJob(partialAppId, hybridJobId, 60);
+
+        List<Map<String, Object>> listRows = rows(
+                call(HttpMethod.GET, "/api/v1/jobs/" + hybridJobId + "/applicants?sort=score&direction=desc",
+                        company.adminToken(), null).getBody());
+        assertThat(listRows).hasSize(2);
+        // Strong: 0.55*60 + 0.30*100 + 0.15*100 = 78
+        assertThat(listRows.get(0))
+                .containsEntry("applicationId", strongAppId.toString())
+                .containsEntry("score", 78)
+                .containsEntry("semanticMatch", 60)
+                .containsEntry("matchedSkills", List.of("Java", "Spring Boot", "Docker", "AWS", "Kubernetes"))
+                .containsEntry("missingSkills", List.of());
+
+        // Partial: 0.55*60 + 0.30*50 + 0.15*0 = 48
+        assertThat(listRows.get(1))
+                .containsEntry("applicationId", partialAppId.toString())
+                .containsEntry("score", 48)
+                .containsEntry("semanticMatch", 60)
+                .containsEntry("matchedSkills", List.of("Java", "Spring Boot"))
+                .containsEntry("missingSkills", List.of("Docker", "AWS", "Kubernetes"));
+
+        // Review panel and pipeline board read the exact same stored score.
+        @SuppressWarnings("unchecked")
+        Map<String, Object> strongReviewScore = (Map<String, Object>) review(company.adminToken(), strongAppId)
+                .get("score");
+        assertThat(strongReviewScore)
+                .containsEntry("overallScore", 78)
+                .containsEntry("semanticMatch", 60);
+
+        List<Map<String, Object>> cards = maps(
+                call(HttpMethod.GET, "/api/v1/jobs/" + hybridJobId + "/board", company.adminToken(), null)
+                        .getBody().get("cards"));
+        assertThat(cards.get(0))
+                .containsEntry("applicationId", strongAppId.toString())
+                .containsEntry("score", 78)
+                .containsEntry("semanticMatch", 60);
+        assertThat(cards.get(1))
+                .containsEntry("applicationId", partialAppId.toString())
+                .containsEntry("score", 48)
+                .containsEntry("semanticMatch", 60);
+    }
+
+    @Test
+    void sortBySemanticMatch_ordersByCalibratedVectorScore_andKeepsNullsLast() {
+        Object unscored = apply(newCandidate("Zero Vector"));
+        Object low = applyWithCv("Low Match");
+        seedCvScore(low, 25);
+        Object high = applyWithCv("High Match");
+        seedCvScore(high, 88);
+
+        assertThat(ids(list(company.adminToken(), "?sort=semanticMatch&direction=desc")))
+                .containsExactly(high, low, unscored);
+        assertThat(ids(list(company.adminToken(), "?sort=semanticMatch&direction=asc")))
+                .containsExactly(low, high, unscored);
     }
 
     @Test
@@ -270,11 +350,13 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(score)
                 .containsEntry("status", "SCORED")
                 .containsEntry("overallScore", 78)
+                .containsEntry("semanticMatch", 78)
                 .containsEntry("outcome", "MANUAL_REVIEW")
                 .containsEntry("autoThresholdUsed", 80)
                 .containsEntry("manualThresholdUsed", 70)
                 .containsEntry("modelVersion", MODEL)
-                .doesNotContainKeys("summary", "strengths", "gaps", "criteria", "matchedSkills", "missingSkills");
+                .containsKeys("matchedSkills", "missingSkills")
+                .doesNotContainKeys("summary", "strengths", "gaps", "criteria");
 
         assertThat(maps(review.get("stages")).stream().map(stage -> stage.get("type")).toList())
                 .containsExactly("POST_APPLICATION", "SCREENING", "INTERVIEW", "ONBOARD");
@@ -426,13 +508,32 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
     }
 
     private void seedCvScore(Object applicationId, int targetScorePercent) {
+        seedCvScoreForJob(applicationId, UUID.fromString(vacancyId.toString()), targetScorePercent);
+    }
+
+    private void seedCvScoreForJob(Object applicationId, UUID jobId, int targetScorePercent) {
         UUID cvId = jdbc.queryForObject("SELECT cv_id FROM applications WHERE id = ?::uuid", UUID.class, applicationId);
-        double cos = targetScorePercent / 100.0;
+        // Map desired calibrated [0, 100] back into gemini-embedding-001's [0.75, 0.91] band.
+        double cos = 0.75 + (targetScorePercent / 100.0) * (0.91 - 0.75);
         double sin = Math.sqrt(Math.max(0.0, 1.0 - cos * cos));
         float[] vector = new float[DIMS];
         vector[0] = (float) cos;
         vector[1] = (float) sin;
         cvEmbeddings.upsert(cvId, HASH, new EmbeddingResult(EmbeddingVector.of(vector, DIMS), MODEL));
+        matchScores.recomputeForJob(company.tenantId(), jobId);
+    }
+
+    private UUID applyWithExtractedCv(UUID jobId, String fullName, String extractedText) {
+        String candidate = newCandidate(fullName);
+        assertThat(uploadCv(candidate, "cv.pdf", fullName).getStatusCode()).isEqualTo(HttpStatus.OK);
+        ResponseEntity<Map<String, Object>> response =
+                call(HttpMethod.POST, "/api/v1/applications/jobs/" + jobId, candidate, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        UUID appId = UUID.fromString(response.getBody().get("id").toString());
+        jdbc.update("UPDATE candidate_cvs SET extracted_text = ?, extraction_status = 'EXTRACTED', "
+                + "text_extracted_at = now() WHERE id = (SELECT cv_id FROM applications WHERE id = ?)",
+                extractedText, appId);
+        return appId;
     }
 
     private Object setReviewWithScore(Object applicationId, String reviewStatus, int score) {

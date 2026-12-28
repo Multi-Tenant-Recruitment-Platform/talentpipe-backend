@@ -7,11 +7,11 @@ import com.talentpipe.application.dto.ApplicantSummary;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.screening.BlindMode;
-import com.talentpipe.application.screening.MatchScoreSql;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.service.JobScreeningFacade;
 import com.talentpipe.job.service.VacancyViewer;
+import com.talentpipe.matching.scoring.SqlTextArrays;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -62,20 +62,21 @@ public class ApplicantQueryService {
      */
 
     /** Every application of the vacancy, numbered in the order they arrived (the blind-mode label). */
-    private static final String RANKED_FROM_WHERE = """
+    private static final String RANKED = """
             WITH ranked AS (
                 SELECT a.id, a.candidate_id, a.cv_id, a.created_at, a.review_status, a.current_stage_id,
                        row_number() OVER (ORDER BY a.created_at, a.id) AS seq
                 FROM applications a
                 WHERE a.tenant_id = :tenantId AND a.job_id = :jobId
             )
-            %s
+            """;
+
+    /** Joins and filters shared by the count and the page; follows the SELECT list. */
+    private static final String FROM_WHERE = """
             FROM ranked r
             JOIN candidates c ON c.id = r.candidate_id
-            LEFT JOIN job_embeddings je
-              ON je.job_id = :jobId AND je.tenant_id = :tenantId
-            LEFT JOIN cv_embeddings ce
-              ON ce.cv_id = r.cv_id AND ce.model_version = je.model_version
+            LEFT JOIN application_match_scores ams
+              ON ams.application_id = r.id AND ams.tenant_id = :tenantId
             LEFT JOIN job_stages st ON st.id = r.current_stage_id AND st.tenant_id = :tenantId
             WHERE (:allBands OR r.review_status IN (:statuses))
               AND (CAST(:q AS text) IS NULL
@@ -83,14 +84,19 @@ public class ApplicantQueryService {
                    OR lower(c.email) LIKE CAST(:q AS text) ESCAPE '\\')
             """;
 
-    private static final String COUNT_SQL = RANKED_FROM_WHERE.formatted("SELECT count(*)");
+    // Only constants are joined with '+' (never String.format), so each statement is fixed text.
+    private static final String COUNT_SQL = RANKED + "SELECT count(*)\n" + FROM_WHERE;
 
-    private static final String PAGE_SQL = RANKED_FROM_WHERE.formatted("""
+    private static final String PAGE_SQL = RANKED + """
             SELECT r.id, r.seq, r.created_at, r.review_status,
                    c.full_name, c.email,
-                   CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
-                   %s AS overall_score,
-                   st.id AS stage_id, st.name AS stage_name, st.stage_type""".formatted(MatchScoreSql.SCORE)) + """
+                   CASE WHEN ams.application_id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
+                   ams.final_score,
+                   ams.semantic_match,
+                   ams.matched_skills,
+                   ams.missing_skills,
+                   st.id AS stage_id, st.name AS stage_name, st.stage_type
+            """ + FROM_WHERE + """
             ORDER BY
                 CASE WHEN :sort = 'DEFAULT' THEN
                     CASE r.review_status
@@ -102,9 +108,11 @@ public class ApplicantQueryService {
                         ELSE 4
                     END
                 END ASC,
-                CASE WHEN :sort = 'DEFAULT' THEN %1$s END DESC NULLS LAST,
-                CASE WHEN :sort = 'SCORE' AND :ascending THEN %1$s END ASC NULLS LAST,
-                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN %1$s END DESC NULLS LAST,
+                CASE WHEN :sort = 'DEFAULT' THEN ams.final_score END DESC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND :ascending THEN ams.final_score END ASC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN ams.final_score END DESC NULLS LAST,
+                CASE WHEN :sort = 'SEMANTIC_MATCH' AND :ascending THEN ams.semantic_match END ASC NULLS LAST,
+                CASE WHEN :sort = 'SEMANTIC_MATCH' AND NOT :ascending THEN ams.semantic_match END DESC NULLS LAST,
                 CASE WHEN :sort = 'APPLIED_AT' AND :ascending THEN r.created_at END ASC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.created_at END DESC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.id END DESC,
@@ -114,12 +122,13 @@ public class ApplicantQueryService {
                 CASE WHEN :sort = 'NAME' AND NOT :ascending AND NOT :blind THEN lower(c.full_name) END DESC,
                 r.created_at ASC, r.id ASC
             LIMIT :limit OFFSET :offset
-            """.formatted(MatchScoreSql.SCORE);
+            """;
 
     private final JobScreeningFacade screeningFacade;
     private final NamedParameterJdbcTemplate jdbc;
 
-    public ApplicantQueryService(JobScreeningFacade screeningFacade, NamedParameterJdbcTemplate jdbc) {
+    public ApplicantQueryService(JobScreeningFacade screeningFacade,
+                                 NamedParameterJdbcTemplate jdbc) {
         this.screeningFacade = screeningFacade;
         this.jdbc = jdbc;
     }
@@ -160,7 +169,7 @@ public class ApplicantQueryService {
 
     /** How to order the list. */
     public enum SortBy {
-        DEFAULT, SCORE, APPLIED_AT, NAME;
+        DEFAULT, SCORE, SEMANTIC_MATCH, APPLIED_AT, NAME;
 
         static SortBy parse(String value) {
             if (value == null || value.isBlank()) {
@@ -169,9 +178,11 @@ public class ApplicantQueryService {
             return switch (value.trim().toLowerCase(Locale.ROOT)) {
                 case "default" -> DEFAULT;
                 case "score" -> SCORE;
+                case "semanticmatch", "semantic_match", "semantic" -> SEMANTIC_MATCH;
                 case "appliedat", "applied_at", "applied" -> APPLIED_AT;
                 case "name" -> NAME;
-                default -> throw new InvalidRequestException("sort must be one of default, score, appliedAt, name");
+                default -> throw new InvalidRequestException(
+                        "sort must be one of default, score, semanticMatch, appliedAt, name");
             };
         }
     }
@@ -205,7 +216,6 @@ public class ApplicantQueryService {
                 .addValue("limit", safeSize)
                 .addValue("offset", (long) safePage * safeSize);
         List<ApplicantRow> rows = jdbc.query(PAGE_SQL, params, (rs, i) -> row(rs, blind));
-
         int totalPages = (int) ((totalElements + safeSize - 1) / safeSize);
         return new ApplicantPage(rows, safePage, safeSize, totalElements, totalPages,
                 counts(viewer.tenantId(), jobId), thresholds(vacancy), blind,
@@ -236,7 +246,7 @@ public class ApplicantQueryService {
                 longOf(row, "manual"), longOf(row, "pending"), longOf(row, "rejected"), longOf(row, "withdrawn"));
     }
 
-    /** The latest change to any of the vacancy's applications, their histories, or their embeddings; null when empty. */
+    /** The latest change to any of the vacancy's applications, their histories, or stored scores; null when empty. */
     private Instant lastChangedAt(UUID tenantId, UUID jobId) {
         Timestamp at = jdbc.queryForObject("""
                 SELECT CASE WHEN EXISTS (
@@ -245,11 +255,8 @@ public class ApplicantQueryService {
                 THEN greatest(
                     (SELECT max(a.updated_at) FROM applications a
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
-                    (SELECT max(je.updated_at) FROM job_embeddings je
-                     WHERE je.tenant_id = :tenantId AND je.job_id = :jobId),
-                    (SELECT max(ce.updated_at) FROM cv_embeddings ce
-                     JOIN applications a ON a.cv_id = ce.cv_id
-                     WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
+                    (SELECT max(ams.updated_at) FROM application_match_scores ams
+                     WHERE ams.tenant_id = :tenantId AND ams.job_id = :jobId),
                     (SELECT max(e.created_at) FROM application_stage_events e
                      JOIN applications a ON a.id = e.application_id
                      WHERE a.tenant_id = :tenantId AND a.job_id = :jobId))
@@ -298,7 +305,8 @@ public class ApplicantQueryService {
         UUID stageId = rs.getObject("stage_id", UUID.class);
         ApplicantRow.StageRef stage = stageId == null ? null
                 : new ApplicantRow.StageRef(stageId, rs.getString("stage_name"), rs.getString("stage_type"));
-        Integer score = (Integer) rs.getObject("overall_score");
+        Integer score = intOrNull(rs.getObject("final_score"));
+        Integer semanticMatch = intOrNull(rs.getObject("semantic_match"));
         String scoreStatus = rs.getString("score_status");
         boolean hidden = BlindMode.hidesIdentity(blind, rs.getString("stage_type"));
         return new ApplicantRow(
@@ -307,9 +315,16 @@ public class ApplicantQueryService {
                 hidden ? null : rs.getString("email"),
                 rs.getTimestamp("created_at").toInstant(),
                 score,
+                semanticMatch,
                 scoreStatus == null ? "PENDING" : scoreStatus,
                 ReviewStatus.valueOf(rs.getString("review_status")),
+                SqlTextArrays.read(rs, "matched_skills"),
+                SqlTextArrays.read(rs, "missing_skills"),
                 stage);
+    }
+
+    private static Integer intOrNull(Object value) {
+        return value instanceof Number number ? number.intValue() : null;
     }
 
     private static long longOf(Map<String, Object> row, String column) {

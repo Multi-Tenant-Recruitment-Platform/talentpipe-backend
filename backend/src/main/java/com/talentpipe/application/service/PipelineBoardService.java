@@ -5,7 +5,6 @@ import com.talentpipe.application.dto.PipelineBoard;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.screening.BlindMode;
-import com.talentpipe.application.screening.MatchScoreSql;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.repository.JobStageRepository;
@@ -63,8 +62,9 @@ public class PipelineBoardService {
             )
             SELECT n.id, n.seq, n.created_at, n.review_status, n.status, n.current_stage_id, n.version,
                    c.full_name,
-                   %1$s AS overall_score,
-                   CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
+                   ams.final_score AS overall_score,
+                   ams.semantic_match,
+                   CASE WHEN ams.application_id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
                    st.stage_type,
                    (SELECT max(e.created_at)
                       FROM application_stage_events e
@@ -73,15 +73,13 @@ public class PipelineBoardService {
                        AND e.from_stage_id IS DISTINCT FROM e.to_stage_id) AS stage_entered_at
             FROM numbered n
             JOIN candidates c ON c.id = n.candidate_id
-            LEFT JOIN job_embeddings je
-              ON je.job_id = :jobId AND je.tenant_id = :tenantId
-            LEFT JOIN cv_embeddings ce
-              ON ce.cv_id = n.cv_id AND ce.model_version = je.model_version
+            LEFT JOIN application_match_scores ams
+              ON ams.application_id = n.id AND ams.tenant_id = :tenantId
             LEFT JOIN job_stages st ON st.id = n.current_stage_id AND st.tenant_id = :tenantId
             WHERE CAST(:includeInactive AS boolean)
                OR n.review_status NOT IN ('REJECTED', 'WITHDRAWN')
-            ORDER BY %1$s DESC NULLS LAST, n.created_at ASC, n.id ASC
-            """.formatted(MatchScoreSql.SCORE);
+            ORDER BY ams.final_score DESC NULLS LAST, n.created_at ASC, n.id ASC
+            """;
 
     private static final String INACTIVE_COUNT_SQL = """
             SELECT count(*) FROM applications
@@ -96,11 +94,8 @@ public class PipelineBoardService {
             THEN greatest(
                 (SELECT max(a.updated_at) FROM applications a
                   WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
-                (SELECT max(je.updated_at) FROM job_embeddings je
-                  WHERE je.tenant_id = :tenantId AND je.job_id = :jobId),
-                (SELECT max(ce.updated_at) FROM cv_embeddings ce
-                   JOIN applications a ON a.cv_id = ce.cv_id
-                  WHERE a.tenant_id = :tenantId AND a.job_id = :jobId),
+                (SELECT max(ams.updated_at) FROM application_match_scores ams
+                  WHERE ams.tenant_id = :tenantId AND ams.job_id = :jobId),
                 (SELECT max(e.created_at) FROM application_stage_events e
                    JOIN applications a ON a.id = e.application_id
                   WHERE a.tenant_id = :tenantId AND a.job_id = :jobId))
@@ -166,7 +161,10 @@ public class PipelineBoardService {
         String candidateName = BlindMode.hidesIdentity(view.blindModeActive(), stageType)
                 ? BlindMode.applicantLabel(rs.getLong("seq"))
                 : fullName;
-        Integer score = (Integer) rs.getObject("overall_score");
+        Object scoreObj = rs.getObject("overall_score");
+        Integer score = scoreObj instanceof Number num ? num.intValue() : null;
+        Object semanticObj = rs.getObject("semantic_match");
+        Integer semanticMatch = semanticObj instanceof Number num ? num.intValue() : null;
         String scoreStatus = rs.getString("score_status");
         Timestamp appliedAt = rs.getTimestamp("created_at");
         Timestamp enteredAt = rs.getTimestamp("stage_entered_at");
@@ -184,7 +182,7 @@ public class PipelineBoardService {
                 appliedAt.toInstant(),
                 stageId,
                 rs.getLong("version"),
-                null,
+                semanticMatch,
                 stageEnteredAt);
     }
 

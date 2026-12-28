@@ -11,13 +11,25 @@ import java.util.UUID;
  */
 public interface SimilarityQueryPort {
 
-    record ApplicationVectorScore(double score, String modelVersion, Instant scoredAt) {
+    record ApplicationVectorScore(
+            int finalScore,
+            int semanticMatch,
+            double rawScore,
+            String modelVersion,
+            Instant scoredAt,
+            List<String> matchedSkills,
+            List<String> missingSkills) {
+
+        public ApplicationVectorScore {
+            matchedSkills = matchedSkills == null ? List.of() : List.copyOf(matchedSkills);
+            missingSkills = missingSkills == null ? List.of() : List.copyOf(missingSkills);
+        }
     }
 
     Optional<CvJobMatchResponse> compareEligible(UUID tenantId, UUID jobId, UUID cvId);
 
     List<CvJobMatchResponse> rankEligible(UUID tenantId, UUID jobId, int limit);
 
-    /** Computes the live vector score for an application's pinned CV (including closed/archived jobs). */
+    /** Computes the live hybrid score for an application's pinned CV (including closed/archived jobs). */
     Optional<ApplicationVectorScore> findApplicationScore(UUID tenantId, UUID jobId, UUID cvId);
 }

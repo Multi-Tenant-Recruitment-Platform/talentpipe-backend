@@ -45,7 +45,8 @@ class JobCvMatchControllerTest {
     @Test
     void rankCvs_returnsMatchesForAuthorizedCompanyMember() throws Exception {
         CvJobMatchResponse match = new CvJobMatchResponse(
-                JOB_ID, CV_ID, CANDIDATE_ID, 0.92, "gemini-embedding-001", CvMatchSource.BOTH);
+                JOB_ID, CV_ID, CANDIDATE_ID, 0.92, 0.89, "gemini-embedding-001",
+                CvMatchSource.BOTH, List.of("Java"), List.of());
         when(matchingUseCase.rankCvs(VIEWER, JOB_ID, 10))
                 .thenReturn(new CvJobMatchListResponse(JOB_ID, List.of(match)));
 
@@ -55,13 +56,16 @@ class JobCvMatchControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobId").value(JOB_ID.toString()))
                 .andExpect(jsonPath("$.matches[0].score").value(0.92))
+                .andExpect(jsonPath("$.matches[0].rawScore").value(0.89))
+                .andExpect(jsonPath("$.matches[0].matchedSkills[0]").value("Java"))
                 .andExpect(jsonPath("$.matches[0].source").value("BOTH"));
     }
 
     @Test
     void compareCv_returnsMatchAndMapsNotFoundOrUnprocessable() throws Exception {
         CvJobMatchResponse match = new CvJobMatchResponse(
-                JOB_ID, CV_ID, CANDIDATE_ID, 0.87, "gemini-embedding-001", CvMatchSource.APPLICANT);
+                JOB_ID, CV_ID, CANDIDATE_ID, 0.87, 0.85, "gemini-embedding-001",
+                CvMatchSource.APPLICANT, List.of("Spring Boot"), List.of("Docker"));
         when(matchingUseCase.compareCv(VIEWER, JOB_ID, CV_ID))
                 .thenReturn(match)
                 .thenThrow(new ResourceNotFoundException("Vacancy not found"))

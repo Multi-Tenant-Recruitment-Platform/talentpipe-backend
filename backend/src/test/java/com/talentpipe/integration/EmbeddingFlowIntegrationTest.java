@@ -1,6 +1,7 @@
 package com.talentpipe.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 
 import com.talentpipe.ai.EmbeddingClient;
@@ -139,7 +140,12 @@ class EmbeddingFlowIntegrationTest extends AbstractJobIntegrationTest {
                 HttpMethod.GET, "/api/v1/jobs/" + draftJobAId + "/cv-matches",
                 companyA.adminToken(), null);
 
-        assertThat(((Number) identical.getBody().get("score")).doubleValue()).isEqualTo(1.0);
+        assertThat(((Number) identical.getBody().get("rawScore")).doubleValue()).isEqualTo(1.0);
+        // fake-embed-v1 uses [0, 1] linear calibration; matches Java + Spring Boot (2/2 core), misses Kubernetes (0/1 pref).
+        assertThat(((Number) identical.getBody().get("score")).doubleValue()).isCloseTo(0.85, within(1e-9));
+        assertThat((List<String>) identical.getBody().get("matchedSkills")).containsExactly("Java", "Spring Boot");
+        assertThat((List<String>) identical.getBody().get("missingSkills")).containsExactly("Kubernetes");
+        assertThat(((Number) unrelated.getBody().get("rawScore")).doubleValue()).isEqualTo(0.0);
         assertThat(((Number) unrelated.getBody().get("score")).doubleValue()).isEqualTo(0.0);
         assertThat(privateLookup.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(otherCompany.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);

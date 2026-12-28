@@ -2,6 +2,7 @@ package com.talentpipe.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.talentpipe.matching.scoring.ApplicationMatchScoreRepository;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -42,6 +44,9 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("talentpipe.storage.upload-dir", () -> uploads.toString());
     }
+
+    @Autowired
+    private ApplicationMatchScoreRepository matchScores;
 
     private Workspace company;
 
@@ -264,13 +269,14 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
                 VALUES (?, ?, CAST(? AS vector), ?, ?)
                 ON CONFLICT (job_id) DO UPDATE SET embedding = EXCLUDED.embedding
                 """, jobUuid, company.tenantId(), vectorFor(1.0, 0.0), "a".repeat(64), MODEL);
-        double x = targetScore / 100.0;
+        double x = 0.75 + (targetScore / 100.0) * (0.91 - 0.75);
         double y = Math.sqrt(Math.max(0.0, 1.0 - x * x));
         jdbc.update("""
                 INSERT INTO cv_embeddings (cv_id, embedding, content_hash, model_version)
                 VALUES (?, CAST(? AS vector), ?, ?)
                 ON CONFLICT (cv_id) DO UPDATE SET embedding = EXCLUDED.embedding
                 """, cvId, vectorFor(x, y), "b".repeat(64), MODEL);
+        matchScores.recomputeForJob(company.tenantId(), jobUuid);
     }
 
     private void simulateHeldAutoAdvance(Object applicationId, String screeningStageId) {

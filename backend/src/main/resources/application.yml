@@ -31,6 +31,7 @@ spring:
     # If a migration file is edited after being applied, Flyway updates the
     # stored checksum rather than crashing. Set FLYWAY_REPAIR=false in prod.
     repair-on-migrate: ${FLYWAY_REPAIR:true}
+    out-of-order: ${FLYWAY_OUT_OF_ORDER:false}
 
   servlet:
     multipart:
@@ -117,6 +118,18 @@ talentpipe:
       dimensions: ${GEMINI_EMBEDDING_DIMENSIONS:768}
       # Optional startup backfill for pre-V32 EXTRACTED CVs and PUBLISHED jobs.
       backfill: ${AI_EMBEDDING_BACKFILL:false}
+  matching:
+    calibration:
+      bounds:
+        # Derived from 165 ITxIT pairs (11 IT demo CVs x 15 published IT jobs, gemini-embedding-001):
+        # min=0.7544, p25=0.7874, median=0.8007, p75=0.8180, max=0.9073.
+        "[gemini-embedding-001]":
+          floor: ${MATCH_GEMINI_FLOOR:0.75}
+          ceiling: ${MATCH_GEMINI_CEILING:0.91}
+      weights:
+        vector: ${MATCH_WEIGHT_VECTOR:0.55}
+        core: ${MATCH_WEIGHT_CORE:0.30}
+        preferred: ${MATCH_WEIGHT_PREFERRED:0.15}
 
 # Health probes only. Liveness answers "restart me?" and checks nothing
 # external, so a database outage never causes a restart loop. Readiness also
