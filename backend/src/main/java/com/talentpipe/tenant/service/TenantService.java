@@ -117,6 +117,20 @@ public class TenantService {
         return tenantRepository.findById(tenantId).map(tenantMapper::toResponse);
     }
 
+    /** Whether a company exists and is ACTIVE; used to block suspended companies immediately. */
+    @Transactional(readOnly = true)
+    public boolean isActive(UUID tenantId) {
+        return tenantId != null && tenantRepository.findById(tenantId)
+                .map(tenant -> tenant.getStatus() == TenantStatus.ACTIVE)
+                .orElse(false);
+    }
+
+    /** Ids of every active company, for filtering public job facets without exposing tenant entities. */
+    @Transactional(readOnly = true)
+    public java.util.Set<UUID> activeTenantIds() {
+        return java.util.Set.copyOf(tenantRepository.findIdsByStatus(TenantStatus.ACTIVE));
+    }
+
     /**
      * Looks up several companies at once, keyed by tenant id.
      *
@@ -232,6 +246,7 @@ public class TenantService {
     @Transactional(readOnly = true)
     public Optional<PublicCompanyProfileResponse> getPublicProfile(String subdomain) {
         return tenantRepository.findBySubdomain(normalize(subdomain))
+                .filter(tenant -> tenant.getStatus() == TenantStatus.ACTIVE)
                 .map(tenantMapper::toPublicResponse);
     }
 

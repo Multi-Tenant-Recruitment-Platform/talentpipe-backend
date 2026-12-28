@@ -16,6 +16,7 @@ import com.talentpipe.auth.entity.UserStatus;
 import com.talentpipe.auth.repository.UserRepository;
 import com.talentpipe.security.Permission;
 import com.talentpipe.security.UserPrincipal;
+import com.talentpipe.tenant.service.TenantService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,13 +42,25 @@ class RolePermissionResolverTest {
     private static final Instant NOW = Instant.parse("2026-10-23T09:00:00Z");
 
     private final UserRepository userRepository = mock(UserRepository.class);
+    private final TenantService tenantService = mock(TenantService.class);
     private MutableClock clock;
     private RolePermissionResolver resolver;
 
     @BeforeEach
     void setUp() {
         clock = new MutableClock(NOW);
-        resolver = new RolePermissionResolver(userRepository, clock, Duration.ofSeconds(60));
+        org.mockito.Mockito.lenient().when(tenantService.isActive(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
+        resolver = new RolePermissionResolver(userRepository, tenantService, clock, Duration.ofSeconds(60));
+    }
+
+    @Test
+    void suspendedTenantMember_getsNoAuthorities_evenWhenTheirRoleWasCached() {
+        User recruiter = member(TenantRole.fromTemplate(TENANT, SystemRole.RECRUITER), RoleName.HR_MANAGER);
+        assertThat(names(resolver.authoritiesFor(principalOf(recruiter)))).contains("COMPANY_MEMBER");
+
+        when(tenantService.isActive(TENANT)).thenReturn(false);
+        assertThat(resolver.authoritiesFor(principalOf(recruiter))).isEmpty();
     }
 
     // ------------------------------------------------------- non-company users

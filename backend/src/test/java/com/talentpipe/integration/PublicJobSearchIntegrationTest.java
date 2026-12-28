@@ -421,6 +421,7 @@ class PublicJobSearchIntegrationTest extends AbstractJobIntegrationTest {
                 """, acme.tenantId());
         create(acme.adminToken(), published("Kotlin Developer", "Quantum Research", "Reykjavik, Iceland"));
         jdbc.execute("ANALYZE job_vacancies");
+        jdbc.execute("ANALYZE tenants");
 
         PublicJobSearchCriteria browse = PublicJobSearchCriteria.none();
         PublicJobSearchCriteria byKeyword = PublicJobSearchCriteria.of("kotlin", null, null);
@@ -434,8 +435,10 @@ class PublicJobSearchIntegrationTest extends AbstractJobIntegrationTest {
 
         // Keyword and location: the matching rows are found through the GIN
         // indexes, never by reading every published advert.
-        assertThat(explainPage(byKeyword)).contains("idx_job_vacancies_public_search").doesNotContain("Seq Scan");
-        assertThat(explainPage(byLocation)).contains("idx_job_vacancies_public_location").doesNotContain("Seq Scan");
+        assertThat(explainPage(byKeyword)).contains("idx_job_vacancies_public_search")
+                .doesNotContain("Seq Scan on job_vacancies");
+        assertThat(explainPage(byLocation)).contains("idx_job_vacancies_public_location")
+                .doesNotContain("Seq Scan on job_vacancies");
 
         // The count behind each page's totalElements takes the same route.
         assertThat(explainCount(byKeyword)).contains("idx_job_vacancies_public_search");

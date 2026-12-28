@@ -35,11 +35,11 @@ class PublicJobSearchQueryTest {
     void noFilters_browsesNewestFirst_withNoPredicatesOrParameters() {
         PublicJobSearchQuery query = PublicJobSearchQuery.of(PublicJobSearchCriteria.none());
 
+        String from = " FROM job_vacancies v JOIN tenants t ON t.id = v.tenant_id AND t.status = 'ACTIVE'"
+                + " WHERE v.status = 'PUBLISHED'";
         assertThat(query.selectSql())
-                .isEqualTo("SELECT v.* FROM job_vacancies v WHERE v.status = 'PUBLISHED'"
-                        + " ORDER BY v.published_at DESC, v.id");
-        assertThat(query.countSql())
-                .isEqualTo("SELECT count(*) FROM job_vacancies v WHERE v.status = 'PUBLISHED'");
+                .isEqualTo("SELECT v.*" + from + " ORDER BY v.published_at DESC, v.id");
+        assertThat(query.countSql()).isEqualTo("SELECT count(*)" + from);
         assertThat(query.parameters()).isEmpty();
     }
 
@@ -77,7 +77,8 @@ class PublicJobSearchQueryTest {
         PublicJobSearchQuery query = PublicJobSearchQuery.of(PublicJobSearchCriteria.of("java", "Eng", "Colombo"));
 
         assertThat(query.countSql()).isEqualTo(
-                "SELECT count(*) FROM job_vacancies v WHERE v.status = 'PUBLISHED'"
+                "SELECT count(*) FROM job_vacancies v JOIN tenants t ON t.id = v.tenant_id"
+                        + " AND t.status = 'ACTIVE' WHERE v.status = 'PUBLISHED'"
                         + " AND v.search_vector @@ websearch_to_tsquery('english', :keyword)"
                         + " AND lower(v.department) = lower(:category)"
                         + " AND lower(v.location) LIKE lower(:location) ESCAPE '!'");
@@ -150,7 +151,9 @@ class PublicJobSearchQueryTest {
     void noStructuredFilters_addNothing() {
         PublicJobSearchQuery query = PublicJobSearchQuery.of(filtered(BoardFilters.NONE));
 
-        assertThat(query.countSql()).isEqualTo("SELECT count(*) FROM job_vacancies v WHERE v.status = 'PUBLISHED'");
+        assertThat(query.countSql()).isEqualTo(
+                "SELECT count(*) FROM job_vacancies v JOIN tenants t ON t.id = v.tenant_id"
+                        + " AND t.status = 'ACTIVE' WHERE v.status = 'PUBLISHED'");
     }
 
     @Test

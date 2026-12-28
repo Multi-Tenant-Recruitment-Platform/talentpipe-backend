@@ -5,8 +5,9 @@ Base path: `/api/v1`. All bodies are JSON.
 ## Endpoints
 
 **Auth** column: `public` needs no token; `bearer` needs any valid token; `member`
-needs a token of an active company user, whatever their role; a key such as
-`jobs.manage` needs that permission (see [Roles and permissions](#roles-and-permissions)).
+needs a token of an active company user, whatever their role; `SUPER_ADMIN`
+needs the platform-owner role (no tenant); a key such as `jobs.manage` needs
+that permission (see [Roles and permissions](#roles-and-permissions)).
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -42,7 +43,11 @@ needs a token of an active company user, whatever their role; a key such as
 | POST | `/tenant/cover` | `settings.edit` | Upload (or replace) cover image. Max 4 MB. Returns full profile with new `coverImageUrl`. `422` if the tenant is `SUSPENDED`. |
 | DELETE | `/tenant/logo` | `settings.edit` | Remove company logo. Idempotent — `204` even when no logo exists. `422` if the tenant is `SUSPENDED`. |
 | DELETE | `/tenant/cover` | `settings.edit` | Remove cover image. Idempotent — `204`. `422` if the tenant is `SUSPENDED`. |
-| GET | `/public/companies/{subdomain}` | public | Curated public company profile (name, logo, cover, tagline, description, industry and additional industries, website, socials, city, country). `404` for unknown subdomain. |
+| GET | `/platform/companies` | `SUPER_ADMIN` | Every company on the platform with its status, plan, created date and latest suspend/reactivate action, reason, time and actor. Deliberately carries no candidate or member personal data. |
+| POST | `/platform/companies/{tenantId}/suspend` | `SUPER_ADMIN` | Body `{ reason }` (required, trimmed, at most 500 characters). Immediately blocks the company's staff (login, refresh and existing sessions) and hides its published jobs and public profile. `404` unknown company; `422` already suspended or cancelled. Records the action for audit. |
+| POST | `/platform/companies/{tenantId}/reactivate` | `SUPER_ADMIN` | Body `{ reason }` (required). Restores a suspended company's staff access and public visibility with no data lost. `422` if the company is not suspended. Records the action for audit. |
+| GET | `/platform/companies/{tenantId}/history` | `SUPER_ADMIN` | The company's suspend/reactivate audit trail, newest first, with actor id, reason and timestamp. |
+| GET | `/public/companies/{subdomain}` | public | Curated public company profile (name, logo, cover, tagline, description, industry and additional industries, website, socials, city, country). `404` for an unknown or non-active subdomain. |
 | POST | `/public/candidates/register` | public | Candidate self-registration (no tenant, globally unique email). Details in [CANDIDATE_API.md](CANDIDATE_API.md). |
 | GET | `/candidates/me` | `CANDIDATE` | Current candidate's full profile and active CV metadata. Details in [CANDIDATE_API.md](CANDIDATE_API.md). |
 | PUT | `/candidates/me` | `CANDIDATE` | Updates candidate details, photo, talent pool status, and versioned CV (`multipart/form-data`). |
@@ -72,7 +77,7 @@ needs a token of an active company user, whatever their role; a key such as
 | POST | `/pipeline-templates/{id}/archive` | `pipeline.templates.manage` | Archives an active template. Sets status to `ARCHIVED`. Archived templates cannot be selected for new jobs or edited. Idempotent. |
 | POST | `/pipeline-templates/{id}/duplicate` | `pipeline.templates.manage` | Duplicates an existing template (its stages, thresholds, ideal matching and blind mode), appending `(Copy)` or `(Copy N)` to the name. `201`. Source template is unchanged. |
 | DELETE | `/pipeline-templates/{id}` | `pipeline.templates.manage` | Permanently deletes a template and its stages. `204`. `404` if not found or cross-tenant. |
-| GET | `/public/jobs` | public | Public job board: `PUBLISHED` vacancies across all companies, paged (`page`, `size` ≤ 50), filtered on the server — see [Public job search](#public-job-search). |
+| GET | `/public/jobs` | public | Public job board: `PUBLISHED` vacancies across all active companies, paged (`page`, `size` ≤ 50), filtered on the server — see [Public job search](#public-job-search). |
 | GET | `/public/jobs/filters` | public | Everything the board can be filtered by right now, each with its count: categories, locations, industries, employment and workplace types, and the span of stated pay per pay period and currency. |
 | GET | `/public/jobs/{slugOrId}` | public | One published advert in full, by the `slug` from a board card or by id. `404` unless it is currently published. |
 | POST | `/public/jobs/{slugOrId}/applications` | `CANDIDATE` | Applies to a published job. The optional multipart part `resume` (PDF, DOC or DOCX, up to 5 MB) is kept with this application only: the profile's CV and the Talent Pool are untouched. Without it, the profile's active CV is used. `401`/`403` unless signed in as a candidate, `409` when already applied, `413`/`415` for a file that is too large or of another type. |
@@ -319,7 +324,7 @@ Every failure returns the uniform envelope:
 | --- | --- |
 | 400 | `VALIDATION_FAILED`, `INVALID_REQUEST`, `MALFORMED_REQUEST`, `INVALID_PARAMETER`, `MISSING_HEADER` |
 | 401 | `INVALID_CREDENTIALS`, `AUTHENTICATION_REQUIRED`, `INVALID_TOKEN` |
-| 403 | `ACCESS_DENIED`, `ACCOUNT_NOT_VERIFIED` (offer a new verification email), `INVITATION_NOT_ACCEPTED` (point to the invitation email), `ACCOUNT_LOCKED` |
+| 403 | `ACCESS_DENIED`, `ACCOUNT_NOT_VERIFIED` (offer a new verification email), `INVITATION_NOT_ACCEPTED` (point to the invitation email), `ACCOUNT_LOCKED`, `TENANT_SUSPENDED` |
 | 404 | `NOT_FOUND` — missing **or cross-tenant**, indistinguishable on purpose |
 | 405 | `METHOD_NOT_ALLOWED` |
 | 409 | `CONFLICT`, `CONCURRENT_UPDATE` (reload, then retry), `WORKSPACE_SELECTION_REQUIRED` |
@@ -340,6 +345,12 @@ Every failure returns the uniform envelope:
 - **Permissions** are resolved on every request from the member's current role
   (cached for at most a minute, and dropped at once when a role or member
   changes), so a token issued before a change never carries stale rights.
+- **Company suspension** takes effect at once: staff sign-in and workspace
+  selection answer `403 TENANT_SUSPENDED`, refresh tokens are refused, and every
+  request from an existing company access token resolves no authorities (no
+  company permission or membership), so no company endpoint remains usable.
+  Public searches, filter facets, job details and public company profiles only
+  include `ACTIVE` companies. Reactivating restores the same data and access.
 - **Anti-enumeration**: identical generic `401` for unknown tenant/email/wrong
   password; always-`200` on forgot-password and resend-verification; `404` (not
   `403`) for cross-tenant resources and for vacancies a member may not see.

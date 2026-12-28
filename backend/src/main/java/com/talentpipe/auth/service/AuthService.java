@@ -23,6 +23,7 @@ import com.talentpipe.candidate.service.CandidateAuthService;
 import com.talentpipe.common.exception.AccountLockedException;
 import com.talentpipe.common.exception.AccountNotVerifiedException;
 import com.talentpipe.common.exception.InvalidTokenException;
+import com.talentpipe.common.exception.TenantSuspendedException;
 import com.talentpipe.common.exception.WorkspaceSelectionRequiredException;
 import com.talentpipe.security.JwtTokenProvider;
 import com.talentpipe.tenant.dto.CompanySummaryResponse;
@@ -227,6 +228,9 @@ public class AuthService {
             if (user.getStatus() != UserStatus.ACTIVE) {
                 throw new InvalidTokenException("Token owner is no longer active");
             }
+            if (user.getTenantId() != null && !tenantService.isActive(user.getTenantId())) {
+                throw new InvalidTokenException("Company account is suspended");
+            }
             return issueTokens(user, resolveTenantName(user.getTenantId()));
         }
 
@@ -250,6 +254,9 @@ public class AuthService {
         Optional<User> userOpt = userRepository.findById(principalId);
         if (userOpt.isPresent()) {
             User user = userOpt.get();
+            if (user.getTenantId() != null && !tenantService.isActive(user.getTenantId())) {
+                throw new TenantSuspendedException();
+            }
             return userMapper.toSessionResponse(user, resolveTenantName(user.getTenantId()));
         }
 
@@ -414,6 +421,9 @@ public class AuthService {
         }
         if (user.getStatus() != UserStatus.ACTIVE) {
             throw invalidCredentials(); // DISABLED — stays a generic 401
+        }
+        if (user.getTenantId() != null && !tenantService.isActive(user.getTenantId())) {
+            throw new TenantSuspendedException();
         }
 
         loginAttemptService.recordSuccess(user.getId());

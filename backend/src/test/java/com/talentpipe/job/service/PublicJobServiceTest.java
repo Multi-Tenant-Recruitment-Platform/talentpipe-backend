@@ -86,6 +86,8 @@ class PublicJobServiceTest {
         service = new PublicJobService(repository, tenantService, calendar, new JobVacancyMapper());
         lenient().when(calendar.today(anyString())).thenReturn(TODAY);
         lenient().when(calendar.today((String) isNull())).thenReturn(TODAY);
+        lenient().when(tenantService.isActive(any())).thenReturn(true);
+        lenient().when(tenantService.activeTenantIds()).thenReturn(Set.of(ACME_ID, GLOBEX_ID));
     }
 
     // ------------------------------------------------------------------ search
@@ -232,12 +234,12 @@ class PublicJobServiceTest {
     void filterOptions_returnsEveryFacet_boundedInNumber() {
         List<JobFilterOption> categories = List.of(new JobFilterOption("Engineering", 7));
         List<JobFilterOption> locations = List.of(new JobFilterOption("Colombo, Sri Lanka", 5));
-        when(repository.findPublishedCategories(any())).thenReturn(categories);
-        when(repository.findPublishedLocations(any())).thenReturn(locations);
-        when(repository.findPublishedIndustries()).thenReturn(List.of(new JobFilterOption("Healthcare", 2)));
-        when(repository.countPublishedByEmploymentType()).thenReturn(List.of(facet(EmploymentType.FULL_TIME, 6)));
-        when(repository.countPublishedByWorkplaceType()).thenReturn(List.of(facet(WorkplaceType.REMOTE, 3)));
-        when(repository.findPublishedSalaryRanges()).thenReturn(List.of(salaryRange()));
+        when(repository.findPublishedCategories(any(), any())).thenReturn(categories);
+        when(repository.findPublishedLocations(any(), any())).thenReturn(locations);
+        when(repository.findPublishedIndustries(any())).thenReturn(List.of(new JobFilterOption("Healthcare", 2)));
+        when(repository.countPublishedByEmploymentType(any())).thenReturn(List.of(facet(EmploymentType.FULL_TIME, 6)));
+        when(repository.countPublishedByWorkplaceType(any())).thenReturn(List.of(facet(WorkplaceType.REMOTE, 3)));
+        when(repository.findPublishedSalaryRanges(any())).thenReturn(List.of(salaryRange()));
 
         JobFilterOptionsResponse options = service.filterOptions();
 
@@ -248,7 +250,7 @@ class PublicJobServiceTest {
         assertThat(options.workplaceTypes()).containsExactly(new JobFilterOption("REMOTE", 3));
         assertThat(options.salaryRanges()).containsExactly(new JobFilterOptionsResponse.SalaryRange(
                 PayPeriod.MONTHLY, "LKR", new BigDecimal("100000"), new BigDecimal("250000"), 4));
-        verify(repository).findPublishedCategories(pageable.capture());
+        verify(repository).findPublishedCategories(any(), pageable.capture());
         assertThat(pageable.getValue().getPageSize()).isEqualTo(PublicJobService.MAX_FILTER_OPTIONS);
     }
 

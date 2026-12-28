@@ -123,50 +123,57 @@ public interface JobVacancyRepository extends JpaRepository<JobVacancy, UUID>,
             select new com.talentpipe.job.dto.JobFilterOption(min(v.department), count(v))
             from JobVacancy v
             where v.status = com.talentpipe.job.entity.VacancyStatus.PUBLISHED and v.department <> ''
+              and v.tenantId in :tenantIds
             group by lower(v.department)
             order by count(v) desc, min(v.department) asc
             """)
-    List<JobFilterOption> findPublishedCategories(Pageable limit);
+    List<JobFilterOption> findPublishedCategories(@Param("tenantIds") Collection<UUID> tenantIds, Pageable limit);
 
     /** The locations candidates can filter the board by; same shape as {@link #findPublishedCategories}. */
     @Query("""
             select new com.talentpipe.job.dto.JobFilterOption(min(v.location), count(v))
             from JobVacancy v
             where v.status = com.talentpipe.job.entity.VacancyStatus.PUBLISHED and v.location <> ''
+              and v.tenantId in :tenantIds
             group by lower(v.location)
             order by count(v) desc, min(v.location) asc
             """)
-    List<JobFilterOption> findPublishedLocations(Pageable limit);
+    List<JobFilterOption> findPublishedLocations(@Param("tenantIds") Collection<UUID> tenantIds, Pageable limit);
 
     /** The industries published vacancies are filed under, with counts, most populated first. */
     @Query("""
             select new com.talentpipe.job.dto.JobFilterOption(v.industry, count(v))
             from JobVacancy v
             where v.status = com.talentpipe.job.entity.VacancyStatus.PUBLISHED and v.industry is not null
+              and v.tenantId in :tenantIds
             group by v.industry
             order by count(v) desc, v.industry asc
             """)
-    List<JobFilterOption> findPublishedIndustries();
+    List<JobFilterOption> findPublishedIndustries(@Param("tenantIds") Collection<UUID> tenantIds);
 
     /** How many published vacancies offer each employment type, most populated first. */
     @Query("""
             select v.employmentType as facet, count(v) as total
             from JobVacancy v
             where v.status = com.talentpipe.job.entity.VacancyStatus.PUBLISHED and v.employmentType is not null
+              and v.tenantId in :tenantIds
             group by v.employmentType
             order by count(v) desc, v.employmentType asc
             """)
-    List<BoardFacetCount<EmploymentType>> countPublishedByEmploymentType();
+    List<BoardFacetCount<EmploymentType>> countPublishedByEmploymentType(
+            @Param("tenantIds") Collection<UUID> tenantIds);
 
     /** How many published vacancies offer each workplace type, most populated first. */
     @Query("""
             select v.workplaceType as facet, count(v) as total
             from JobVacancy v
             where v.status = com.talentpipe.job.entity.VacancyStatus.PUBLISHED and v.workplaceType is not null
+              and v.tenantId in :tenantIds
             group by v.workplaceType
             order by count(v) desc, v.workplaceType asc
             """)
-    List<BoardFacetCount<WorkplaceType>> countPublishedByWorkplaceType();
+    List<BoardFacetCount<WorkplaceType>> countPublishedByWorkplaceType(
+            @Param("tenantIds") Collection<UUID> tenantIds);
 
     /**
      * The span of pay published vacancies state, per pay period and currency
@@ -182,11 +189,12 @@ public interface JobVacancyRepository extends JpaRepository<JobVacancy, UUID>,
                    count(*) AS "total"
             FROM job_vacancies v
             WHERE v.status = 'PUBLISHED'
+              AND v.tenant_id IN (:tenantIds)
               AND v.pay_period IS NOT NULL
               AND v.currency IS NOT NULL
               AND (v.salary_min IS NOT NULL OR v.salary_max IS NOT NULL)
             GROUP BY v.pay_period, upper(split_part(v.currency, ' ', 1))
             ORDER BY count(*) DESC, 1, 2
             """)
-    List<SalaryRangeRow> findPublishedSalaryRanges();
+    List<SalaryRangeRow> findPublishedSalaryRanges(@Param("tenantIds") Collection<UUID> tenantIds);
 }

@@ -207,6 +207,16 @@ public class Tenant extends BaseEntity {
         return status;
     }
 
+    /** Marks the company suspended; inaccessible to staff and hidden from the public board until reactivated. */
+    public void suspend() {
+        this.status = TenantStatus.SUSPENDED;
+    }
+
+    /** Restores a suspended company to active without touching its data. */
+    public void reactivate() {
+        this.status = TenantStatus.ACTIVE;
+    }
+
     // ----------------------------------------------------- branding getters/setters
 
     public String getLogoUrl() {
