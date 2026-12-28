@@ -76,8 +76,8 @@ credentials retain access, and all shared secrets have been rotated.
 | Role | Name | Signature | Date |
 |---|---|---|---|
 | Client representative | | | |
-| Project lead | Minoli | | |
-| Backend/infrastructure handover | Ravindu | | |
+| Project lead | | | |
+| Backend/infrastructure lead | | | |
 | Witness (optional) | | | |
 
 **References**
