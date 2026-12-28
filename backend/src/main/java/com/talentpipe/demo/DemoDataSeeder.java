@@ -1013,6 +1013,16 @@ public class DemoDataSeeder implements ApplicationRunner {
                                           ELSE CAST(? AS timestamptz) END
                     WHERE application_id = ?
                     """, ts(at), ts(decided), application.id);
+            // So do the notifications about it. What happened days ago has been read.
+            jdbc.update("""
+                    UPDATE in_app_notifications
+                    SET created_at = told.at,
+                        read_at = CASE WHEN told.at < CAST(? AS timestamptz) THEN told.at END
+                    FROM (SELECT id, CASE WHEN type = 'NEW_APPLICATION' THEN CAST(? AS timestamptz)
+                                          ELSE CAST(? AS timestamptz) END AS at
+                          FROM in_app_notifications WHERE application_id = ?) told
+                    WHERE in_app_notifications.id = told.id
+                    """, ts(now.minus(Duration.ofDays(3))), ts(at), ts(decided), application.id);
         }
     }
 

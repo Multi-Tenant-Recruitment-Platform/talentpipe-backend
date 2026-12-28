@@ -31,7 +31,9 @@ import org.testcontainers.utility.DockerImageName;
                 // rate-limit tests can still assert the behavior explicitly.
                 "talentpipe.security.login-rate-limit.max-per-minute=10000",
                 // No AI service runs under test unless a test supplies its own EmbeddingClient.
-                "talentpipe.ai.embedding.mode=off"
+                "talentpipe.ai.embedding.mode=off",
+                // Nothing runs on a timer under test; the tests about owed feedback ask for it themselves.
+                "talentpipe.notifications.feedback-owed.enabled=false"
         })
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class AbstractIntegrationTest {
