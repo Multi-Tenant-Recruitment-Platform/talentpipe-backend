@@ -10,3 +10,6 @@ class ExtractionResponse(BaseModel):
     format: str
     extractor: str
     empty_or_scanned: bool = False
+    extractor_version: str = "v2"
+    quality_warnings: list[str] = Field(default_factory=list)
+    degraded_pages: list[int] = Field(default_factory=list)

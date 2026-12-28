@@ -48,7 +48,9 @@ public class RestCvTextExtractor implements CvTextExtractor {
                 response.extractedText(),
                 response.charCount(),
                 response.pageCount(),
-                response.emptyOrScanned());
+                response.emptyOrScanned(),
+                response.extractorVersion(),
+                response.qualityWarnings());
     }
 
     private CvExtractionResponse postForExtraction(

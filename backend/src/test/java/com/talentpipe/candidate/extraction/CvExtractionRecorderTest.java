@@ -74,32 +74,61 @@ class CvExtractionRecorderTest {
         stored();
 
         assertThat(recorder.findFileToExtract(cvId)).isEmpty();
-        verify(cvRepository, never()).findFirstByFileHashSha256AndExtractionStatusIn(any(), any());
+        verify(cvRepository, never())
+                .findFirstByFileHashSha256AndExtractionStatusInAndExtractorVersion(any(), any(), any());
     }
 
     @Test
-    void aFileReadBefore_isNotReadAgain() {
+    void aFileReadBeforeAtCurrentVersion_isNotReadAgain() {
         CandidateCv identical = cv();
-        identical.recordExtraction("Backend engineer", false, Instant.now());
+        identical.recordExtraction(
+                "Backend engineer", false, Instant.now(), CvExtractionRecorder.CURRENT_EXTRACTOR_VERSION);
         stored();
-        when(cvRepository.findFirstByFileHashSha256AndExtractionStatusIn(eq("hash"),
-                eq(List.of(CvExtractionStatus.EXTRACTED, CvExtractionStatus.EMPTY_OR_SCANNED))))
+        when(cvRepository.findFirstByFileHashSha256AndExtractionStatusInAndExtractorVersion(
+                eq("hash"),
+                eq(List.of(CvExtractionStatus.EXTRACTED, CvExtractionStatus.EMPTY_OR_SCANNED)),
+                eq(CvExtractionRecorder.CURRENT_EXTRACTOR_VERSION)))
                 .thenReturn(Optional.of(identical));
 
         assertThat(recorder.findFileToExtract(cvId)).isEmpty();
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
         assertThat(cv.getExtractedText()).isEqualTo("Backend engineer");
+        assertThat(cv.getExtractorVersion()).isEqualTo(CvExtractionRecorder.CURRENT_EXTRACTOR_VERSION);
         verify(events).publishEvent(new CvTextExtractedEvent(cvId));
     }
 
     @Test
-    void storesTheText() {
+    void aFileReadOnlyAtOlderVersion_isExtractedAgain() {
+        stored();
+        when(cvRepository.findFirstByFileHashSha256AndExtractionStatusInAndExtractorVersion(
+                eq("hash"),
+                eq(List.of(CvExtractionStatus.EXTRACTED, CvExtractionStatus.EMPTY_OR_SCANNED)),
+                eq(CvExtractionRecorder.CURRENT_EXTRACTOR_VERSION)))
+                .thenReturn(Optional.empty());
+
+        assertThat(recorder.findFileToExtract(cvId))
+                .contains(new CvFile("candidate/1/cvs/a.pdf", "cv.pdf", "application/pdf"));
+        verify(events, never()).publishEvent(any());
+    }
+
+    @Test
+    void storesTheTextAndRecordsVersion() {
         stored();
 
-        recorder.recordExtracted(cvId, new ExtractedCvResult("Backend engineer", 16, 1, false));
+        recorder.recordExtracted(
+                cvId,
+                new ExtractedCvResult(
+                        "Backend engineer",
+                        16,
+                        1,
+                        false,
+                        "v2",
+                        List.of("HYBRID_IMAGE_HEAVY", "LOW_ALNUM_RATIO")));
 
         assertThat(cv.getExtractionStatus()).isEqualTo(CvExtractionStatus.EXTRACTED);
         assertThat(cv.getExtractedText()).isEqualTo("Backend engineer");
+        assertThat(cv.getExtractorVersion()).isEqualTo("v2");
+        assertThat(cv.getQualityWarnings()).isEqualTo("HYBRID_IMAGE_HEAVY,LOW_ALNUM_RATIO");
         assertThat(cv.getTextExtractedAt()).isNotNull();
         verify(events).publishEvent(new CvTextExtractedEvent(cvId));
     }
