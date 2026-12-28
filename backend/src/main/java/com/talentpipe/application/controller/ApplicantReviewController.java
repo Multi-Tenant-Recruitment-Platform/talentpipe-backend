@@ -6,6 +6,7 @@ import com.talentpipe.application.dto.ApplicantVacancy;
 import com.talentpipe.application.service.ApplicantReviewService;
 import com.talentpipe.application.service.ApplicantVacancyService;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.candidate.service.CandidatePhotoService;
 import com.talentpipe.security.Permission;
 import com.talentpipe.security.RequireCompanyMember;
 import com.talentpipe.security.RequirePermission;
@@ -112,6 +113,24 @@ public class ApplicantReviewController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
                 // The browser must not reinterpret a CV as something it would run.
                 .header("X-Content-Type-Options", "nosniff")
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .contentType(MediaType.parseMediaType(payload.mimeType()))
+                .contentLength(payload.data().length)
+                .body(new ByteArrayResource(payload.data()));
+    }
+
+    /**
+     * The candidate's profile photo, for a reviewer who may see this
+     * application. Blind mode refuses it until the applicant reaches Onboard.
+     */
+    @RequireCompanyMember
+    @GetMapping("/api/v1/applications/{applicationId}/photo")
+    public ResponseEntity<Resource> photo(Authentication authentication, @PathVariable UUID applicationId) {
+        CandidatePhotoService.PhotoPayload payload = reviews.photo(ApplicantViewers.of(authentication), applicationId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .contentType(MediaType.parseMediaType(payload.mimeType()))
                 .contentLength(payload.data().length)

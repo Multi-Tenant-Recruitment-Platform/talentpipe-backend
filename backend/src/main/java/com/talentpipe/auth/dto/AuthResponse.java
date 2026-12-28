@@ -1,17 +1,18 @@
 package com.talentpipe.auth.dto;
 
 /**
- * Successful authentication result (login and refresh).
+ * Successful authentication result (login, workspace selection and refresh).
  *
- * @param accessToken  short-lived JWT for the Authorization header
- * @param refreshToken long-lived rotating JWT; presented only to /auth/refresh
- *                     and /auth/logout
- * @param expiresIn    access-token lifetime in seconds
- * @param user         the authenticated user's profile
+ * <p>The refresh token never appears in this body: it is delivered only in an
+ * HttpOnly, Secure, SameSite cookie so JavaScript (and therefore XSS) cannot
+ * read it.</p>
+ *
+ * @param accessToken short-lived JWT for the Authorization header
+ * @param expiresIn   access-token lifetime in seconds
+ * @param user        the authenticated user's profile
  */
 public record AuthResponse(
         String accessToken,
-        String refreshToken,
         long expiresIn,
         UserResponse user
 ) {

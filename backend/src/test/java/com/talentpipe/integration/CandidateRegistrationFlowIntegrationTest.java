@@ -108,7 +108,9 @@ class CandidateRegistrationFlowIntegrationTest extends AbstractIntegrationTest {
         // 4. Try Login after Verification -> Should Succeed
         ResponseEntity<Map> loginResp = loginCandidate(email, password);
         assertThat(loginResp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(loginResp.getBody()).containsKeys("accessToken", "refreshToken", "user");
+        assertThat(loginResp.getBody()).containsKeys("accessToken", "expiresIn", "user");
+        assertThat(loginResp.getBody()).doesNotContainKey("refreshToken");
+        assertThat(refreshCookie(loginResp)).isNotNull().contains("HttpOnly").contains("Secure");
 
         Map<String, Object> userMap = (Map<String, Object>) loginResp.getBody().get("user");
         assertThat(userMap)

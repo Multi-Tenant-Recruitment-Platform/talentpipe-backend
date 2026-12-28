@@ -1,7 +1,7 @@
 # One distribution, one origin for the browser:
 #
 #   /api/*     backend, through the internal load balancer (VPC origin)
-#   /media/*   public images from the media bucket
+#   /media/*   public company logos and covers from the media bucket
 #   /*         the single-page app from the SPA bucket
 #
 # Same origin for page and API means no third-party cookies, no preflight
@@ -22,9 +22,46 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
-# HSTS, nosniff, frame-options SAMEORIGIN, referrer policy.
+# HSTS, nosniff, frame-options SAMEORIGIN, referrer policy for the API
+# behavior. API responses keep the backend's own restrictive CSP untouched.
 data "aws_cloudfront_response_headers_policy" "security_headers" {
   name = "Managed-SecurityHeadersPolicy"
+}
+
+# SPA and public company media: the same baseline security headers plus the
+# app's Content Security Policy. Kept in step with nginx.conf.template and
+# vite.config.ts.
+resource "aws_cloudfront_response_headers_policy" "spa_security_headers" {
+  name    = "${local.name}-spa-security-headers"
+  comment = "Security headers and Content Security Policy for the TalentPipe SPA"
+
+  security_headers_config {
+    content_security_policy {
+      override                = true
+      content_security_policy = local.content_security_policy
+    }
+
+    content_type_options {
+      override = true
+    }
+
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+
+    referrer_policy {
+      referrer_policy = "strict-origin-when-cross-origin"
+      override        = true
+    }
+
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      include_subdomains         = true
+      preload                    = true
+      override                   = true
+    }
+  }
 }
 
 resource "aws_cloudfront_origin_access_control" "s3" {
@@ -130,7 +167,7 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods             = ["GET", "HEAD"]
     compress                   = true
     cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
-    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.spa_security_headers.id
 
     function_association {
       event_type   = "viewer-request"
@@ -156,8 +193,8 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
-  # Logos, covers and photos. Every upload gets a new random key, so an
-  # object never changes once it exists and can be cached for long.
+  # Company logos and covers only. Candidate photos and CVs are private and
+  # served by the API; the media router returns 404 for their keys.
   ordered_cache_behavior {
     path_pattern               = "/media/*"
     target_origin_id           = "media"
@@ -166,7 +203,7 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods             = ["GET", "HEAD"]
     compress                   = true
     cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
-    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.spa_security_headers.id
 
     function_association {
       event_type   = "viewer-request"

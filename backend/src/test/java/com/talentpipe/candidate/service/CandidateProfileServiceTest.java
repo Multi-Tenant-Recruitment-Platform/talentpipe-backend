@@ -95,6 +95,18 @@ class CandidateProfileServiceTest {
         assertThat(response.email()).isEqualTo("kasun@example.com");
         assertThat(response.identityCardNumber()).isEqualTo("200012345678");
         assertThat(response.cv()).isNull();
+        assertThat(response.photoUrl()).isNull();
+    }
+
+    @Test
+    void getProfileExposesOnlyTheAuthenticatedPhotoEndpoint_notTheStorageKey() {
+        candidate.setPhotoUrl("candidate/" + candidateId + "/photos/avatar.png");
+        when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
+        when(cvService.getActiveCv(candidateId)).thenReturn(Optional.empty());
+
+        MyCandidateProfileResponse response = profileService.getProfile(candidateId);
+
+        assertThat(response.photoUrl()).isEqualTo(CandidatePhotoService.OWN_PHOTO_URL);
     }
 
     @Test
@@ -175,12 +187,12 @@ class CandidateProfileServiceTest {
         request.setPhoto(photo);
 
         when(storageService.store(eq("candidate"), eq(candidateId), eq("photos"), eq("avatar.png"), any(), any()))
-                .thenReturn("/api/v1/public/media/candidate/" + candidateId + "/photos/avatar.png");
+                .thenReturn("candidate/" + candidateId + "/photos/avatar.png");
 
         profileService.updateProfile(candidateId, request);
 
         verify(photoValidator).validate(photo);
-        assertThat(candidate.getPhotoUrl()).contains("avatar.png");
+        assertThat(candidate.getPhotoUrl()).isEqualTo("candidate/" + candidateId + "/photos/avatar.png");
     }
 
     @Test
@@ -335,7 +347,7 @@ class CandidateProfileServiceTest {
 
     @Test
     void updateProfileReplacesExistingPhotoWhenPhotoUrlNotNull() {
-        candidate.setPhotoUrl("/api/v1/public/media/candidate/" + candidateId + "/photos/old.png");
+        candidate.setPhotoUrl("candidate/" + candidateId + "/photos/old.png");
         when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
         when(htmlSanitizer.sanitize("Kasun Perera")).thenReturn("Kasun Perera");
 
@@ -344,12 +356,12 @@ class CandidateProfileServiceTest {
         request.setPhoto(newPhoto);
 
         when(storageService.store(eq("candidate"), eq(candidateId), eq("photos"), eq("new.jpg"), any(), any()))
-                .thenReturn("/api/v1/public/media/candidate/" + candidateId + "/photos/new.jpg");
+                .thenReturn("candidate/" + candidateId + "/photos/new.jpg");
 
         profileService.updateProfile(candidateId, request);
 
-        verify(storageService).delete("/api/v1/public/media/candidate/" + candidateId + "/photos/old.png");
-        assertThat(candidate.getPhotoUrl()).contains("new.jpg");
+        verify(storageService).delete("candidate/" + candidateId + "/photos/old.png");
+        assertThat(candidate.getPhotoUrl()).isEqualTo("candidate/" + candidateId + "/photos/new.jpg");
     }
 
     @Test

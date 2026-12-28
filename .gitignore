@@ -53,5 +53,8 @@ Thumbs.db
 ### Logs ###
 logs/
 *.log
+
+### Local upload storage (tests and local runs) ###
+backend/uploads/
 # QA evidence logs are part of the audit trail and MUST be committable
 !qa/test-runs/evidence/*.log

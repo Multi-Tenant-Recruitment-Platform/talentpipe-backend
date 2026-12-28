@@ -112,7 +112,9 @@ class EmailVerificationFlowIntegrationTest extends AbstractIntegrationTest {
         // Login must now succeed.
         ResponseEntity<Map> loginResp = login(subdomain, "ada@acme.io", "s3cret-password");
         assertThat(loginResp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(loginResp.getBody()).containsKeys("accessToken", "refreshToken");
+        assertThat(loginResp.getBody()).containsKeys("accessToken", "expiresIn", "user");
+        assertThat(loginResp.getBody()).doesNotContainKey("refreshToken");
+        assertThat(refreshCookie(loginResp)).isNotNull().contains("HttpOnly").contains("Secure");
     }
 
     @Test

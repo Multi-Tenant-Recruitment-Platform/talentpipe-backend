@@ -4,9 +4,9 @@
 #
 #   spa    the built frontend, written by the frontend's deployment workflow
 #   media  logos, covers, profile photos and CVs, written by the backend.
-#          CloudFront may read logos, covers and photos. CVs are never
-#          served by CloudFront: the API hands them only to someone allowed
-#          to see them.
+#          CloudFront may read only company logos and covers. Candidate
+#          photos and CVs are private: the API streams them only after
+#          checking who is signed in and allowed to see them.
 
 locals {
   buckets = {
@@ -17,7 +17,7 @@ locals {
   # Object keys as the backend writes them (FileStorageService):
   #   tenant/<tenantId>/logo/<uuid>.<ext>, tenant/<tenantId>/cover/...
   #   candidate/<candidateId>/photos/...,  candidate/<candidateId>/cvs/...
-  public_media_prefixes  = ["tenant/*/logo/*", "tenant/*/cover/*", "candidate/*/photos/*"]
+  public_media_prefixes  = ["tenant/*/logo/*", "tenant/*/cover/*"]
   backend_media_prefixes = ["tenant/*", "candidate/*"]
 }
 

@@ -11,12 +11,12 @@ needs a token of an active company user, whatever their role; a key such as
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/auth/register` | public | Company onboarding: tenant + its first **Owner**, created `PENDING_VERIFICATION`, with the three default roles. Subdomain optional — generated from the company name when omitted. `409` on duplicate subdomain. |
-| POST | `/auth/login` | public | Optional header `X-Tenant-Subdomain` + body `{ email, password }`. Without the header the credentials are tried against every account using the email — see [Signing in without a workspace](#signing-in-without-a-workspace). `401` bad credentials, `403` unverified / invitation not accepted / locked, `409` several accounts match, `429` rate-limited. |
-| POST | `/auth/login/select` | public | Second step after a `409 WORKSPACE_SELECTION_REQUIRED`: `{ selectionToken, accountId }` → the same response as `/auth/login`. `401 INVALID_TOKEN` unknown, used or expired token; `400` an account that was not offered; `403` the chosen account is not verified / locked (the token stays usable for another choice). Rate-limited like `/auth/login`. |
+| POST | `/auth/login` | public | Optional header `X-Tenant-Subdomain` + body `{ email, password }`. Without the header the credentials are tried against every account using the email - see [Signing in without a workspace](#signing-in-without-a-workspace). `200` returns `{ accessToken, expiresIn, user }` and sets the refresh token only as an HttpOnly, Secure, SameSite=Strict cookie (`Path=/api/v1/auth`); the body never contains a refresh token. `401` bad credentials, `403` unverified / invitation not accepted / locked / company suspended, `409` several accounts match, `429` rate-limited. |
+| POST | `/auth/login/select` | public | Second step after a `409 WORKSPACE_SELECTION_REQUIRED`: `{ selectionToken, accountId }` returns the same body and HttpOnly refresh cookie as `/auth/login`. `401 INVALID_TOKEN` unknown, used or expired token; `400` an account that was not offered; `403` the chosen account is not verified / locked / company suspended (the token stays usable for another choice). Rate-limited like `/auth/login`. |
 | POST | `/auth/verify-email` | public | Consumes a verification token (user *or* candidate) and activates the account. |
 | POST | `/auth/resend-verification` | public | New verification link. Always `200` — never reveals whether the address exists. |
-| POST | `/auth/refresh` | public | Rotates a refresh token → new pair. Replay of a consumed token → `401`. |
-| POST | `/auth/logout` | bearer | Revokes the presented refresh token (idempotent). |
+| POST | `/auth/refresh` | public (refresh cookie) | Reads the HttpOnly `refresh_token` cookie, rotates it and sets a fresh cookie; returns `{ accessToken, expiresIn, user }` only. A missing, consumed or invalid cookie answers `401`. Never accepts the token in the body. |
+| POST | `/auth/logout` | public (refresh cookie) | Revokes the refresh token in the cookie when present and always clears it (`Max-Age=0`). Idempotent `204`, even with no cookie or an expired access token. |
 | GET | `/auth/me` | bearer | Current principal's profile (user or candidate), including `roleId`, `roleName` and `permissions`. |
 | POST | `/auth/forgot-password` | public | Starts a reset. Always `200`. 30-minute single-use link per matching account. |
 | POST | `/auth/password-reset/confirm` | public | Sets a new password and revokes every active session. |
@@ -47,7 +47,7 @@ needs a token of an active company user, whatever their role; a key such as
 | GET | `/candidates/me` | `CANDIDATE` | Current candidate's full profile and active CV metadata. Details in [CANDIDATE_API.md](CANDIDATE_API.md). |
 | PUT | `/candidates/me` | `CANDIDATE` | Updates candidate details, photo, talent pool status, and versioned CV (`multipart/form-data`). |
 | GET | `/candidates/me/cv/download` | `CANDIDATE` | Downloads the candidate's active CV as a file attachment. |
-| GET | `/public/media/candidate/{candidateId}/photos/{filename}` | public | Publicly streams the candidate's avatar image. |
+| GET | `/candidates/me/photo` | `CANDIDATE` | Streams the signed-in candidate's own profile photo from private storage. `401` without a token; `404` when no photo exists; `Cache-Control: no-store, private`, `nosniff`. No public photo URL exists. |
 | GET | `/jobs` | member | The vacancies the caller may see (see [Who sees which vacancy](#who-sees-which-vacancy)), newest first, paged (`page`, `size` ≤ 100). Every status, **archived included**, unless `status` is given: `DRAFT`, `PUBLISHED`, `CLOSED`, `ARCHIVED`, or `ACTIVE` (everything not archived). Also `assignedTo=me` or a member's id (recruiter, hiring manager or hiring team), and `department` (whole value, ignoring case). `400` for any other `status` or `assignedTo`. |
 | GET | `/jobs/counts` | member | Totals per status of the vacancies the caller may see, e.g. `{"DRAFT":3,"PUBLISHED":12,"CLOSED":0,"ARCHIVED":4}`. Always all four keys. |
 | GET | `/jobs/{id}` | member | One vacancy. `404` if it does not exist, **belongs to another tenant**, or is not the caller's to see. |
@@ -90,6 +90,7 @@ needs a token of an active company user, whatever their role; a key such as
 | PATCH | `/applications/{applicationId}/stage` | `applications.manage` | Moves an applicant to another stage of their vacancy: `{ stageId, version }`. Returns the updated `ApplicantReview` (with the same blind-mode visibility rule as `GET /review`). Moving past screening (interview or onboard) from `PENDING_SCREENING`, `MANUAL_REVIEW` or an AI `AUTO_ADVANCED` candidate held for a missing scorecard marks the applicant `ADVANCED_BY_RECRUITER`, candidate status `SHORTLISTED`, and records `decidedAt`/`decidedBy`; one `STAGE_CHANGED` history line (origin `MANUAL`) is written. `422` `SCORECARD_REQUIRED` (with `details.stageId`) if the target interview round has no scorecard; `422` if the application was rejected or withdrawn; `409` `CONCURRENT_UPDATE` on a stale `version`; `404` if the application, stage or vacancy visibility is not the caller's. |
 | GET | `/applications/{applicationId}/history` | member (`applications.view.all` or vacancy team) | The application's stage history in time order: `[{ type, at, fromStage, toStage, fromReviewStatus, toReviewStatus, actorName, reason, score, heldForScorecard, origin }]`. `origin` is `SYSTEM` (platform/candidate), `AUTOMATIC` (AI screening) or `MANUAL` (a company member acted, named in `actorName`). `heldForScorecard` is true on an `AI_SCREENED` line when auto-advance was held in screening because the interview round had no scorecard. Same visibility as `/review`; `404` otherwise. |
 | GET | `/applications/{applicationId}/cv` | company member | The CV the candidate applied with. `disposition=inline` shows a PDF in the page; anything else downloads. `422` while blind mode hides the candidate (until Onboard). |
+| GET | `/applications/{applicationId}/photo` | company member | The applicant's profile photo, scoped like `/review` (`404` outside the caller's visibility or when they have no photo). `422` while blind mode hides the candidate (until Onboard); streamed with `Cache-Control: no-store, private`. |
 | POST | `/jobs/{id}/applicants/bulk-move` | `applications.manage` | Moves 1–50 applicants to one stage of the vacancy's pipeline, all of them or none: `{ stageId, applicationIds }`. Answers `{ stageId, movedIds, alreadyInStageIds }`; each moved applicant gets one `STAGE_CHANGED` history entry, and those already in the stage are left alone. Moving someone past screening (interview or onboard) from `PENDING_SCREENING`, `MANUAL_REVIEW` or `AUTO_ADVANCED` marks them `ADVANCED_BY_RECRUITER`, candidate status `SHORTLISTED`. `422` `SCORECARD_REQUIRED` (with `details.stageId`) if the stage is an interview without a scorecard; `422` if any applicant was rejected or has withdrawn; `404` if the vacancy, the stage or any applicant is missing, another company's or outside the caller's visibility; `409` `CONCURRENT_UPDATE` if someone else changed one of them meanwhile. |
 | GET | `/jobs/{jobId}/cv-matches` | company member | The CVs closest to a published vacancy, best first: `{ jobId, matches: [{ jobId, cvId, candidateId, score, modelVersion, source }] }`, `score` from 0 to 1. Only CVs sent with an application to it, or active CVs of candidates in the talent pool. `limit` defaults to 20, at most 100. `404` outside your vacancy visibility; `422` if the vacancy is not published. |
 | GET | `/jobs/{jobId}/cvs/{cvId}/match` | company member | One such CV's match. `404` if the CV is not one of those. |
@@ -335,6 +336,24 @@ Every failure returns the uniform envelope:
 - **Login rate limit**: 10 requests/minute per IP on `/auth/login`,
   `/auth/login/select`, `/auth/forgot-password`, `/auth/resend-verification` →
   `429` + `Retry-After`.
+- **Refresh token cookie**: login, workspace selection and refresh deliver the
+  rotating refresh token only in an `HttpOnly; Secure; SameSite=Strict` cookie
+  scoped to `/api/v1/auth`; JavaScript never sees it. `POST /auth/refresh` and
+  `POST /auth/logout` read that cookie instead of a request body, and logout
+  clears it even when the access token is expired.
+- **Content Security Policy**: every API response carries
+  `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`.
+  The SPA is served with its own strict policy by nginx and the CloudFront
+  response-headers policy; media responses carry an inert sandbox policy.
+- **Candidate photos are private**: stored under private keys, never exposed by
+  `/public/media` or the public CDN prefix. Only the owning signed-in candidate
+  (`GET /candidates/me/photo`) or a reviewer allowed by the application's
+  visibility/blind-mode rules (`GET /applications/{applicationId}/photo`) can
+  read them.
+- **Live startup checks**: with a `prod`/`staging` profile or
+  `REQUIRE_EMAIL_KEY=true`, the backend refuses to start without `RESEND_API_KEY`.
+  Flyway `repair-on-migrate` defaults to `false` (`FLYWAY_REPAIR=true` is an
+  explicit local opt-in).
 - **Tenant identity** comes only from the JWT claim or the `X-Tenant-Subdomain`
   header — never from a request body or path parameter.
 - **Permissions** are resolved on every request from the member's current role

@@ -10,7 +10,7 @@ import java.util.UUID;
  * @param email              candidate's contact email
  * @param phone              contact phone number, or null
  * @param identityCardNumber NIC or passport number
- * @param photoUrl           publicly accessible avatar URL, or null
+ * @param photoUrl           authenticated photo endpoint ({@code /api/v1/candidates/me/photo}) when a photo exists, or null
  * @param inTalentPool       whether the candidate is currently opted into the Talent Pool
  * @param cv                 active CV metadata, or null
  */

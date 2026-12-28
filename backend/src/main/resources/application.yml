@@ -27,10 +27,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    # Auto-repair checksum mismatches on startup (dev/CI only).
-    # If a migration file is edited after being applied, Flyway updates the
-    # stored checksum rather than crashing. Set FLYWAY_REPAIR=false in prod.
-    repair-on-migrate: ${FLYWAY_REPAIR:true}
+    # Automatic history repair is off by default: an edited migration must fail
+    # loudly rather than be silently rewritten in a live database. Developers
+    # who knowingly edited an applied migration can opt in with FLYWAY_REPAIR=true.
+    repair-on-migrate: ${FLYWAY_REPAIR:false}
 
   servlet:
     multipart:
@@ -78,6 +78,9 @@ talentpipe:
     cors:
       # Vite dev server origin; production origins are injected per environment.
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    cookie:
+      # Refresh cookie carries Secure by default; plain-HTTP local setups may set false.
+      secure: ${COOKIE_SECURE:true}
   app:
     # Base URL of the frontend SPA. Used to build links in emails (verification,
     # password reset, invitations). Override per environment via FRONTEND_BASE_URL.
@@ -91,6 +94,9 @@ talentpipe:
     # account owner's own inbox; emailing real recipients requires a VERIFIED
     # sending domain configured in Resend (see README).
     from: ${MAIL_FROM:onboarding@resend.dev}
+    # Live environments set this to true (Terraform does) so a missing key
+    # stops startup; prod/staging Spring profiles enforce it automatically.
+    require-key: ${REQUIRE_EMAIL_KEY:false}
   storage:
     # Provider: 'local' (default, dev/CI) or 's3' (staging/prod).
     # Switch from local to S3 with STORAGE_PROVIDER=s3 — zero code changes.

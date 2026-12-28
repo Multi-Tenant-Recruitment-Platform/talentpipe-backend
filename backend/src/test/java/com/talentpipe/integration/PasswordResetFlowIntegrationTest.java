@@ -12,6 +12,7 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -62,12 +63,17 @@ class PasswordResetFlowIntegrationTest extends AbstractIntegrationTest {
         return subdomain;
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> login(String subdomain, String email, String password) {
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private ResponseEntity<Map> loginResponse(String subdomain, String email, String password) {
         ResponseEntity<Map> resp = rest.postForEntity("/api/v1/auth/login",
                 jsonEntity(Map.of("email", email, "password", password), subdomain), Map.class);
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        return resp.getBody();
+        return resp;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> login(String subdomain, String email, String password) {
+        return loginResponse(subdomain, email, password).getBody();
     }
 
     private ResponseEntity<Map> tryLogin(String subdomain, String email, String password) {
@@ -91,10 +97,13 @@ class PasswordResetFlowIntegrationTest extends AbstractIntegrationTest {
                 String.class);
     }
 
-    @SuppressWarnings("unchecked")
-    private ResponseEntity<Map> refresh(String refreshToken) {
-        return rest.postForEntity("/api/v1/auth/refresh",
-                jsonEntity(Map.of("refreshToken", refreshToken), null), Map.class);
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private ResponseEntity<Map> refresh(String cookieHeader) {
+        HttpHeaders headers = new HttpHeaders();
+        if (cookieHeader != null) {
+            headers.add(HttpHeaders.COOKIE, cookieHeader);
+        }
+        return rest.exchange("/api/v1/auth/refresh", HttpMethod.POST, new HttpEntity<>(headers), Map.class);
     }
 
     private static String extractToken(String link, String paramName) {
@@ -153,9 +162,9 @@ class PasswordResetFlowIntegrationTest extends AbstractIntegrationTest {
         String subdomain = uniqueSubdomain();
         registerAndActivate(subdomain, "ada@acme.io", "original-password");
 
-        // Capture refresh token from login before the reset.
-        Map<String, Object> auth = login(subdomain, "ada@acme.io", "original-password");
-        String oldRefreshToken = (String) auth.get("refreshToken");
+        // Capture the refresh cookie from login before the reset.
+        String oldRefreshCookie = refreshCookieHeader(
+                loginResponse(subdomain, "ada@acme.io", "original-password"));
 
         // Reset password.
         requestReset("ada@acme.io");
@@ -163,7 +172,7 @@ class PasswordResetFlowIntegrationTest extends AbstractIntegrationTest {
         confirmReset(rawToken, "brand-new-password");
 
         // The old refresh token must be rejected.
-        ResponseEntity<Map> replay = refresh(oldRefreshToken);
+        ResponseEntity<Map> replay = refresh(oldRefreshCookie);
         assertThat(replay.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 

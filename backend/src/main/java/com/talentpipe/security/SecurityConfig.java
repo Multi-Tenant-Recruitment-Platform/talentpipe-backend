@@ -32,9 +32,10 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  *   JwtAuthenticationFilter — verifies the JWT, populates the SecurityContext
  * </pre>
  *
- * <p>No HTTP session is ever created; CSRF is disabled because authentication
- * travels exclusively in the Authorization header (no cookies), which
- * cross-site requests cannot set.</p>
+ * <p>No HTTP session is ever created. API authentication travels in the
+ * Authorization header; the only cookie is the refresh token, scoped to
+ * {@code /api/v1/auth}, HttpOnly, Secure and SameSite=Strict, so cross-site
+ * requests cannot ride it (CSRF protection stays unnecessary).</p>
  */
 @Configuration
 @EnableWebSecurity
@@ -74,6 +75,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/login/select",
                                 "/api/v1/auth/refresh",
+                                "/api/v1/auth/logout",
                                 "/api/v1/auth/verify-email",
                                 "/api/v1/auth/resend-verification",
                                 "/api/v1/auth/forgot-password",
@@ -86,6 +88,9 @@ public class SecurityConfig {
                         // Everything else needs a token; what the caller may do is
                         // enforced per endpoint with @RequirePermission (PB-002).
                         .anyRequest().authenticated())
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
@@ -109,8 +114,9 @@ public class SecurityConfig {
     /**
      * CORS for the SPA dev server. The frontend normally reaches the API via
      * the Vite proxy (same-origin), but direct calls from the dev origin are
-     * also permitted. Credentials stay disabled: auth travels in the
-     * Authorization header, never in cookies.
+     * also permitted. Credentials are allowed only for the explicit origins
+     * configured here, so the HttpOnly refresh cookie works when the SPA and
+     * API are on different origins.
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
@@ -120,6 +126,7 @@ public class SecurityConfig {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(
                 HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "X-Tenant-Subdomain"));
+        configuration.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", configuration);
         return source;

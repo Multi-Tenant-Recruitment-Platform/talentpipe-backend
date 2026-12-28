@@ -104,13 +104,14 @@ public class CandidateProfileService {
                 .map(cv -> new CandidateCvResponse(cv.getFileName(), cv.getFileSizeBytes(), cv.getStorageUrl()))
                 .orElse(null);
 
+        String photoUrl = candidate.getPhotoUrl() == null ? null : CandidatePhotoService.OWN_PHOTO_URL;
         return new MyCandidateProfileResponse(
                 candidate.getId(),
                 candidate.getFullName(),
                 candidate.getEmail(),
                 candidate.getContactNumber(),
                 candidate.getIdentityCardNumber(),
-                candidate.getPhotoUrl(),
+                photoUrl,
                 candidate.isInTalentPool(),
                 cvResponse);
     }

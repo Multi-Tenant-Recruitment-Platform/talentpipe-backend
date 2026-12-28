@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.talentpipe.candidate.dto.CandidateCvResponse;
 import com.talentpipe.candidate.dto.MyCandidateProfileResponse;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.candidate.service.CandidatePhotoService;
 import com.talentpipe.candidate.service.CandidateProfileService;
 import com.talentpipe.testsupport.WebMvcSecurityTestConfig;
 import java.util.UUID;
@@ -40,6 +41,9 @@ class CandidateProfileControllerTest {
     @MockitoBean
     private CandidateCvService cvService;
 
+    @MockitoBean
+    private CandidatePhotoService photoService;
+
     private UUID candidateId;
     private MyCandidateProfileResponse mockResponse;
 
@@ -52,7 +56,7 @@ class CandidateProfileControllerTest {
                 "kasun@example.com",
                 "+94 77 123 4567",
                 "200012345678",
-                "/api/v1/public/media/candidate/" + candidateId + "/photos/avatar.png",
+                CandidatePhotoService.OWN_PHOTO_URL,
                 true,
                 new CandidateCvResponse("resume.pdf", 1024L, "/api/v1/candidates/me/cv/download"));
     }
@@ -105,6 +109,24 @@ class CandidateProfileControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Kasun Perera"))
                 .andExpect(jsonPath("$.inTalentPool").value(true));
+    }
+
+    @Test
+    void getMyPhotoRequiresAuthenticationAndStreamsImage() throws Exception {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3};
+        when(photoService.loadOwn(candidateId))
+                .thenReturn(new CandidatePhotoService.PhotoPayload(png, "image/png"));
+
+        mockMvc.perform(get("/api/v1/candidates/me/photo"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/candidates/me/photo")
+                        .with(WebMvcSecurityTestConfig.asUser(candidateId, null, "CANDIDATE")))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(png))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
     }
 
     @Test

@@ -11,7 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.talentpipe.auth.dto.AuthResponse;
+import com.talentpipe.auth.dto.AuthResult;
 import com.talentpipe.auth.dto.LoginRequest;
 import com.talentpipe.auth.dto.SelectWorkspaceRequest;
 import com.talentpipe.auth.dto.WorkspaceSelectionResponse;
@@ -105,9 +105,9 @@ class AuthServiceLoginTest {
         when(candidateAuthService.checkCredentials(EMAIL, PASSWORD)).thenReturn(CandidateCredentialCheck.NONE);
         expectTokens();
 
-        AuthResponse response = service.login(null, credentials());
+        AuthResult result = service.login(null, credentials());
 
-        assertThat(response.user().tenantId()).isEqualTo(acme.getTenantId());
+        assertThat(result.response().user().tenantId()).isEqualTo(acme.getTenantId());
         verify(loginAttemptService).recordSuccess(acme.getId());
         verify(loginAttemptService, never()).recordFailure(any());
         verifyNoInteractions(loginSelectionService);
@@ -120,9 +120,9 @@ class AuthServiceLoginTest {
         when(candidateAuthService.authenticate(EMAIL, PASSWORD)).thenReturn(Optional.of(candidate));
         expectTokens();
 
-        AuthResponse response = service.login(null, credentials());
+        AuthResult result = service.login(null, credentials());
 
-        assertThat(response.user().role()).isEqualTo("CANDIDATE");
+        assertThat(result.response().user().role()).isEqualTo("CANDIDATE");
         verify(candidateAuthService, never()).checkCredentials(anyString(), anyString());
     }
 
@@ -137,9 +137,9 @@ class AuthServiceLoginTest {
         when(candidateAuthService.completeSignIn(candidate.id())).thenReturn(Optional.of(candidate));
         expectTokens();
 
-        AuthResponse response = service.login(null, credentials());
+        AuthResult result = service.login(null, credentials());
 
-        assertThat(response.user().id()).isEqualTo(candidate.id());
+        assertThat(result.response().user().id()).isEqualTo(candidate.id());
         // The person typed the right password for an account, so nothing counts as a failure.
         verify(loginAttemptService, never()).recordFailure(any());
     }
@@ -281,9 +281,9 @@ class AuthServiceLoginTest {
         when(userRepository.findById(acme.getId())).thenReturn(Optional.of(acme));
         expectTokens();
 
-        AuthResponse response = service.selectWorkspace(new SelectWorkspaceRequest("raw", acme.getId()));
+        AuthResult result = service.selectWorkspace(new SelectWorkspaceRequest("raw", acme.getId()));
 
-        assertThat(response.user().tenantId()).isEqualTo(acme.getTenantId());
+        assertThat(result.response().user().tenantId()).isEqualTo(acme.getTenantId());
         verify(loginAttemptService).recordSuccess(acme.getId());
     }
 
@@ -295,9 +295,9 @@ class AuthServiceLoginTest {
         when(candidateAuthService.completeSignIn(candidate.id())).thenReturn(Optional.of(candidate));
         expectTokens();
 
-        AuthResponse response = service.selectWorkspace(new SelectWorkspaceRequest("raw", candidate.id()));
+        AuthResult result = service.selectWorkspace(new SelectWorkspaceRequest("raw", candidate.id()));
 
-        assertThat(response.user().role()).isEqualTo("CANDIDATE");
+        assertThat(result.response().user().role()).isEqualTo("CANDIDATE");
     }
 
     @Test

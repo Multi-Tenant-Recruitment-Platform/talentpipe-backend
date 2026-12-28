@@ -99,7 +99,10 @@ All settings come from environment variables (see `infra/.env.example`):
 | `JWT_SECRET` | — (**required**) | HS256 signing secret, ≥ 32 bytes |
 | `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` | `15m` / `7d` | token lifetimes |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | SPA origin |
-| `RESEND_API_KEY` | empty ⇒ console email mode | email transport |
+| `COOKIE_SECURE` | `true` | mark the HttpOnly refresh cookie `Secure`; set `false` only for plain-HTTP local debugging |
+| `FLYWAY_REPAIR` | `false` | repair Flyway checksum mismatches on startup; leave off |
+| `REQUIRE_EMAIL_KEY` | `false` | set `true` in live environments so a missing `RESEND_API_KEY` stops startup |
+| `RESEND_API_KEY` | empty (console mode locally; required live) ⇒ console email mode | email transport |
 | `MAIL_FROM` | `onboarding@resend.dev` | sender address |
 | `AI_EMBEDDING_MODE` | `remote` | `remote` calls the AI service; `stub` makes up embeddings and refuses to start in production; `off` makes none |
 | `AI_EMBEDDING_BACKFILL` | `false` | on startup, embed the CVs and published jobs that have no embedding |

@@ -143,9 +143,9 @@ variable "log_retention_days" {
 # --- Email -----------------------------------------------------------------------
 
 variable "email_enabled" {
-  description = "Send real email through Resend. Put the API key in the <project>/<environment>/resend-api-key secret BEFORE turning this on (see docs/DEPLOYMENT.md). Off: links are written to the log."
+  description = "Send real email through Resend. Production and staging require the API key in the <project>/<environment>/resend-api-key secret BEFORE deploying (see docs/DEPLOYMENT.md); the backend refuses to start without it."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "mail_from" {

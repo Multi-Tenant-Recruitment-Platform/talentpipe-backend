@@ -56,7 +56,7 @@ Both work without a token and only return `UP` or `DOWN`. Nothing else under `/a
                  |  CloudFront (global)     |   TLS, HTTP/2 and 3, security headers
                  |                          |
                  |  /api/*   ---------------+--> VPC origin ----+
-                 |  /media/* --> S3 media   |   (logos, covers, |
+                 |  /media/* --> S3 media   |   (logos and covers|
                  |  /*       --> S3 SPA     |    photos only)   |
                  +--------------------------+                   |
                                                                 |
@@ -163,7 +163,10 @@ It should show your public IP. If it shows a `10.40.x.x` address, everyone is sh
 
 ### Email
 
-By default email is in console mode: links go to the log and nothing gets sent. To send real email through Resend, add the key:
+Live environments must send real email through Resend: the backend runs with
+`REQUIRE_EMAIL_KEY=true` and the `prod`/`staging` Spring profile, so a task
+refuses to start (and ECS rolls back the deployment) when `RESEND_API_KEY` is
+empty. Put the key in Secrets Manager before applying:
 
 ```bash
 aws secretsmanager put-secret-value \
@@ -171,7 +174,11 @@ aws secretsmanager put-secret-value \
   --secret-string 're_...'
 ```
 
-Then set `email_enabled = true` and a `mail_from` address on a domain you've verified in Resend (the sandbox sender only delivers to the Resend account owner). Apply, then redeploy the backend. The key itself never goes through Terraform.
+`email_enabled` defaults to `true`, which injects that secret into the task.
+Set a `mail_from` address on a domain you've verified in Resend (the sandbox
+sender only delivers to the Resend account owner), then apply and deploy. The
+key itself never goes through Terraform. Local development without a key still
+starts in console mode, where links are written to the log.
 
 ## Day to day
 
@@ -189,7 +196,7 @@ Each task runs Flyway on startup, and a Postgres lock stops two tasks migrating 
 
 - Add a column or table in one release and start using it in the next.
 - To rename or drop something, stop using it first and drop it in a later release.
-- Don't edit a `V*.sql` that has already run. Production has `FLYWAY_REPAIR=false`, so a changed checksum stops the app from starting instead of being quietly accepted.
+- Don't edit a `V*.sql` that has already run. `FLYWAY_REPAIR` defaults to `false` everywhere (production sets it explicitly too), so a changed checksum stops the app from starting instead of being quietly accepted; opt in locally only with `FLYWAY_REPAIR=true`.
 
 ### Logs and alarms
 

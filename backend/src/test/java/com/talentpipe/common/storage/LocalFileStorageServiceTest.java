@@ -185,15 +185,26 @@ class LocalFileStorageServiceTest {
     // ---------------------------------------------------------------- candidate storage & load
 
     @Test
-    void store_candidatePhoto_returnsCandidateMediaUrl() {
+    void store_candidatePhoto_returnsPrivateStorageKey() {
         UUID candidateId = UUID.randomUUID();
         byte[] data = "photo-bytes".getBytes();
 
-        String url = storageService.store("candidate", candidateId, "photos", "avatar.jpg", data, "image/jpeg");
+        String key = storageService.store("candidate", candidateId, "photos", "avatar.jpg", data, "image/jpeg");
 
-        assertThat(url).startsWith("/api/v1/public/media/candidate/" + candidateId + "/photos/").endsWith(".jpg");
-        byte[] loaded = storageService.load(url);
+        assertThat(key).startsWith("candidate/" + candidateId + "/photos/").endsWith(".jpg");
+        assertThat(key).doesNotContain("/api/v1/public/media");
+        byte[] loaded = storageService.load(key);
         assertThat(loaded).isEqualTo(data);
+    }
+
+    @Test
+    void load_legacyPublicCandidatePhotoUrl_stillFindsPreviouslyStoredFile() {
+        UUID candidateId = UUID.randomUUID();
+        String key = storageService.store("candidate", candidateId, "photos", "old.png", "old-photo".getBytes(), "image/png");
+        String filename = key.substring(key.lastIndexOf('/') + 1);
+        String legacyUrl = "/api/v1/public/media/candidate/" + candidateId + "/photos/" + filename;
+
+        assertThat(storageService.load(legacyUrl)).isEqualTo("old-photo".getBytes());
     }
 
     @Test
@@ -234,11 +245,11 @@ class LocalFileStorageServiceTest {
     @Test
     void delete_candidatePhoto_removesFile() {
         UUID candidateId = UUID.randomUUID();
-        String url = storageService.store("candidate", candidateId, "photos", "avatar.jpg", "avatar".getBytes(), "image/jpeg");
+        String key = storageService.store("candidate", candidateId, "photos", "avatar.jpg", "avatar".getBytes(), "image/jpeg");
 
-        storageService.delete(url);
+        storageService.delete(key);
 
-        assertThatThrownBy(() -> storageService.load(url))
+        assertThatThrownBy(() -> storageService.load(key))
                 .isInstanceOf(com.talentpipe.common.exception.ResourceNotFoundException.class);
     }
 

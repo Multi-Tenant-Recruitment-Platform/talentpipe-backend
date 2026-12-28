@@ -70,14 +70,16 @@ public class RefreshTokenService {
     }
 
     /**
-     * Revokes a token at logout. Idempotent and ownership-checked: a caller
-     * can only revoke tokens issued to themselves; anything else is a no-op
-     * (revealing nothing about other users' tokens).
+     * Revokes a token at logout. Idempotent: holding the raw token already
+     * grants its session, so revoking it reveals nothing and needs no second
+     * credential (logout also clears the HttpOnly cookie).
      */
     @Transactional
-    public void revoke(String rawToken, UUID ownerUserId) {
+    public void revoke(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return;
+        }
         refreshTokenRepository.findByTokenHash(sha256(rawToken))
-                .filter(token -> token.getUserId().equals(ownerUserId))
                 .ifPresent(token -> token.revoke(Instant.now()));
     }
 

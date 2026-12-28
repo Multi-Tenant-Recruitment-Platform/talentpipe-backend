@@ -62,12 +62,26 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
                 jsonEntity(registerBody(subdomain, email, password), null), String.class);
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> login(String subdomain, String email, String password) {
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private ResponseEntity<Map> loginResponse(String subdomain, String email, String password) {
         ResponseEntity<Map> response = rest.postForEntity("/api/v1/auth/login",
                 jsonEntity(Map.of("email", email, "password", password), subdomain), Map.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        return response.getBody();
+        return response;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> login(String subdomain, String email, String password) {
+        return loginResponse(subdomain, email, password).getBody();
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private ResponseEntity<Map> refreshWithCookie(String cookieHeader) {
+        HttpHeaders headers = new HttpHeaders();
+        if (cookieHeader != null) {
+            headers.add(HttpHeaders.COOKIE, cookieHeader);
+        }
+        return rest.exchange("/api/v1/auth/refresh", HttpMethod.POST, new HttpEntity<>(headers), Map.class);
     }
 
     private static HttpEntity<Map<String, Object>> jsonEntity(Map<String, Object> body,
@@ -105,10 +119,20 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
         rest.postForEntity("/api/v1/auth/verify-email",
                 jsonEntity(Map.of("token", rawToken), null), String.class);
 
-        // Login: tokens + user, tenant resolved from the header.
-        Map<String, Object> auth = login(subdomain, email, password);
-        assertThat(auth).containsKeys("accessToken", "refreshToken", "expiresIn", "user");
+        // Login: access token + user in the body; the refresh token only in an
+        // HttpOnly, Secure, SameSite=Strict cookie.
+        ResponseEntity<Map> loginResponse = loginResponse(subdomain, email, password);
+        Map<String, Object> auth = loginResponse.getBody();
+        assertThat(auth).containsKeys("accessToken", "expiresIn", "user");
+        assertThat(auth).doesNotContainKey("refreshToken");
         assertThat((Integer) auth.get("expiresIn")).isEqualTo(900); // 15 minutes
+        String cookie = refreshCookie(loginResponse);
+        assertThat(cookie).isNotNull()
+                .contains("HttpOnly")
+                .contains("Secure")
+                .contains("SameSite=Strict")
+                .contains("Path=/api/v1/auth")
+                .contains("Max-Age=604800");
 
         // /auth/me with the access token: the caller's own profile.
         HttpHeaders bearer = new HttpHeaders();
@@ -152,7 +176,7 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void refreshRotation_oldTokenDies_newTokenWorks() {
+    void refreshRotation_oldCookieDies_newCookieWorks() {
         String subdomain = uniqueSubdomain();
         register(subdomain, "ada@acme.io", "s3cret-password");
         // Verify account so login succeeds.
@@ -160,34 +184,64 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
         rest.postForEntity("/api/v1/auth/verify-email",
                 jsonEntity(Map.of("token", vLink.substring(vLink.indexOf("token=") + 6)), null), String.class);
 
-        Map<String, Object> auth = login(subdomain, "ada@acme.io", "s3cret-password");
-        String originalRefreshToken = (String) auth.get("refreshToken");
+        ResponseEntity<Map> loginResponse = loginResponse(subdomain, "ada@acme.io", "s3cret-password");
+        String originalCookie = refreshCookieHeader(loginResponse);
 
-        // First refresh succeeds and rotates.
-        ResponseEntity<Map> refreshed = rest.postForEntity("/api/v1/auth/refresh",
-                jsonEntity(Map.of("refreshToken", originalRefreshToken), null), Map.class);
+        // First refresh succeeds, rotates the cookie and keeps the body free of it.
+        ResponseEntity<Map> refreshed = refreshWithCookie(originalCookie);
         assertThat(refreshed.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(refreshed.getBody()).doesNotContainEntry("refreshToken", originalRefreshToken);
+        assertThat(refreshed.getBody()).doesNotContainKey("refreshToken");
+        assertThat(refreshed.getBody()).containsKeys("accessToken", "expiresIn", "user");
+        String rotatedCookie = refreshCookieHeader(refreshed);
+        assertThat(rotatedCookie).isNotNull().isNotEqualTo(originalCookie);
 
-        // Replaying the consumed token must fail: rotation revoked it.
-        ResponseEntity<Map> replay = rest.postForEntity("/api/v1/auth/refresh",
-                jsonEntity(Map.of("refreshToken", originalRefreshToken), null), Map.class);
-        assertThat(replay.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        // Replaying the consumed cookie must fail: rotation revoked it.
+        assertThat(refreshWithCookie(originalCookie).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(refreshWithCookie(rotatedCookie).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
-    /** A stolen token raced against its owner's, or two tabs at once: only one may get a session. */
     @Test
-    void theSameRefreshTokenBroughtManyTimesAtOnce_worksOnce() {
+    void refreshWithoutTheCookie_isUnauthorized() {
+        assertThat(refreshWithCookie(null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void logoutRevokesTheRefreshCookie_andClearsIt() {
+        String subdomain = uniqueSubdomain();
+        register(subdomain, "ada@acme.io", "s3cret-password");
+        String vLink = emailCapture.lastVerificationLink();
+        rest.postForEntity("/api/v1/auth/verify-email",
+                jsonEntity(Map.of("token", vLink.substring(vLink.indexOf("token=") + 6)), null), String.class);
+        String cookieHeader = refreshCookieHeader(loginResponse(subdomain, "ada@acme.io", "s3cret-password"));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.add(HttpHeaders.COOKIE, cookieHeader);
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ResponseEntity<Void> logout = rest.exchange("/api/v1/auth/logout", HttpMethod.POST,
+                new HttpEntity<>(headers), Void.class);
+        assertThat(logout.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        String cleared = refreshCookie(logout);
+        assertThat(cleared).isNotNull().contains("Max-Age=0").contains("HttpOnly").contains("Secure");
+
+        assertThat(refreshWithCookie(cookieHeader).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        // Idempotent: a second logout with no cookie still succeeds.
+        assertThat(rest.exchange("/api/v1/auth/logout", HttpMethod.POST, new HttpEntity<>(new HttpHeaders()),
+                Void.class).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    /** A stolen cookie raced against its owner's, or two tabs at once: only one may get a session. */
+    @Test
+    void theSameRefreshCookieBroughtManyTimesAtOnce_worksOnce() {
         String subdomain = uniqueSubdomain();
         register(subdomain, "grace@acme.io", "s3cret-password");
         String vLink = emailCapture.lastVerificationLink();
         rest.postForEntity("/api/v1/auth/verify-email",
                 jsonEntity(Map.of("token", vLink.substring(vLink.indexOf("token=") + 6)), null), String.class);
-        Object refreshToken = login(subdomain, "grace@acme.io", "s3cret-password").get("refreshToken");
+        String cookieHeader = refreshCookieHeader(
+                loginResponse(subdomain, "grace@acme.io", "s3cret-password"));
 
         List<Integer> answers = Stream.generate(() -> CompletableFuture.supplyAsync(() ->
-                        rest.postForEntity("/api/v1/auth/refresh", jsonEntity(Map.of("refreshToken", refreshToken), null),
-                                Map.class).getStatusCode().value()))
+                        refreshWithCookie(cookieHeader).getStatusCode().value()))
                 .limit(8).toList().stream().map(CompletableFuture::join).toList();
 
         assertThat(answers).filteredOn(status -> status == 200).hasSize(1);
@@ -217,11 +271,11 @@ class AuthFlowIntegrationTest extends AbstractIntegrationTest {
                 jsonEntity(Map.of("token", rawToken), null), String.class);
 
         // Login without subdomain header
-        ResponseEntity<Map> loginResp = rest.postForEntity("/api/v1/auth/login",
-                jsonEntity(Map.of("email", email, "password", password), null), Map.class);
-        assertThat(loginResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        ResponseEntity<Map> loginResp = loginResponse(null, email, password);
         Map<String, Object> auth = loginResp.getBody();
-        assertThat(auth).containsKeys("accessToken", "refreshToken", "expiresIn", "user");
+        assertThat(auth).containsKeys("accessToken", "expiresIn", "user");
+        assertThat(auth).doesNotContainKey("refreshToken");
+        assertThat(refreshCookie(loginResp)).isNotNull();
 
         // Verify /me works and resolves correct tenant
         HttpHeaders bearer = new HttpHeaders();
