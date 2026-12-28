@@ -27,6 +27,7 @@ import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.candidate.service.CandidatePhotoService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
@@ -66,12 +67,13 @@ class ApplicantReviewServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final CandidateCvRepository cvs = mock(CandidateCvRepository.class);
     private final CandidateCvService cvService = mock(CandidateCvService.class);
+    private final CandidatePhotoService photoService = mock(CandidatePhotoService.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
     private final StageScorecards scorecards = mock(StageScorecards.class);
     private final JobScreeningFacade screeningFacade = mock(JobScreeningFacade.class);
 
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
-            candidates, similarityQueries, stages, events, users, cvs, cvService, jdbc, scorecards,
+            candidates, similarityQueries, stages, events, users, cvs, cvService, photoService, jdbc, scorecards,
             screeningFacade);
 
     private final UUID tenantId = UUID.randomUUID();
@@ -185,6 +187,34 @@ class ApplicantReviewServiceTest {
 
         assertThatThrownBy(() -> service.cv(viewer, applicationId)).isInstanceOf(BusinessRuleException.class);
         verify(cvService, never()).loadCvResource(any(), any());
+    }
+
+    @Test
+    void inBlindMode_thePhoto_cannotBeOpened() {
+        when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
+        UUID applicationId = application.getId();
+
+        assertThatThrownBy(() -> service.photo(viewer, applicationId)).isInstanceOf(BusinessRuleException.class);
+        verify(photoService, never()).loadForCandidate(any());
+    }
+
+    @Test
+    void outsideBlindMode_thePhoto_isServed() {
+        CandidatePhotoService.PhotoPayload payload = new CandidatePhotoService.PhotoPayload(new byte[] {1}, "image/png");
+        when(photoService.loadForCandidate(application.getCandidateId())).thenReturn(payload);
+
+        assertThat(service.photo(viewer, application.getId())).isSameAs(payload);
+    }
+
+    @Test
+    void anApplicationWithoutAPhoto_hasNoPhotoToServe() {
+        when(photoService.loadForCandidate(application.getCandidateId()))
+                .thenThrow(new ResourceNotFoundException("Profile photo not found"));
+        UUID applicationId = application.getId();
+
+        assertThatThrownBy(() -> service.photo(viewer, applicationId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("This application has no photo");
     }
 
     @Test

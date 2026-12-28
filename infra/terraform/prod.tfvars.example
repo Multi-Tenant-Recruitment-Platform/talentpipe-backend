@@ -17,10 +17,9 @@ environment = "prod"
 # Who gets the alarm emails.
 # alarm_email = "ops@example.com"
 
-# Real email through Resend: put the key in Secrets Manager first
-# (docs/DEPLOYMENT.md), then:
-# email_enabled = true
-# mail_from     = "TalentPipe <no-reply@example.com>"
+# Real email through Resend is required in production: put the key in Secrets
+# Manager first (docs/DEPLOYMENT.md). Then set the verified sender:
+# mail_from = "TalentPipe <no-reply@example.com>"
 
 # Sizing. Defaults: 2-4 tasks of 0.5 vCPU / 1 GiB on Graviton, db.t4g.micro.
 # backend_min_count = 2

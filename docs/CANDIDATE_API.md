@@ -14,7 +14,8 @@ This document details all Candidate-related API endpoints, payload formats, auth
 | `GET` | `/candidates/me` | Bearer (`CANDIDATE`) | `application/json` | Fetches the current authenticated candidate's profile, talent pool status, and active CV metadata. |
 | `PUT` | `/candidates/me` | Bearer (`CANDIDATE`) | `multipart/form-data` | Updates candidate profile attributes, photo, talent pool opt-in/opt-out, and uploads a new CV. |
 | `GET` | `/candidates/me/cv/download` | Bearer (`CANDIDATE`) | Binary / Octet-stream | Downloads the candidate's active CV file attachment. |
-| `GET` | `/public/media/candidate/{candidateId}/photos/{filename}` | Public | Image stream | Publicly serves candidate profile photos (PNG, JPEG, WebP). |
+| `GET` | `/candidates/me/photo` | Bearer (`CANDIDATE`) | Image stream | Streams the signed-in candidate's own profile photo (PNG, JPEG, WebP) from private storage. |
+| `GET` | `/applications/{applicationId}/photo` | Company member (`applications.view.all` or vacancy team) | Image stream | Streams the applicant's photo to a reviewer; `422` while blind mode hides identity (until Onboard). |
 
 ---
 
@@ -100,7 +101,7 @@ To verify that the ID represents a valid calendar day without inferring or stori
   "identityCardNumber": "941234567V",
   "address": "123 Galle Road, Colombo 03",
   "phone": "+94 77 123 4567",
-  "photoUrl": "/api/v1/public/media/candidate/3fa85f64-5717-4562-b3fc-2c963f66afa6/photos/avatar.jpg",
+  "photoUrl": "/api/v1/candidates/me/photo",
   "inTalentPool": true,
   "cv": {
     "id": "7ca64703-a17f-442f-87d2-7c5053ae2921",
@@ -166,9 +167,12 @@ To verify that the ID represents a valid calendar day without inferring or stori
 
 ### 3.5 Stream Profile Photo
 - **Method:** `GET`
-- **URL:** `/api/v1/public/media/candidate/{candidateId}/photos/{filename}`
-- **Auth:** Public
+- **URL:** `/api/v1/candidates/me/photo`
+- **Auth:** Bearer (`CANDIDATE`)
+- **Notes:** The photo is stored under a private key (`candidate/{candidateId}/photos/...`) and is never exposed through `/public/media` or a CDN URL. `photoUrl` in the profile response is this authenticated endpoint when a photo exists, otherwise `null`. The SPA fetches it as a blob with its access token.
+- **Headers:** `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`.
 
 #### Response
 - **`200 OK`**: Image binary stream (`image/png`, `image/jpeg`, or `image/webp`).
-- **`404 Not Found`**: File or candidate photo does not exist.
+- **`401 Unauthorized`**: Not signed in.
+- **`404 Not Found`**: The candidate has no profile photo.

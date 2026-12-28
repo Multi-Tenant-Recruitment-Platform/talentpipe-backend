@@ -33,4 +33,8 @@ locals {
   # Header the CloudFront function sets to the viewer's address; the backend
   # takes the client address from it (CLIENT_IP_HEADER).
   viewer_ip_header = "X-Viewer-Ip"
+
+  # CSP for the SPA served through CloudFront; kept in step with
+  # frontend/nginx.conf.template and vite.config.ts.
+  content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 }

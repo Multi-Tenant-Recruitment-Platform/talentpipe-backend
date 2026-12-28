@@ -18,6 +18,7 @@ import com.talentpipe.candidate.entity.Candidate;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.candidate.service.CandidatePhotoService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
@@ -72,6 +73,7 @@ public class ApplicantReviewService {
     private final UserRepository users;
     private final CandidateCvRepository cvs;
     private final CandidateCvService cvService;
+    private final CandidatePhotoService photoService;
     private final NamedParameterJdbcTemplate jdbc;
     private final StageScorecards scorecards;
     private final JobScreeningFacade screeningFacade;
@@ -81,7 +83,8 @@ public class ApplicantReviewService {
                                   CandidateRepository candidates, SimilarityQueryPort similarityQueries,
                                   JobStageRepository stages, ApplicationStageEventRepository events,
                                   UserRepository users, CandidateCvRepository cvs,
-                                  CandidateCvService cvService, NamedParameterJdbcTemplate jdbc,
+                                  CandidateCvService cvService, CandidatePhotoService photoService,
+                                  NamedParameterJdbcTemplate jdbc,
                                   StageScorecards scorecards, JobScreeningFacade screeningFacade) {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
@@ -92,6 +95,7 @@ public class ApplicantReviewService {
         this.users = users;
         this.cvs = cvs;
         this.cvService = cvService;
+        this.photoService = photoService;
         this.jdbc = jdbc;
         this.scorecards = scorecards;
         this.screeningFacade = screeningFacade;
@@ -211,6 +215,28 @@ public class ApplicantReviewService {
             throw new ResourceNotFoundException("This application has no CV");
         }
         return cvService.loadCvResource(application.getCvId(), application.getCandidateId());
+    }
+
+    /**
+     * The candidate's profile photo, for a reviewer who may see this
+     * application. Blind mode hides it until the applicant reaches Onboard,
+     * exactly as it hides the original CV and the candidate's name.
+     */
+    @Transactional(readOnly = true)
+    public CandidatePhotoService.PhotoPayload photo(VacancyViewer viewer, UUID applicationId) {
+        Application application = require(viewer, applicationId);
+        JobVacancy vacancy = vacancyOf(viewer, application);
+        boolean blind = screeningFacade.effectiveBlindMode(application.getTenantId(), vacancy.isBlindModeEnabled());
+        if (BlindMode.hidesIdentity(blind, stageTypeOf(application,
+                stages.findAllByJobIdOrderByPositionAsc(vacancy.getId())))) {
+            throw new BusinessRuleException("This vacancy hides who its applicants are until they reach Onboard, "
+                    + "so the profile photo can't be opened yet.");
+        }
+        try {
+            return photoService.loadForCandidate(application.getCandidateId());
+        } catch (ResourceNotFoundException e) {
+            throw new ResourceNotFoundException("This application has no photo");
+        }
     }
 
     // ----------------------------------------------------------------- parts

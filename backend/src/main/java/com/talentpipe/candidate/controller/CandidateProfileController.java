@@ -3,6 +3,7 @@ package com.talentpipe.candidate.controller;
 import com.talentpipe.candidate.dto.MyCandidateProfileResponse;
 import com.talentpipe.candidate.dto.UpdateCandidateProfileRequest;
 import com.talentpipe.candidate.service.CandidateCvService;
+import com.talentpipe.candidate.service.CandidatePhotoService;
 import com.talentpipe.candidate.service.CandidateProfileService;
 import com.talentpipe.security.UserPrincipal;
 import jakarta.validation.Valid;
@@ -31,11 +32,14 @@ public class CandidateProfileController {
 
     private final CandidateProfileService profileService;
     private final CandidateCvService cvService;
+    private final CandidatePhotoService photoService;
 
     public CandidateProfileController(CandidateProfileService profileService,
-                                      CandidateCvService cvService) {
+                                      CandidateCvService cvService,
+                                      CandidatePhotoService photoService) {
         this.profileService = profileService;
         this.cvService = cvService;
+        this.photoService = photoService;
     }
 
     /**
@@ -54,6 +58,23 @@ public class CandidateProfileController {
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @ModelAttribute UpdateCandidateProfileRequest request) {
         return profileService.updateProfile(principal.id(), request);
+    }
+
+    /**
+     * Streams the signed-in candidate's own profile photo. Only an
+     * authenticated candidate can read it; no public URL exists.
+     */
+    @GetMapping("/photo")
+    public ResponseEntity<Resource> getMyPhoto(@AuthenticationPrincipal UserPrincipal principal) {
+        CandidatePhotoService.PhotoPayload payload = photoService.loadOwn(principal.id());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                .cacheControl(org.springframework.http.CacheControl.noStore().cachePrivate())
+                .contentType(MediaType.parseMediaType(payload.mimeType()))
+                .contentLength(payload.data().length)
+                .body(new ByteArrayResource(payload.data()));
     }
 
     /**

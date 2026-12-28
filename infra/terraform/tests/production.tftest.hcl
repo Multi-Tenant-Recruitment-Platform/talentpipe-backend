@@ -156,6 +156,9 @@ run "defaults" {
         ["FORWARD_HEADERS_STRATEGY", "native"],
         ["CLIENT_IP_HEADER", "X-Viewer-Ip"],
         ["FLYWAY_REPAIR", "false"],
+        ["REQUIRE_EMAIL_KEY", "true"],
+        ["SPRING_PROFILES_ACTIVE", "prod"],
+        ["COOKIE_SECURE", "true"],
         ["STORAGE_PROVIDER", "s3"],
         ["FRONTEND_BASE_URL", "https://d111111abcdef8.cloudfront.net"],
         ["AWS_CDN_BASE_URL", "https://d111111abcdef8.cloudfront.net/media"],
@@ -170,8 +173,8 @@ run "defaults" {
   }
 
   assert {
-    condition     = sort([for s in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].secrets : s.name]) == tolist(["DB_PASSWORD", "JWT_SECRET"])
-    error_message = "Secrets come from Secrets Manager; no Resend key while email is off."
+    condition     = sort([for s in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].secrets : s.name]) == tolist(["DB_PASSWORD", "JWT_SECRET", "RESEND_API_KEY"])
+    error_message = "Secrets come from Secrets Manager, including the Resend key required in production."
   }
 
   assert {
@@ -192,14 +195,14 @@ run "defaults" {
     error_message = "Deployments must be rolling and roll back on failure."
   }
 
-  # --- Media: CVs are never public -------------------------------------------------------
+  # --- Media: only company logos/covers are public --------------------------------------
 
   assert {
     condition = alltrue([
       for r in one([for s in data.aws_iam_policy_document.media.statement : s.resources if s.sid == "CloudFrontReadsPublicMediaOnly"]) :
-      !strcontains(r, "cvs") && !endswith(r, "candidate/*")
+      !strcontains(r, "candidate") && !strcontains(r, "cvs") && !strcontains(r, "photos")
     ])
-    error_message = "CloudFront must not be able to read CVs."
+    error_message = "CloudFront must not be able to read candidate photos or CVs."
   }
 
   assert {
@@ -222,6 +225,15 @@ run "defaults" {
       [for b in aws_cloudfront_distribution.main.ordered_cache_behavior : b.viewer_protocol_policy == "redirect-to-https"],
     ))
     error_message = "Every path must be HTTPS only."
+  }
+
+  assert {
+    condition = (
+      aws_cloudfront_distribution.main.default_cache_behavior[0].response_headers_policy_id == aws_cloudfront_response_headers_policy.spa_security_headers.id
+      && strcontains(aws_cloudfront_response_headers_policy.spa_security_headers.security_headers_config[0].content_security_policy[0].content_security_policy, "script-src 'self'")
+      && strcontains(aws_cloudfront_response_headers_policy.spa_security_headers.security_headers_config[0].content_security_policy[0].content_security_policy, "frame-ancestors 'none'")
+    )
+    error_message = "The SPA must be served with a Content Security Policy."
   }
 
   # --- CI/CD: only the right repository, in the protected environment ---------------------

@@ -16,11 +16,11 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 /**
  * AWS S3 implementation of {@link FileStorageService}.
  *
- * <p>Files are stored at key {@code tenant/{tenantId}/{category}/{uuid}.{ext}}
- * and returned as CDN-backed URLs if {@code talentpipe.storage.cdn-base-url}
- * is set, otherwise as direct S3 public URLs. Objects are uploaded with
- * {@code public-read} ACL so the returned URL is immediately accessible by
- * browser {@code <img>} tags without authentication.</p>
+ * <p>Tenant logos and covers are returned as CDN-backed URLs if
+ * {@code talentpipe.storage.cdn-base-url} is set, otherwise as direct S3 URLs;
+ * CloudFront and the bucket policy expose only those public prefixes.
+ * Candidate files (photos and CVs) stay as private storage keys and are read
+ * only through authenticated backend endpoints.</p>
  *
  * <p><b>Activated in production</b> when {@code STORAGE_PROVIDER=s3}.
  * Requires:</p>
@@ -60,8 +60,9 @@ public class S3FileStorageService implements FileStorageService {
         s3.putObject(putRequest, RequestBody.fromBytes(data));
         log.debug("Stored S3 object: s3://{}/{}", properties.s3Bucket(), key);
 
-        if ("cvs".equals(category)) {
-            // CVs stay as private keys for controlled access/download
+        if ("candidate".equals(namespace)) {
+            // Candidate photos and CVs are private: only an authenticated API
+            // endpoint reads them after checking who is asking.
             return key;
         }
 

@@ -2,10 +2,10 @@ package com.talentpipe.auth.controller;
 
 import com.talentpipe.auth.dto.AcceptInviteRequest;
 import com.talentpipe.auth.dto.AuthResponse;
+import com.talentpipe.auth.dto.AuthResult;
 import com.talentpipe.auth.dto.ForgotPasswordRequest;
 import com.talentpipe.auth.dto.LoginRequest;
 import com.talentpipe.auth.dto.PasswordResetConfirmRequest;
-import com.talentpipe.auth.dto.RefreshTokenRequest;
 import com.talentpipe.auth.dto.RegisterRequest;
 import com.talentpipe.auth.dto.RegisterResponse;
 import com.talentpipe.auth.dto.ResendVerificationRequest;
@@ -16,16 +16,20 @@ import com.talentpipe.auth.service.AuthService;
 import com.talentpipe.auth.service.EmailVerificationService;
 import com.talentpipe.auth.service.InvitationService;
 import com.talentpipe.auth.service.PasswordResetService;
+import com.talentpipe.auth.service.RefreshTokenCookies;
 import com.talentpipe.candidate.service.CandidateAuthService;
 import com.talentpipe.candidate.service.CandidateVerificationService;
 import com.talentpipe.common.exception.InvalidTokenException;
 import com.talentpipe.security.UserPrincipal;
 import com.talentpipe.tenant.service.TenantService;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.Locale;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -38,9 +42,10 @@ import org.springframework.web.bind.annotation.RestController;
  * Authentication endpoints. Controllers speak DTOs exclusively — entities and
  * password hashes never cross this boundary.
  *
- * <p>register / login / refresh / verify-email / resend-verification /
+ * <p>register / login / refresh / logout / verify-email / resend-verification /
  * forgot-password / password-reset / accept-invite are public (see
- * SecurityConfig); logout and /me require a valid access token.</p>
+ * SecurityConfig); /me requires a valid access token. The refresh token is
+ * carried only in an HttpOnly cookie, never in a response body.</p>
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -62,14 +67,17 @@ public class AuthController {
     private final PasswordResetService passwordResetService;
     private final InvitationService invitationService;
     private final TenantService tenantService;
+    private final RefreshTokenCookies refreshTokenCookies;
 
+    @SuppressWarnings("java:S107") // one authentication endpoint group per service
     public AuthController(AuthService authService,
                           EmailVerificationService emailVerificationService,
                           CandidateVerificationService candidateVerificationService,
                           CandidateAuthService candidateAuthService,
                           PasswordResetService passwordResetService,
                           InvitationService invitationService,
-                          TenantService tenantService) {
+                          TenantService tenantService,
+                          RefreshTokenCookies refreshTokenCookies) {
         this.authService = authService;
         this.emailVerificationService = emailVerificationService;
         this.candidateVerificationService = candidateVerificationService;
@@ -77,6 +85,7 @@ public class AuthController {
         this.passwordResetService = passwordResetService;
         this.invitationService = invitationService;
         this.tenantService = tenantService;
+        this.refreshTokenCookies = refreshTokenCookies;
     }
 
     /** Company onboarding (PB-001): creates a tenant plus its first COMPANY_ADMIN. */
@@ -88,10 +97,13 @@ public class AuthController {
 
     /** Login (PB-007). Tenant from the header (optional), credentials from the body. */
     @PostMapping("/login")
-    public AuthResponse login(
+    public ResponseEntity<AuthResponse> login(
             @RequestHeader(value = TENANT_SUBDOMAIN_HEADER, required = false) String tenantSubdomain,
-            @Valid @RequestBody LoginRequest request) {
-        return authService.login(tenantSubdomain, request);
+            @Valid @RequestBody LoginRequest request,
+            HttpServletResponse response) {
+        AuthResult result = authService.login(tenantSubdomain, request);
+        response.addHeader(HttpHeaders.SET_COOKIE, refreshTokenCookies.issue(result.refreshToken()).toString());
+        return ResponseEntity.ok(result.response());
     }
 
     /**
@@ -99,22 +111,39 @@ public class AuthController {
      * {@code WORKSPACE_SELECTION_REQUIRED} answer): signs in to the chosen one.
      */
     @PostMapping("/login/select")
-    public AuthResponse selectWorkspace(@Valid @RequestBody SelectWorkspaceRequest request) {
-        return authService.selectWorkspace(request);
+    public ResponseEntity<AuthResponse> selectWorkspace(@Valid @RequestBody SelectWorkspaceRequest request,
+                                                        HttpServletResponse response) {
+        AuthResult result = authService.selectWorkspace(request);
+        response.addHeader(HttpHeaders.SET_COOKIE, refreshTokenCookies.issue(result.refreshToken()).toString());
+        return ResponseEntity.ok(result.response());
     }
 
-    /** Exchanges a valid refresh token for a new pair (rotation). */
+    /**
+     * Exchanges the refresh cookie for a new pair (rotation). The rotated
+     * token is set as a fresh HttpOnly cookie; it never appears in the body.
+     */
     @PostMapping("/refresh")
-    public AuthResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
-        return authService.refresh(request.refreshToken());
+    public ResponseEntity<AuthResponse> refresh(
+            @CookieValue(name = RefreshTokenCookies.COOKIE_NAME, required = false) String refreshToken,
+            HttpServletResponse response) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new InvalidTokenException("Refresh token is missing");
+        }
+        AuthResult result = authService.refresh(refreshToken);
+        response.addHeader(HttpHeaders.SET_COOKIE, refreshTokenCookies.issue(result.refreshToken()).toString());
+        return ResponseEntity.ok(result.response());
     }
 
-    /** Revokes the presented refresh token. Idempotent. */
+    /** Revokes the presented refresh cookie and clears it. Idempotent. */
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@AuthenticationPrincipal UserPrincipal principal,
-                                       @Valid @RequestBody RefreshTokenRequest request) {
-        authService.logout(request.refreshToken(), principal.id());
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = RefreshTokenCookies.COOKIE_NAME, required = false) String refreshToken) {
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            authService.logout(refreshToken);
+        }
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookies.clear().toString())
+                .build();
     }
 
     /** The authenticated principal's own profile, resolved from the access token. */

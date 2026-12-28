@@ -41,17 +41,17 @@ test('spa-router: files pass through', () => {
     }
 });
 
-test('media-router: logos, covers and photos are served by their key', () => {
+test('media-router: company logos and covers are served by their key', () => {
     const handler = load('media-router.js');
-    for (const key of [`/tenant/${TENANT}/logo/a1b2.png`, `/tenant/${TENANT}/cover/c3d4.jpg`,
-        `/candidate/${CANDIDATE}/photos/e5f6.webp`]) {
+    for (const key of [`/tenant/${TENANT}/logo/a1b2.png`, `/tenant/${TENANT}/cover/c3d4.jpg`]) {
         assert.equal(handler(viewerRequest('/media' + key)).uri, key, key);
     }
 });
 
-test('media-router: CVs and anything else are not found', () => {
+test('media-router: candidate photos, CVs and anything else are not found', () => {
     const handler = load('media-router.js');
     for (const uri of [
+        `/media/candidate/${CANDIDATE}/photos/e5f6.webp`,
         `/media/candidate/${CANDIDATE}/cvs/cv.pdf`,
         `/media/candidate/${CANDIDATE}/photos/../cvs/cv.pdf`,
         `/media/candidate/${CANDIDATE}/photos/`,

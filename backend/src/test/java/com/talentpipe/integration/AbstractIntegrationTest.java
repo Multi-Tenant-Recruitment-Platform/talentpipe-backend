@@ -4,6 +4,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import java.util.List;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -89,5 +92,24 @@ public abstract class AbstractIntegrationTest {
                     tenants
                 CASCADE
                 """);
+    }
+
+    /** The raw Set-Cookie value carrying the refresh token, including attributes. */
+    protected static String refreshCookie(ResponseEntity<?> response) {
+        List<String> cookies = response.getHeaders().get(HttpHeaders.SET_COOKIE);
+        return cookies == null ? null : cookies.stream()
+                .filter(cookie -> cookie.startsWith("refresh_token="))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** The Cookie request header value for the refresh token set by a response. */
+    protected static String refreshCookieHeader(ResponseEntity<?> response) {
+        String cookie = refreshCookie(response);
+        if (cookie == null) {
+            return null;
+        }
+        int end = cookie.indexOf(';');
+        return end < 0 ? cookie : cookie.substring(0, end);
     }
 }

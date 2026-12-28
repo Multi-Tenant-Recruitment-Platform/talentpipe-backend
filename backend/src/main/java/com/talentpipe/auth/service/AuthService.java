@@ -1,6 +1,7 @@
 package com.talentpipe.auth.service;
 
 import com.talentpipe.auth.dto.AuthResponse;
+import com.talentpipe.auth.dto.AuthResult;
 import com.talentpipe.auth.dto.LoginRequest;
 import com.talentpipe.auth.dto.RegisterRequest;
 import com.talentpipe.auth.dto.RegisterResponse;
@@ -160,7 +161,7 @@ public class AuthService {
      *                                     accounts and no workspace was named (409)
      */
     @Transactional
-    public AuthResponse login(String subdomain, LoginRequest request) {
+    public AuthResult login(String subdomain, LoginRequest request) {
         String email = normalizeEmail(request.email());
 
         if (subdomain == null || subdomain.isBlank()) {
@@ -190,7 +191,7 @@ public class AuthService {
      * @throws AccountLockedException      the chosen account is locked (403)
      */
     @Transactional
-    public AuthResponse selectWorkspace(SelectWorkspaceRequest request) {
+    public AuthResult selectWorkspace(SelectWorkspaceRequest request) {
         UUID accountId = loginSelectionService.redeem(request.selectionToken(), request.accountId());
 
         Optional<User> userOpt = userRepository.findById(accountId);
@@ -218,7 +219,7 @@ public class AuthService {
      * @throws InvalidTokenException on any validation failure (401)
      */
     @Transactional
-    public AuthResponse refresh(String rawRefreshToken) {
+    public AuthResult refresh(String rawRefreshToken) {
         UUID ownerId = refreshTokenService.validateAndConsume(rawRefreshToken);
 
         Optional<User> userOpt = userRepository.findById(ownerId);
@@ -238,10 +239,10 @@ public class AuthService {
         return issueTokens(candidate);
     }
 
-    /** Revokes the presented refresh token (idempotent, ownership-checked). */
+    /** Revokes the presented refresh token (idempotent). */
     @Transactional
-    public void logout(String rawRefreshToken, UUID currentUserId) {
-        refreshTokenService.revoke(rawRefreshToken, currentUserId);
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revoke(rawRefreshToken);
     }
 
     /** The authenticated principal's own profile, loaded fresh from the database. */
@@ -281,7 +282,7 @@ public class AuthService {
      * a way to keep guessing past the lock. Disabled accounts are left out:
      * they can never be signed in to.</p>
      */
-    private AuthResponse loginWithoutWorkspace(String email, String password) {
+    private AuthResult loginWithoutWorkspace(String email, String password) {
         List<User> users = userRepository.findAllByEmail(email).stream()
                 .filter(user -> user.getStatus() != UserStatus.DISABLED)
                 .toList();
@@ -421,27 +422,27 @@ public class AuthService {
 
     // ---------------------------------------------------------------- tokens
 
-    private AuthResponse issueTokens(User user, String tenantName) {
+    private AuthResult issueTokens(User user, String tenantName) {
         // The role claim is informational: what a company member may do is
         // resolved per request from their current role (RolePermissionResolver).
         String accessToken = jwtTokenProvider.issueAccessToken(
                 user.getId(), user.getTenantId(), user.legacyRoleName(), user.getEmail());
-        return new AuthResponse(
-                accessToken,
-                refreshTokenService.issue(user.getId()),
-                jwtTokenProvider.getAccessTokenTtl().toSeconds(),
-                userMapper.toSessionResponse(user, tenantName));
+        String refreshToken = refreshTokenService.issue(user.getId());
+        return new AuthResult(
+                new AuthResponse(accessToken, jwtTokenProvider.getAccessTokenTtl().toSeconds(),
+                        userMapper.toSessionResponse(user, tenantName)),
+                refreshToken);
     }
 
     /** Candidate tokens carry role CANDIDATE and no tenant claim. */
-    private AuthResponse issueTokens(CandidateProfile candidate) {
+    private AuthResult issueTokens(CandidateProfile candidate) {
         String accessToken = jwtTokenProvider.issueAccessToken(
                 candidate.id(), null, RoleName.CANDIDATE.name(), candidate.email());
-        return new AuthResponse(
-                accessToken,
-                refreshTokenService.issue(candidate.id()),
-                jwtTokenProvider.getAccessTokenTtl().toSeconds(),
-                toUserResponse(candidate));
+        String refreshToken = refreshTokenService.issue(candidate.id());
+        return new AuthResult(
+                new AuthResponse(accessToken, jwtTokenProvider.getAccessTokenTtl().toSeconds(),
+                        toUserResponse(candidate)),
+                refreshToken);
     }
 
     // ------------------------------------------------------------------ util

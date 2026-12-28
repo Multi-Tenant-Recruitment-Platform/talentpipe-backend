@@ -19,10 +19,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Controller for serving locally stored media files (logos and cover images).
+ * Controller for serving locally stored public media files: company logos and
+ * cover images only.
  *
  * <p>Serves files stored by {@code LocalFileStorageService} under
- * {@code {uploadDir}/tenant/{tenantId}/{category}/{filename}}.</p>
+ * {@code {uploadDir}/tenant/{tenantId}/{category}/{filename}}. Candidate
+ * photos are private and never served from this public path; they are read
+ * through authenticated candidate/company endpoints.</p>
  */
 @RestController
 @RequestMapping("/api/v1/public/media")
@@ -63,22 +66,6 @@ public class PublicMediaController {
         } catch (IOException e) {
             throw new ResourceNotFoundException("Could not read media file");
         }
-    }
-
-    @GetMapping("/candidate/{candidateId}/photos/{filename:.+}")
-    public ResponseEntity<Resource> getCandidatePhoto(
-            @PathVariable String candidateId,
-            @PathVariable String filename) {
-        Path photoPath = rootDir.resolve("candidate")
-                .resolve(candidateId)
-                .resolve("photos")
-                .resolve(filename);
-
-        if (!Files.exists(photoPath) || !Files.isRegularFile(photoPath)) {
-            throw new ResourceNotFoundException("Candidate photo not found");
-        }
-
-        return toMediaResponse(photoPath, "Could not read candidate photo");
     }
 
     private ResponseEntity<Resource> toMediaResponse(Path filePath, String notFoundMessage) {

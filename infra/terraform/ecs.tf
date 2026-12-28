@@ -65,6 +65,10 @@ resource "aws_ecs_task_definition" "backend" {
         { name = "DB_USERNAME", value = aws_db_instance.main.username },
         # Never rewrite a migration's checksum in production.
         { name = "FLYWAY_REPAIR", value = "false" },
+        # Live environments must not start in console-email mode without a key.
+        { name = "REQUIRE_EMAIL_KEY", value = "true" },
+        { name = "SPRING_PROFILES_ACTIVE", value = var.environment },
+        { name = "COOKIE_SECURE", value = "true" },
         { name = "FRONTEND_BASE_URL", value = local.public_url },
         { name = "CORS_ALLOWED_ORIGINS", value = join(",", local.site_origins) },
         { name = "MAIL_FROM", value = var.mail_from },

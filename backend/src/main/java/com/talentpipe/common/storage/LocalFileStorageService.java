@@ -29,8 +29,10 @@ public class LocalFileStorageService implements FileStorageService {
 
     private static final Logger log = LoggerFactory.getLogger(LocalFileStorageService.class);
     private static final String NAMESPACE_TENANT = "tenant";
+    private static final String NAMESPACE_CANDIDATE = "candidate";
     private static final String PUBLIC_MEDIA_PREFIX = "/api/v1/public/media/";
-    private static final String CANDIDATE_MEDIA_PREFIX = "/api/v1/public/media/candidate/";
+    /** Legacy public photo URLs stored before photos became private. */
+    private static final String LEGACY_CANDIDATE_PREFIX = PUBLIC_MEDIA_PREFIX + NAMESPACE_CANDIDATE + "/";
 
     private final Path rootDir;
 
@@ -58,10 +60,8 @@ public class LocalFileStorageService implements FileStorageService {
             if (NAMESPACE_TENANT.equals(namespace)) {
                 return PUBLIC_MEDIA_PREFIX + category + "/" + storedName;
             }
-            if ("candidate".equals(namespace) && "photos".equals(category)) {
-                return CANDIDATE_MEDIA_PREFIX + entityId + "/photos/" + storedName;
-            }
-            // For CVs or other protected documents, return relative key
+            // Candidate photos and CVs are private storage keys: an authenticated
+            // API endpoint reads them after checking who is asking.
             return namespace + "/" + entityId + "/" + category + "/" + storedName;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to store file", e);
@@ -74,15 +74,18 @@ public class LocalFileStorageService implements FileStorageService {
             throw new IllegalArgumentException("Storage path or key cannot be blank");
         }
         Path targetPath;
-        if (storedUrlOrKey.startsWith(CANDIDATE_MEDIA_PREFIX)) {
-            targetPath = resolveCandidatePath(storedUrlOrKey);
+        if (storedUrlOrKey.startsWith(LEGACY_CANDIDATE_PREFIX)) {
+            targetPath = resolveLegacyCandidatePath(storedUrlOrKey);
         } else if (storedUrlOrKey.startsWith(PUBLIC_MEDIA_PREFIX)) {
             String[] parts = storedUrlOrKey.split("/");
             String category = parts[parts.length - 2];
             String filename = parts[parts.length - 1];
             targetPath = findLocalFile(rootDir.resolve(NAMESPACE_TENANT), category, filename);
         } else {
-            targetPath = rootDir.resolve(storedUrlOrKey);
+            targetPath = rootDir.resolve(storedUrlOrKey).normalize();
+            if (!targetPath.startsWith(rootDir)) {
+                throw new ResourceNotFoundException("File not found at storage location: " + storedUrlOrKey);
+            }
         }
 
         if (targetPath == null || !Files.exists(targetPath) || !Files.isRegularFile(targetPath)) {
@@ -105,12 +108,15 @@ public class LocalFileStorageService implements FileStorageService {
             int pathStart = path.indexOf('/', path.indexOf("://") + 3);
             path = pathStart >= 0 ? path.substring(pathStart) : "";
         }
-        if (path.startsWith(CANDIDATE_MEDIA_PREFIX)) {
-            deleteQuietly(resolveCandidatePath(path));
+        if (path.startsWith(LEGACY_CANDIDATE_PREFIX)) {
+            deleteQuietly(resolveLegacyCandidatePath(path));
             return;
         }
         if (!path.startsWith("/") && !storedUrl.contains("://")) {
-            deleteQuietly(rootDir.resolve(storedUrl));
+            Path candidatePath = rootDir.resolve(path).normalize();
+            if (candidatePath.startsWith(rootDir)) {
+                deleteQuietly(candidatePath);
+            }
             return;
         }
 
@@ -158,8 +164,12 @@ public class LocalFileStorageService implements FileStorageService {
         }
     }
 
-    private Path resolveCandidatePath(String url) {
+    private Path resolveLegacyCandidatePath(String url) {
         String relative = url.substring(PUBLIC_MEDIA_PREFIX.length());
-        return rootDir.resolve(relative);
+        Path resolved = rootDir.resolve(relative).normalize();
+        if (!resolved.startsWith(rootDir)) {
+            throw new ResourceNotFoundException("File not found at storage location: " + url);
+        }
+        return resolved;
     }
 }
