@@ -160,6 +160,8 @@ run "defaults" {
         ["FRONTEND_BASE_URL", "https://d111111abcdef8.cloudfront.net"],
         ["AWS_CDN_BASE_URL", "https://d111111abcdef8.cloudfront.net/media"],
         ["AI_SERVICE_URL", "http://127.0.0.1:8000"],
+        ["GEMINI_EMBEDDING_MODEL_NAME", "gemini-embedding-001"],
+        ["GEMINI_EMBEDDING_DIMENSIONS", "768"],
       ] : contains([for e in jsondecode(aws_ecs_task_definition.backend.container_definitions)[0].environment : "${e.name}=${e.value}"], "${pair[0]}=${pair[1]}")
     ])
     error_message = "The backend's production settings are wrong."
@@ -217,6 +219,17 @@ run "defaults" {
       ])
     )
     error_message = "The Gemini key must come from Secrets Manager, never a plain environment variable."
+  }
+
+  assert {
+    condition = alltrue([
+      for pair in [
+        ["GEMINI_EMBEDDING_MODEL_NAME", "gemini-embedding-001"],
+        ["GEMINI_EMBEDDING_DIMENSIONS", "768"],
+        ["MAX_EMBEDDING_INPUT_CHARS", "8000"],
+      ] : contains([for e in jsondecode(aws_ecs_task_definition.backend.container_definitions)[1].environment : "${e.name}=${e.value}"], "${pair[0]}=${pair[1]}")
+    ])
+    error_message = "The AI sidecar must embed with the same model and 768 dimensions stored by V34."
   }
 
   assert {

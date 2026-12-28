@@ -85,7 +85,7 @@ Both backend probes work without a token and only return `UP` or `DOWN`. Nothing
 
 CloudFront is the only public part. The load balancer is internal and CloudFront reaches it through a VPC origin. The tasks and the database have no public IPs, and the database subnets have no route out of the VPC. Each security group only lets in traffic from the layer in front of it.
 
-Each Fargate task runs the backend and the FastAPI AI sidecar (`ai-service`), which share the task's loopback network: the backend calls `http://127.0.0.1:8000`, and the sidecar has no port exposed outside the task. ECS starts the backend only after the AI sidecar's `/health` check passes, and restarts the task if either container becomes unhealthy. The sidecar extracts CV text and runs Gemini screening (with prompt-injection and PII safeguards); the backend reaches it through `AI_SERVICE_URL`. Both containers use read-only root filesystems and write only to the task's `/tmp` volume.
+Each Fargate task runs the backend and the FastAPI AI sidecar (`ai-service`), which share the task's loopback network: the backend calls `http://127.0.0.1:8000`, and the sidecar has no port exposed outside the task. ECS starts the backend only after the AI sidecar's `/health` check passes, and restarts the task if either container becomes unhealthy. The sidecar extracts CV text and generates Gemini embeddings for CVs and published jobs (with prompt-injection and PII safeguards); the backend reaches it through `AI_SERVICE_URL`. Both containers use read-only root filesystems and write only to the task's `/tmp` volume.
 
 ### What Terraform creates
 
@@ -137,7 +137,7 @@ terraform output
 
 The ECS tasks keep failing until the first image is deployed in step 4. That's expected.
 
-Before that first deploy, put the two hand-managed secrets in Secrets Manager. The AI sidecar will not start without a Gemini key (the backend waits for the sidecar's health check), and real email needs the Resend key and `email_enabled = true`:
+Before that first deploy, put the two hand-managed secrets in Secrets Manager. The AI sidecar needs the Gemini key to generate CV and job embeddings (the backend waits for the sidecar's health check), and real email needs the Resend key and `email_enabled = true`:
 
 ```bash
 aws secretsmanager put-secret-value \
@@ -224,7 +224,7 @@ aws secretsmanager put-secret-value \
   --secret-string '<Resend API key>'
 ```
 
-The AI sidecar reads the Gemini key at task start, so it must be set before the first deploy. Put the Resend key in only when real email is wanted, then set `email_enabled = true`, a verified `mail_from`, and apply again. For live staging email tests the recipient must be reachable from the Resend account: either use the account owner's address with the sandbox sender, or verify a domain in Resend and use an address on that domain.
+The AI sidecar reads the Gemini key to generate embeddings, so set it before the first deploy. Put the Resend key in only when real email is wanted, then set `email_enabled = true`, a verified `mail_from`, and apply again. For live staging email tests the recipient must be reachable from the Resend account: either use the account owner's address with the sandbox sender, or verify a domain in Resend and use an address on that domain.
 
 **3. Set up the GitHub `staging` environment.** In both repositories create an environment called `staging` (Settings > Environments) and add the variables from the staging `terraform output` there — not as repository-level production values. Environment variables take precedence over repository variables, so the staging workflows read the staging resources. Use the same names as production (`AWS_REGION`, `SITE_URL`, `AWS_DEPLOY_ROLE_ARN`, `ECR_REPOSITORY_URL`, `ECS_CLUSTER`, `ECS_SERVICE`, `ECS_TASK_FAMILY`, plus `SPA_BUCKET` and `CLOUDFRONT_DISTRIBUTION_ID` in the frontend repo). No AWS credentials are stored in GitHub; the staging roles trust OIDC tokens from the `staging` environment only.
 
@@ -233,7 +233,7 @@ The AI sidecar reads the Gemini key at task start, so it must be set before the 
 - **Backend and AI sidecar:** push to the `staging` branch, or run `.github/workflows/deploy-staging.yml` (`backend-deploy-staging`) by hand with any commit, tag or branch (the manual default is `development`). It runs the backend tests, builds the backend and AI sidecar images tagged with the commit SHA, registers a task definition with both images, rolls out, verifies both containers are healthy, and smoke-tests `/api/v1/public/jobs` through CloudFront.
 - **Frontend:** in `talentpipe-frontend`, push to its `staging` branch or run `frontend-deploy-staging` by hand. It builds and tests the SPA, syncs it to the staging bucket, invalidates CloudFront and smoke-tests a deep link.
 
-The first deploy must wait for the Terraform apply and the Gemini secret; otherwise the task cannot start.
+The first deploy must wait for the Terraform apply and the Gemini secret; without the secret the sidecar is healthy but cannot generate match scores.
 
 **5. Verify live staging.**
 
@@ -260,9 +260,18 @@ The first deploy must wait for the Terraform apply and the Gemini secret; otherw
   LIMIT 10;
   ```
 
-  A fresh staging stack applies the full migration chain through V33, including V31 (`auto advanced applicants at interview`), V32 (`interview scorecards`) and V33 (`application rejected notification type`); any later `V*.sql` in `backend/src/main/resources/db/migration` must appear in the table too, with `success = true`.
+  A fresh staging stack applies the full migration chain through V35, including V31 (`auto advanced applicants at interview`), V32 (`interview scorecards`), V33 (`application rejected notification type`), V34 (`cv and job embeddings`) and V35 (`drop application_scores`); every migration in `backend/src/main/resources/db/migration` must appear in the table with `success = true`.
 
-- **Real rejection email:** with `email_enabled = true` and the Resend key in place, apply with an AI-screened vacancy (auto threshold 80, manual threshold 70), submit a real candidate application using an inbox you can read and a CV that scores below 70, and wait for screening. The candidate should be rejected and receive exactly one email naming the vacancy, with no AI score and the job title HTML-escaped; a withdrawn application should receive nothing. Screenings are visible in the backend log (`aws logs tail /ecs/talentpipe-staging/backend --since 10m`).
+- **Match scores saved as embeddings:** with the Gemini key in place, publish a vacancy and upload or apply with a CV using a real candidate account. Wait a few seconds, then check RDS (as the database owner, since `job_embeddings` has tenant RLS):
+
+  ```sql
+  SELECT cv_id, model_version FROM cv_embeddings ORDER BY updated_at DESC LIMIT 5;
+  SELECT job_id, model_version FROM job_embeddings ORDER BY updated_at DESC LIMIT 5;
+  ```
+
+  Both should have rows with `gemini-embedding-001`. As a recruiter, `GET /api/v1/jobs/{jobId}/cv-matches` or an applicant's `GET /api/v1/applications/{applicationId}/review` should return a numeric match score rather than `PENDING`. The backend log records `Stored cv embedding` / `Stored job embedding`, and the AI sidecar log shows the `/api/v1/embed` requests.
+
+- **Real rejection email:** with `email_enabled = true` and the Resend key in place, apply; submit and verify a real candidate application using an inbox you can read; then reject it from the Applicants screen or `PATCH /api/v1/applications/{applicationId}/status` with `{ "status": "REJECTED" }`. The candidate should receive exactly one email naming the vacancy, with no AI score and the job title HTML-escaped. A withdrawn application cannot be rejected and receives no email. The notification is queued only after the rejection commits; check `aws logs tail /ecs/talentpipe-staging/backend --since 10m`.
 
 - **No secrets in files:** `git grep` the repo and the environment files; `staging.tfvars`, the workflows and the docs contain only placeholders. The API keys exist only in Secrets Manager, and GitHub holds environment variable values (resource names and URLs), never AWS keys.
 

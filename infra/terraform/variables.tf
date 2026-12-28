@@ -93,10 +93,10 @@ variable "ai_image_tag" {
   default     = "bootstrap"
 }
 
-variable "gemini_model_name" {
-  description = "Gemini model name the AI sidecar uses for screening."
+variable "gemini_embedding_model_name" {
+  description = "Gemini embedding model the backend and AI sidecar use. Must produce the 768-dimension vectors stored by V34."
   type        = string
-  default     = "gemini-3.5-flash"
+  default     = "gemini-embedding-001"
 }
 
 variable "backend_cpu" {

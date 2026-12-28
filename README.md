@@ -31,7 +31,6 @@ backend/          Spring Boot application, Flyway migrations, Dockerfile
 ai-service/       CV text extraction and embeddings for match scores (see its README)
 infra/            docker-compose.yml (local stack) + .env.example
 infra/terraform/  production and staging on AWS (CloudFront, ECS Fargate, RDS, S3)
-ai-service/       FastAPI AI sidecar (CV text extraction and Gemini screening)
 docs/             API reference, architecture decisions, deployment, quality setup
 ```
 

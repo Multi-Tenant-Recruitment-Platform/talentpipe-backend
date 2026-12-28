@@ -56,8 +56,8 @@ resource "aws_ecs_task_definition" "backend" {
       image     = "${aws_ecr_repository.backend.repository_url}:${var.backend_image_tag}"
       essential = true
 
-      # Start only once the sidecar answers its health check, so screening
-      # requests never reach a half-started AI service.
+      # Start only once the sidecar answers its health check, so extraction and
+      # embedding requests never reach a half-started AI service.
       dependsOn = [{ containerName = "ai-service", condition = "HEALTHY" }]
 
       portMappings = [{ containerPort = local.backend_port, protocol = "tcp" }]
@@ -86,8 +86,11 @@ resource "aws_ecs_task_definition" "backend" {
         # function sets, honoured only on requests from inside the VPC.
         { name = "FORWARD_HEADERS_STRATEGY", value = "native" },
         { name = "CLIENT_IP_HEADER", value = local.viewer_ip_header },
-        # The AI sidecar shares this task's network namespace.
+        # The AI sidecar shares this task's network namespace. The backend and
+        # sidecar must use the same embedding model and dimensions as V34.
         { name = "AI_SERVICE_URL", value = "http://127.0.0.1:8000" },
+        { name = "GEMINI_EMBEDDING_MODEL_NAME", value = var.gemini_embedding_model_name },
+        { name = "GEMINI_EMBEDDING_DIMENSIONS", value = "768" },
       ]
 
       # Read by ECS from Secrets Manager when the task starts.
@@ -122,7 +125,7 @@ resource "aws_ecs_task_definition" "backend" {
       }
     },
     {
-      # Stateless FastAPI sidecar for CV extraction and Gemini screening. It
+      # Stateless FastAPI sidecar for CV extraction and Gemini embeddings. It
       # shares the task's loopback interface, so the backend reaches it at
       # http://127.0.0.1:8000 without a public endpoint or service discovery.
       name      = "ai-service"
@@ -137,11 +140,12 @@ resource "aws_ecs_task_definition" "backend" {
       stopTimeout            = 30
 
       environment = [
-        { name = "GEMINI_MODEL_NAME", value = var.gemini_model_name },
+        { name = "GEMINI_EMBEDDING_MODEL_NAME", value = var.gemini_embedding_model_name },
+        { name = "GEMINI_EMBEDDING_DIMENSIONS", value = "768" },
+        { name = "MAX_EMBEDDING_INPUT_CHARS", value = "8000" },
         { name = "LLM_TIMEOUT_SECONDS", value = "25.0" },
         { name = "MAX_CV_UPLOAD_BYTES", value = "5242880" },
         { name = "MAX_DOCX_UNCOMPRESSED_BYTES", value = "26214400" },
-        { name = "CACHE_MAX_SIZE", value = "1000" },
         { name = "LOG_LEVEL", value = "INFO" },
       ]
 
