@@ -31,7 +31,7 @@ public class RejectionNotifier {
         this.applicationsPage = baseUrl + "/applications";
     }
 
-    void notifyRejected(Application application, String jobTitle) {
+    public void notifyRejected(Application application, String jobTitle) {
         candidates.findById(application.getCandidateId())
                 .filter(candidate -> candidate.getEmail() != null && !candidate.getEmail().isBlank())
                 .ifPresentOrElse(candidate -> events.publishEvent(

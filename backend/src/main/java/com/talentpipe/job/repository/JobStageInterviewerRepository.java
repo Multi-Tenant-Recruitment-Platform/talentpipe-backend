@@ -11,4 +11,7 @@ public interface JobStageInterviewerRepository
 
     /** Everyone on any panel of one vacancy, longest-standing first within each panel. */
     List<JobStageInterviewer> findAllByJobIdOrderByAddedAtAscUserIdAsc(UUID jobId);
+
+    /** Everyone configured on one round's panel, in the order they were added. */
+    List<JobStageInterviewer> findAllByJobStageIdOrderByAddedAtAscUserIdAsc(UUID jobStageId);
 }
