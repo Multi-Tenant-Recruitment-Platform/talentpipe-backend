@@ -64,9 +64,12 @@ public class InAppNotificationService {
     private static final String UNREAD = " AND n.read_at IS NULL\n";
 
     /** The page is cut first, so the names and arrival numbers are worked out for its rows only. */
-    private static final String PAGE = """
+    private static final String PAGE_HEAD = """
             WITH page AS (
-                SELECT n.* %s
+                SELECT n.*
+            """;
+
+    private static final String PAGE_TAIL = """
                 ORDER BY n.created_at DESC, n.id DESC
                 LIMIT :limit OFFSET :offset
             )
@@ -89,6 +92,31 @@ public class InAppNotificationService {
             """;
 
     private static final String MARK_READ = "UPDATE in_app_notifications SET read_at = :now WHERE read_at IS NULL AND ";
+    private static final String RECEIVED_BY_MEMBER = "tenant_id = :tenantId AND recipient_user_id = :userId";
+    private static final String RECEIVED_BY_CANDIDATE = "recipient_candidate_id = :candidateId";
+
+    /** Every query, worked out once per kind of reader: only constants are joined, nothing at run time. */
+    private record Queries(String page, String unreadPage, String count, String unreadCount,
+                           String markRead, String exists, String markAllRead) {
+    }
+
+    private static final Queries MEMBER_QUERIES = new Queries(
+            PAGE_HEAD + OF_MEMBER + PAGE_TAIL,
+            PAGE_HEAD + OF_MEMBER + UNREAD + PAGE_TAIL,
+            "SELECT count(*) " + OF_MEMBER,
+            "SELECT count(*) " + OF_MEMBER + UNREAD,
+            MARK_READ + "id = :id AND " + RECEIVED_BY_MEMBER,
+            "SELECT EXISTS (SELECT 1 FROM in_app_notifications WHERE id = :id AND " + RECEIVED_BY_MEMBER + ")",
+            MARK_READ + RECEIVED_BY_MEMBER);
+
+    private static final Queries CANDIDATE_QUERIES = new Queries(
+            PAGE_HEAD + OF_CANDIDATE + PAGE_TAIL,
+            PAGE_HEAD + OF_CANDIDATE + UNREAD + PAGE_TAIL,
+            "SELECT count(*) " + OF_CANDIDATE,
+            "SELECT count(*) " + OF_CANDIDATE + UNREAD,
+            MARK_READ + "id = :id AND " + RECEIVED_BY_CANDIDATE,
+            "SELECT EXISTS (SELECT 1 FROM in_app_notifications WHERE id = :id AND " + RECEIVED_BY_CANDIDATE + ")",
+            MARK_READ + RECEIVED_BY_CANDIDATE);
 
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
@@ -104,19 +132,19 @@ public class InAppNotificationService {
                                                         boolean unreadOnly) {
         int safePage = Math.min(Math.max(page, 0), MAX_PAGE);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-        String scope = visibleTo(reader) + (unreadOnly ? UNREAD : "");
+        Queries queries = queriesFor(reader);
         MapSqlParameterSource params = params(reader)
                 .addValue("limit", safeSize)
                 .addValue("offset", (long) safePage * safeSize);
-        long total = count(scope, params);
-        List<InAppNotificationResponse> content = jdbc.query(PAGE.formatted(scope), params,
+        long total = count(unreadOnly ? queries.unreadCount() : queries.count(), params);
+        List<InAppNotificationResponse> content = jdbc.query(unreadOnly ? queries.unreadPage() : queries.page(), params,
                 (rs, i) -> toResponse(rs, reader.isCandidate()));
         return new PageResponse<>(content, safePage, safeSize, total, (int) ((total + safeSize - 1) / safeSize));
     }
 
     @Transactional(readOnly = true)
     public long unreadCount(NotificationReader reader) {
-        return count(visibleTo(reader) + UNREAD, params(reader));
+        return count(queriesFor(reader).unreadCount(), params(reader));
     }
 
     /**
@@ -127,35 +155,27 @@ public class InAppNotificationService {
     @Transactional
     public void markRead(NotificationReader reader, UUID notificationId) {
         MapSqlParameterSource params = params(reader).addValue("id", notificationId);
-        String mine = "id = :id AND " + receivedBy(reader);
-        if (jdbc.update(MARK_READ + mine, params) == 0
-                && !Boolean.TRUE.equals(jdbc.queryForObject(
-                        "SELECT EXISTS (SELECT 1 FROM in_app_notifications WHERE " + mine + ")",
-                        params, Boolean.class))) {
+        Queries queries = queriesFor(reader);
+        if (jdbc.update(queries.markRead(), params) == 0
+                && !Boolean.TRUE.equals(jdbc.queryForObject(queries.exists(), params, Boolean.class))) {
             throw new ResourceNotFoundException("Notification not found");
         }
     }
 
     @Transactional
     public void markAllRead(NotificationReader reader) {
-        jdbc.update(MARK_READ + receivedBy(reader), params(reader));
+        jdbc.update(queriesFor(reader).markAllRead(), params(reader));
     }
 
     // ----------------------------------------------------------------- parts
 
-    private long count(String scope, MapSqlParameterSource params) {
-        Long count = jdbc.queryForObject("SELECT count(*) " + scope, params, Long.class);
+    private long count(String sql, MapSqlParameterSource params) {
+        Long count = jdbc.queryForObject(sql, params, Long.class);
         return count == null ? 0 : count;
     }
 
-    private static String visibleTo(NotificationReader reader) {
-        return reader.isCandidate() ? OF_CANDIDATE : OF_MEMBER;
-    }
-
-    private static String receivedBy(NotificationReader reader) {
-        return reader.isCandidate()
-                ? "recipient_candidate_id = :candidateId"
-                : "tenant_id = :tenantId AND recipient_user_id = :userId";
+    private static Queries queriesFor(NotificationReader reader) {
+        return reader.isCandidate() ? CANDIDATE_QUERIES : MEMBER_QUERIES;
     }
 
     private MapSqlParameterSource params(NotificationReader reader) {

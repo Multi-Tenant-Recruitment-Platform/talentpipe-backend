@@ -44,30 +44,33 @@ public class FeedbackOwedNotifier {
             WHERE i.status <> 'CANCELLED' AND i.result_outcome IS NULL
               AND i.end_at <= :now AND i.end_at > :since
               AND (r.system_key = 'OWNER' OR EXISTS (SELECT 1 FROM tenant_role_permissions rp
-                              WHERE rp.role_id = r.id AND rp.permission = '%s'))
+                              WHERE rp.role_id = r.id AND rp.permission = :conductPermission))
               AND a.review_status NOT IN ('REJECTED', 'WITHDRAWN')
               AND NOT EXISTS (SELECT 1 FROM interview_feedback f
                               WHERE f.interview_id = i.id AND f.interviewer_user_id = p.user_id)
               AND NOT EXISTS (SELECT 1 FROM in_app_notifications n
                               WHERE n.interview_id = i.id AND n.recipient_user_id = p.user_id
                                 AND n.type = 'FEEDBACK_OWED')
-            """.formatted(Permission.Keys.INTERVIEWS_CONDUCT);
+            """;
 
+    // Joined with + rather than formatted, so each query stays a compile-time constant.
     private static final String LOCK_SQL = """
             SELECT locked.id FROM interviews locked
-            WHERE locked.id IN (SELECT i.id %s)
+            WHERE locked.id IN (SELECT i.id
+            """ + OWED + """
+            )
             ORDER BY locked.end_at, locked.id
             LIMIT :batch
             FOR SHARE SKIP LOCKED
-            """.formatted(OWED);
+            """;
 
     private static final String INSERT_SQL = """
             INSERT INTO in_app_notifications (tenant_id, recipient_user_id, type, application_id, interview_id, created_at)
             SELECT i.tenant_id, p.user_id, 'FEEDBACK_OWED', i.application_id, i.id, :now
-            %s
+            """ + OWED + """
               AND i.id IN (:interviewIds)
             ON CONFLICT DO NOTHING
-            """.formatted(OWED);
+            """;
 
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
@@ -84,7 +87,8 @@ public class FeedbackOwedNotifier {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("now", Timestamp.from(now))
                 .addValue("since", Timestamp.from(now.minus(LOOK_BACK)))
-                .addValue("batch", BATCH);
+                .addValue("batch", BATCH)
+                .addValue("conductPermission", Permission.Keys.INTERVIEWS_CONDUCT);
         List<UUID> interviewIds = jdbc.queryForList(LOCK_SQL, params, UUID.class);
         return interviewIds.isEmpty() ? 0 : jdbc.update(INSERT_SQL, params.addValue("interviewIds", interviewIds));
     }
