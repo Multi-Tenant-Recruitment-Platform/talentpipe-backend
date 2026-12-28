@@ -22,6 +22,9 @@ environment = "prod"
 # email_enabled = true
 # mail_from     = "TalentPipe <no-reply@example.com>"
 
+# Edge firewall: per-IP requests per 5 minutes before AWS WAF blocks the IP.
+# waf_rate_limit = 2000
+
 # Sizing. Defaults: 2-4 tasks of 0.5 vCPU / 1 GiB on Graviton, db.t4g.micro.
 # backend_min_count = 2
 # backend_max_count = 4

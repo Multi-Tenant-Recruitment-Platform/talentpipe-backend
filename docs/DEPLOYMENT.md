@@ -88,6 +88,7 @@ CloudFront is the only public part. The load balancer is internal and CloudFront
 | `rds.tf` | PostgreSQL 15 with pgvector, encrypted, TLS only, 7 days of backups, deletion protection |
 | `s3.tf` | private SPA and media buckets (no public access, TLS only, versioned) |
 | `cloudfront.tf` | the distribution, its three functions (`functions/`), the VPC origin and origin access control |
+| `waf.tf` | AWS WAF web ACL (CloudFront scope, `us-east-1`) with managed rule groups (common, known bad inputs, SQLi, IP reputation) and a per-IP rate limit, attached to the distribution (`waf_rate_limit`, default 2000 per 5 minutes) |
 | `secrets.tf` | Secrets Manager entries. Values are generated during apply and never saved in the state |
 | `ecr.tf` | image repo with immutable tags and scan on push; keeps the last 30 images |
 | `iam.tf` | task roles, and the GitHub OIDC deploy roles for both repos |

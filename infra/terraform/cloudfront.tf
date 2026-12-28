@@ -83,7 +83,6 @@ resource "aws_cloudfront_function" "viewer_ip" {
 }
 
 #trivy:ignore:AVD-AWS-0010 -- standard logging is optional and billed; enable it when needed
-#trivy:ignore:AVD-AWS-0011 -- a WAF web ACL can be attached with var.web_acl_arn
 #trivy:ignore:AVD-AWS-0013 -- the *.cloudfront.net certificate fixes the minimum version; with a custom domain it is TLSv1.2_2021
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
@@ -93,7 +92,7 @@ resource "aws_cloudfront_distribution" "main" {
   http_version        = "http2and3"
   is_ipv6_enabled     = true
   price_class         = var.cloudfront_price_class
-  web_acl_id          = var.web_acl_arn
+  web_acl_id          = aws_wafv2_web_acl.cloudfront.arn
 
   origin {
     origin_id                = "spa"

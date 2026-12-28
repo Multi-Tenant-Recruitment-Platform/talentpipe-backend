@@ -73,10 +73,15 @@ variable "cloudfront_price_class" {
   default     = "PriceClass_200"
 }
 
-variable "web_acl_arn" {
-  description = "Optional AWS WAF web ACL (CLOUDFRONT scope, created in us-east-1) to attach to the distribution."
-  type        = string
-  default     = null
+variable "waf_rate_limit" {
+  description = "Requests per five-minute window from one IP before the CloudFront WAF rate rule blocks it."
+  type        = number
+  default     = 2000
+
+  validation {
+    condition     = var.waf_rate_limit >= 100 && var.waf_rate_limit <= 20000000
+    error_message = "Set waf_rate_limit between 100 and 20,000,000 requests per five minutes."
+  }
 }
 
 # --- Backend service -------------------------------------------------------------
