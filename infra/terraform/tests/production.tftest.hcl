@@ -6,6 +6,14 @@
 #   terraform init -backend=false && terraform test
 
 mock_provider "aws" {
+  alias = "us_east_1"
+
+  mock_resource "aws_wafv2_web_acl" {
+    defaults = { arn = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/mock/01234567-89ab-cdef-0123-456789abcdef" }
+  }
+}
+
+mock_provider "aws" {
   override_data {
     target = data.aws_availability_zones.available
     values = { names = ["ap-south-1a", "ap-south-1b", "ap-south-1c"] }
@@ -88,6 +96,10 @@ mock_provider "aws" {
 
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{}" }
+  }
+
+  mock_resource "aws_wafv2_web_acl" {
+    defaults = { arn = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/mock/01234567-89ab-cdef-0123-456789abcdef" }
   }
 }
 
@@ -222,6 +234,21 @@ run "defaults" {
       [for b in aws_cloudfront_distribution.main.ordered_cache_behavior : b.viewer_protocol_policy == "redirect-to-https"],
     ))
     error_message = "Every path must be HTTPS only."
+  }
+
+  # --- WAF in front of CloudFront ---------------------------------------------------------
+
+  assert {
+    condition     = aws_wafv2_web_acl.cloudfront.scope == "CLOUDFRONT" && aws_cloudfront_distribution.main.web_acl_id == aws_wafv2_web_acl.cloudfront.arn
+    error_message = "Every CloudFront request must pass through the WAF web ACL."
+  }
+
+  assert {
+    condition = alltrue([
+      for expected in ["aws-common", "aws-known-bad-inputs", "aws-sqli", "aws-ip-reputation", "rate-limit-per-ip"] :
+      contains([for r in aws_wafv2_web_acl.cloudfront.rule : r.name], expected)
+    ])
+    error_message = "The WAF must enforce the managed rule groups and the per-IP rate limit."
   }
 
   # --- CI/CD: only the right repository, in the protected environment ---------------------
