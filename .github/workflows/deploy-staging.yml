@@ -1,9 +1,11 @@
 # Deploys the backend (and its AI sidecar) to the staging ECS Fargate stack.
 #
-# Runs on a push to `staging`, or by hand with a commit, tag or branch. It
-# tests the commit, builds the images once (tagged with the commit SHA),
-# registers a new task definition revision and rolls it out. ECS rolls back
-# by itself if the new tasks don't get healthy.
+# Runs on a push to `staging`, or by hand with a commit, tag or branch. It is
+# also called as the release gate by deploy.yml: every production release must
+# pass through this workflow for the same commit first. It tests the commit,
+# builds the images once (tagged with the commit SHA), registers a new task
+# definition revision and rolls it out. ECS rolls back by itself if the new
+# tasks don't get healthy.
 #
 # AWS access is through OIDC, no keys in GitHub. The role only trusts this
 # repo's `staging` environment, created by the staging stack in
@@ -22,6 +24,16 @@ on:
         description: Commit, tag or branch to deploy to staging.
         required: true
         default: development
+  workflow_call:
+    inputs:
+      commit:
+        description: Commit to test and deploy to staging before a production release.
+        required: true
+        type: string
+    outputs:
+      sha:
+        description: Tested and deployed commit SHA.
+        value: ${{ jobs.test.outputs.sha }}
 
 permissions:
   contents: read
@@ -44,7 +56,7 @@ jobs:
       - name: Check out the commit to deploy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.commit || inputs.ref || github.sha }}
           persist-credentials: false
 
       # Pin a branch name to a commit so the deploy job ships what was tested.

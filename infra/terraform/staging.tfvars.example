@@ -19,9 +19,11 @@ environment = "staging"
 github_environment = "staging"
 
 # Your own domain (optional). The certificate must be in us-east-1 and cover
-# every name listed. Leave both out to use the *.cloudfront.net address.
+# every name listed. Leave these out to use the *.cloudfront.net address.
+# route53_zone_id automates the A/AAAA alias records when the zone is in AWS.
 # domain_aliases      = ["staging.example.com"]
 # acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+# route53_zone_id     = "Z0123456789ABCDEFGHIJ"
 
 # Who gets the staging alarm emails.
 # alarm_email = "ops@example.com"
@@ -30,6 +32,9 @@ github_environment = "staging"
 # The task carries both the backend and the AI sidecar, so 2 GiB is the floor.
 backend_min_count = 1
 backend_max_count = 2
+# Production runs with a Multi-AZ standby (db_multi_az defaults true); staging
+# stays single-AZ to keep the cost down.
+db_multi_az       = false
 # db_instance_class = "db.t4g.micro"
 # single_nat_gateway = true
 
