@@ -8,6 +8,7 @@ import com.talentpipe.ai.ExtractedCvResult;
 import com.talentpipe.ai.UnreadableCvException;
 import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.extraction.CvExtractionRecorder;
+import com.talentpipe.candidate.extraction.PendingCvExtractionSource;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import com.talentpipe.integration.CvExtractionFlowIntegrationTest.ExtractorConfig.FakeExtractor;
 import java.nio.charset.StandardCharsets;
@@ -74,6 +75,9 @@ class CvExtractionFlowIntegrationTest extends AbstractJobIntegrationTest {
 
     @Autowired
     private CvExtractionRecorder recorder;
+
+    @Autowired
+    private PendingCvExtractionSource pendingCvs;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -146,6 +150,21 @@ class CvExtractionFlowIntegrationTest extends AbstractJobIntegrationTest {
         // The CV itself is there as always.
         assertThat(rest.exchange("/api/v1/candidates/me/cv/download", HttpMethod.GET,
                 new HttpEntity<>(bearer(candidate)), String.class).getBody()).isEqualTo("%PDF-1.4 first");
+    }
+
+    @Test
+    void aCvUploadedWhileTheAiServiceWasDown_isReadByTheNextBackfill() {
+        extractor.answers(file -> {
+            throw new ResourceAccessException("Connection refused");
+        });
+        upload("kasun.pdf", "first");
+        extractor.awaitCalls(1);
+        extractor.answers(file -> new ExtractedCvResult(CV_TEXT, CV_TEXT.length(), 1, false));
+
+        assertThat(pendingCvs.backfillMissing("any-model", 10)).isOne();
+
+        assertThat(onlyCv()).containsEntry("extraction_status", "EXTRACTED").containsEntry("extracted_text", CV_TEXT);
+        assertThat(pendingCvs.backfillMissing("any-model", 10)).as("nothing left to read").isZero();
     }
 
     @Test

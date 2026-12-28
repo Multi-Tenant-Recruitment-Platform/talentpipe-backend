@@ -139,15 +139,15 @@ public class Application extends BaseEntity {
     }
 
     /**
-     * A recruiter sends an applicant waiting for manual review on to interview.
+     * A recruiter sends an applicant nobody has decided on yet to interview.
      * The candidate sees "Shortlisted".
      *
      * @param interviewStageId the vacancy's first interview stage; null when it has no pipeline
-     * @throws IllegalStateException unless the applicant is waiting for manual review
+     * @throws IllegalStateException unless the applicant {@link ReviewStatus#awaitsRecruiter() awaits a recruiter}
      */
     public void advanceToInterview(UUID interviewStageId, UUID actorUserId, Instant at) {
-        if (reviewStatus != ReviewStatus.MANUAL_REVIEW) {
-            throw new IllegalStateException("Only an applicant waiting for manual review can be sent to interview");
+        if (!reviewStatus.awaitsRecruiter()) {
+            throw new IllegalStateException("Only an applicant waiting for a decision can be sent to interview");
         }
         this.reviewStatus = ReviewStatus.ADVANCED_BY_RECRUITER;
         this.status = ApplicationStatus.SHORTLISTED;

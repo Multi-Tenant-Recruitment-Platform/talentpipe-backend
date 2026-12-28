@@ -104,12 +104,12 @@ public class ApplicantReviewService {
     }
 
     /**
-     * Sends an applicant waiting for manual review on to the vacancy's first
+     * Sends an applicant nobody has decided on yet to the vacancy's first
      * interview stage, and records who did it.
      *
      * @param version the version the recruiter was looking at
      * @throws ConcurrentUpdateException (409) when the application changed since
-     * @throws BusinessRuleException     (422) unless it is waiting for manual review
+     * @throws BusinessRuleException     (422) unless it is new or waiting for manual review
      * @throws com.talentpipe.common.exception.ScorecardRequiredException (422 {@code SCORECARD_REQUIRED})
      *         the first interview round has no scorecard yet
      */
@@ -122,8 +122,8 @@ public class ApplicantReviewService {
             throw new ConcurrentUpdateException(
                     "Someone else updated this applicant after you opened it. The latest version is now showing.");
         }
-        if (application.getReviewStatus() != ReviewStatus.MANUAL_REVIEW) {
-            throw new BusinessRuleException("Only applicants waiting for manual review can be sent to interview.");
+        if (!application.getReviewStatus().awaitsRecruiter()) {
+            throw new BusinessRuleException("Only applicants waiting for a decision can be sent to interview.");
         }
         UUID fromStage = application.getCurrentStageId();
         ReviewStatus fromReview = application.getReviewStatus();
@@ -285,21 +285,8 @@ public class ApplicantReviewService {
                 line.getReason(),
                 line.getEventType() == StageEventType.AI_SCREENED ? scoreIn(line.getMetadata()) : null,
                 Boolean.TRUE.equals(line.getMetadata().get("heldForScorecard")),
-                originOf(line)))
+                HistoryOrigin.of(line.getEventType(), line.getActorUserId())))
                 .toList();
-    }
-
-    /**
-     * System = platform/candidate events with no company actor; Automatic = AI
-     * screening; Manual = a company member acted (actor user id present).
-     */
-    private static HistoryOrigin originOf(ApplicationStageEvent line) {
-        if (line.getEventType() == StageEventType.AI_SCREENED
-                || line.getEventType() == StageEventType.SCREENING_FAILED
-                || line.getEventType() == StageEventType.SCREENING_SKIPPED) {
-            return HistoryOrigin.AUTOMATIC;
-        }
-        return line.getActorUserId() == null ? HistoryOrigin.SYSTEM : HistoryOrigin.MANUAL;
     }
 
     private static Integer scoreIn(Map<String, Object> metadata) {

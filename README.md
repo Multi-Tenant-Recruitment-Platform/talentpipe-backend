@@ -102,7 +102,7 @@ All settings come from environment variables (see `infra/.env.example`):
 | `RESEND_API_KEY` | empty ⇒ console email mode | email transport |
 | `MAIL_FROM` | `onboarding@resend.dev` | sender address |
 | `AI_EMBEDDING_MODE` | `remote` | `remote` calls the AI service; `stub` makes up embeddings and refuses to start in production; `off` makes none |
-| `AI_EMBEDDING_BACKFILL` | `false` | on startup, embed the CVs and published jobs that have no embedding |
+| `AI_EMBEDDING_BACKFILL` | `false` | on startup, read the CVs still waiting for the AI service, and embed the CVs and published jobs that have no embedding |
 | `AI_SERVICE_URL` / `AI_SERVICE_TIMEOUT` | `http://ai-service:8000` / `30` | where the AI service is, and seconds to wait for it |
 | `GEMINI_API_KEY` | empty | set on the AI service; without it there are no match scores |
 | `FRONTEND_BASE_URL` | `http://localhost:5173` | base for emailed links |

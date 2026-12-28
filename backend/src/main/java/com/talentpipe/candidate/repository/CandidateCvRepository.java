@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -32,6 +33,10 @@ public interface CandidateCvRepository extends JpaRepository<CandidateCv, UUID> 
     /** The candidate's own copy of this exact file, whether or not it is the active one. */
     Optional<CandidateCv> findFirstByCandidateIdAndFileHashSha256OrderByUploadedAtDesc(
             UUID candidateId, String fileHashSha256);
+
+    /** The ids of the CVs at this extraction status, oldest upload first. */
+    @Query("select cv.id from CandidateCv cv where cv.extractionStatus = :status order by cv.uploadedAt, cv.id")
+    List<UUID> findIdsByExtractionStatus(@Param("status") CvExtractionStatus status, Limit limit);
 
     /** Counts all historical CV uploads for the candidate. */
     int countByCandidateId(UUID candidateId);

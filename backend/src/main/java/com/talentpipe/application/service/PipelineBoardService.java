@@ -5,6 +5,7 @@ import com.talentpipe.application.dto.PipelineBoard;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.screening.BlindMode;
+import com.talentpipe.application.screening.MatchScoreSql;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.repository.JobStageRepository;
@@ -52,10 +53,6 @@ public class PipelineBoardService {
      * into the current stage (submission counts), falling back to application
      * creation when no event yet exists (legacy rows).
      */
-    private static final String SCORE_EXPR =
-            "CASE WHEN ce.id IS NOT NULL AND je.id IS NOT NULL "
-                    + "THEN ROUND(GREATEST(0.0, LEAST(1.0, 1.0 - (ce.embedding <=> je.embedding))) * 100)::integer END";
-
     private static final String CARDS_SQL = """
             WITH numbered AS (
                 SELECT a.id, a.candidate_id, a.cv_id, a.created_at, a.review_status, a.status,
@@ -84,7 +81,7 @@ public class PipelineBoardService {
             WHERE CAST(:includeInactive AS boolean)
                OR n.review_status NOT IN ('REJECTED', 'WITHDRAWN')
             ORDER BY %1$s DESC NULLS LAST, n.created_at ASC, n.id ASC
-            """.formatted(SCORE_EXPR);
+            """.formatted(MatchScoreSql.SCORE);
 
     private static final String INACTIVE_COUNT_SQL = """
             SELECT count(*) FROM applications
