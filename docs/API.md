@@ -83,6 +83,10 @@ needs a token of an active company user, whatever their role; a key such as
 | GET | `/applications/tenant` | company member | The company's applicants, newest first. With `applications.view.all`, all of them; otherwise only those to vacancies you work on (created, recruit for, manage, or are on the hiring team or an interview panel of). |
 | PATCH | `/applications/{applicationId}/status` | `applications.manage` | Body `{ status, version? }`. Allowed: `APPLIED` → `IN_REVIEW`, `SHORTLISTED`, `REJECTED`; `IN_REVIEW` → `SHORTLISTED`, `REJECTED`; `SHORTLISTED` → `IN_REVIEW`, `REJECTED`; `REJECTED` → `IN_REVIEW`, `SHORTLISTED`. Anything else, and any change to a withdrawn application, answers `422`. Asking for the current status changes nothing. `SHORTLISTED` moves the applicant to the first interview stage, unless they are already at an interview or beyond, and answers `422` `SCORECARD_REQUIRED` (with `details.stageId`) while that round has no scorecard; `REJECTED` emails the candidate. With `version` (from `/review`), a stale copy answers `409`. Without `applications.view.all`, only for applicants to vacancies you work on; any other applicant answers `404`, as if it did not exist. |
 | GET | `/overview` | company member | The Overview page's figures: open jobs, applicants per kind of stage, top candidates, people in interviews and recent activity — see [Overview](#overview). |
+| GET | `/notifications?page&size&unreadOnly` | company member or `CANDIDATE` | The caller's own in-app notifications, newest first, as a page (`size` 1–50, default 20). See [In-app notifications](#in-app-notifications). |
+| GET | `/notifications/unread-count` | company member or `CANDIDATE` | `{ count }`: how many of them are unread. |
+| POST | `/notifications/{id}/read` | company member or `CANDIDATE` | Marks one as read. `204`, also when it already was; `404` if it is missing or someone else's. |
+| POST | `/notifications/read-all` | company member or `CANDIDATE` | Marks all of the caller's as read. `204`. |
 | GET | `/applicants/vacancies` | company member | The vacancies whose applicants you may review, each with its counts. `status=published` (default) or `closed`; archived vacancies are never listed. |
 | GET | `/jobs/{id}/applicants` | member (`applications.view.all` or vacancy team) | One ranked, filtered page of the vacancy's applicants for the dashboard: `{ content: [{ applicationId, candidateName, email, appliedAt, score, scoreStatus, reviewStatus, currentStage }], page, size, totalElements, totalPages, counts, thresholds, blindMode, lastChangedAt }`. Query options: `band` (`all`, `auto`, `manual`, `pending`, `rejected`, `withdrawn`), `q` (name/email substring, ignored in blind mode), `sort` (`default`, `score`, `appliedAt`, `name`), `direction` (`asc`/`desc`), `page`, `size` (max 100). Effective blind mode (vacancy or company setting) shows `candidateName` as `Applicant #n` and `email` as `null` until the applicant reaches Onboard. `404` if the vacancy is outside the caller's scope; `400` for invalid query options. |
 | GET | `/jobs/{id}/applicants/summary` | company member | The same counts and when anything last changed; cheap, for polling. |
@@ -312,6 +316,29 @@ the very next call.
 | `activity` | The latest 8 `{ id, person, type, toStage, toStatus, actorName, origin, at }`, closed vacancies included. Reasons are never sent. |
 
 `person` is `{ applicationId, jobId, jobTitle, name, blind }`. While blind mode hides an applicant (until Onboard), `name` is "Applicant #n", the same number as on the applicant list.
+
+### In-app notifications
+
+What the bell and the notifications page show. Each is
+`{ id, type, createdAt, read, applicationId, jobId, jobTitle, companyName, applicantName, applicationStatus, interview }`;
+the client writes the sentence and chooses the page from `type`.
+
+| `type` | Who gets it |
+|---|---|
+| `NEW_APPLICATION` | The vacancy's team: creator, assigned recruiter, hiring manager and hiring team. If none of them is active, everyone with `applications.view.all`. |
+| `APPLICATION_WITHDRAWN` | The same team, and the interviewers who were still to meet the candidate. |
+| `APPLICATION_STATUS_CHANGED` | The candidate, when the status they see becomes `IN_REVIEW`, `SHORTLISTED` or `REJECTED` (in `applicationStatus`), whatever changed it. |
+| `INTERVIEW_SCHEDULED`, `INTERVIEW_RESCHEDULED`, `INTERVIEW_CANCELLED` | The interview's panel and the candidate. An interviewer added while rescheduling gets `INTERVIEW_SCHEDULED`. |
+| `INTERVIEW_PANEL_REMOVED` | An interviewer taken off the panel while rescheduling. |
+| `FEEDBACK_OWED` | Each interviewer without feedback whose role holds `interviews.conduct`, within about a minute of the interview's end. Read once they submit it; removed if the interview is rescheduled or cancelled. |
+
+- Nobody is notified of what they did themselves.
+- `applicantName` is for company members only. It is `Applicant #n` while blind
+  hiring hides the name, by the rule in force when the list is read, and `null`
+  on `INTERVIEW_PANEL_REMOVED`. `companyName` is for candidates only.
+- `interview` is `{ id, roundName, startAt, timeZone }` as it stands now, or `null`.
+- A member who can no longer see an applicant no longer sees the notifications
+  about them, and they are not counted.
 
 ### Match scores
 
