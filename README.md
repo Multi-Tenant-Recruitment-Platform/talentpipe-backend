@@ -20,9 +20,11 @@ The React SPA lives in a separate repository: **talentpipe-frontend**.
 | Infra | Docker Compose (`infra/`), GitHub Actions CI |
 
 Modules live under `com.talentpipe.<module>` (`auth`, `tenant`, `candidate`,
-`job`, `notification`, `pipeline`, `ai`, `analytics`) plus the shared `common`
-kernel and `security` infrastructure. Architectural ground rules and rationale:
-[docs/DECISIONS.md](docs/DECISIONS.md).
+`job`, `application`, `interview`, `matching`, `notification`, `pipeline`, `ai`,
+`demo`) plus the shared `common` kernel and `security` infrastructure. The
+legacy `jobs` table and its unused `Job` entity/service were removed in V44;
+vacancies (`job_vacancies`) are the only job model. Architectural ground rules
+and rationale: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Repository layout
 
@@ -85,8 +87,13 @@ console email mode — see [docs/API.md](docs/API.md#email-linked-flows-verifica
 
 ```bash
 cd backend
-./mvnw test      # unit tests always; integration tests when Docker is running
+./mvnw test      # unit tests always; PostgreSQL integration tests when Docker is running
 ```
+
+End-to-end domain tests use PostgreSQL 15 with pgvector through Testcontainers;
+without Docker those integration tests are skipped, while CI requires them to
+run. Flyway migrations are the single source of schema truth (`V1` through the
+latest in `src/main/resources/db/migration`).
 
 ## Configuration
 
