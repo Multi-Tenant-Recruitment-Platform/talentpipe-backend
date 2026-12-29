@@ -16,3 +16,7 @@ class EmbeddingGenerationError(Exception):
 
 class InvalidEmbeddingInputError(Exception):
     """Raised when embedding text is empty or invalid after sanitization."""
+
+
+class DetailsExtractionError(Exception):
+    """Raised when structured CV field parsing fails or returns an invalid payload."""

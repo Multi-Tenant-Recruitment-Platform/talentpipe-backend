@@ -21,10 +21,15 @@ from app.extraction.pdf_strategies import (
     PyMuPdfBlocksPageStrategy,
 )
 from app.extraction.text_normalizer import CvTextNormalizer
+from app.llm.gemini_cv_details_provider import (
+    GeminiCvDetailsConfig,
+    GeminiCvDetailsProvider,
+)
 from app.llm.gemini_embedding_provider import GeminiEmbeddingConfig, GeminiEmbeddingProvider
 from app.safety.embedding_cache import EmbeddingCache
 from app.safety.injection_guard import PromptInjectionGuard
 from app.safety.pii_redactor import CvPiiRedactor, JobContactRedactor
+from app.services.cv_details_service import CvDetailsService
 from app.services.embedding_service import (
     CvPreparationStrategy,
     EmbeddingPreparationRegistry,
@@ -124,3 +129,19 @@ def get_embedding_service() -> EmbeddingService:
     )
     cache = EmbeddingCache(max_size=settings.embedding_cache_max_size)
     return EmbeddingService(provider=provider, preparation_registry=registry, cache=cache)
+
+
+@lru_cache(maxsize=1)
+def get_cv_details_service() -> CvDetailsService:
+    """Lazy singleton factory for structured CV details parsing (overrideable in tests)."""
+    settings = get_settings()
+    config = GeminiCvDetailsConfig(
+        model_name=settings.gemini_extraction_model_name,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+    provider = GeminiCvDetailsProvider(api_key=settings.gemini_api_key, config=config)
+    return CvDetailsService(
+        provider=provider,
+        injection_guard=PromptInjectionGuard(),
+        max_input_chars=settings.max_details_input_chars,
+    )

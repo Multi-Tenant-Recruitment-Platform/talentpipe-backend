@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_embedding_model_name: str = "gemini-embedding-001"
     gemini_embedding_dimensions: int = Field(default=768, gt=0, le=2000)
+    gemini_extraction_model_name: str = "gemini-2.5-flash"
+    max_details_input_chars: int = Field(default=24_000, gt=0, le=100_000)
     max_embedding_input_chars: int = Field(default=8_000, gt=0, le=50_000)
     embedding_cache_max_size: int = Field(default=512, ge=0)
     embedding_timeout_seconds: float = Field(default=8.0, gt=0.0, le=120.0)
