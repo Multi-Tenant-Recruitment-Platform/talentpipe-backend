@@ -12,9 +12,9 @@ import com.talentpipe.candidate.dto.CandidateRegisterRequest;
 import com.talentpipe.candidate.entity.Candidate;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.common.exception.DuplicateResourceException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,8 +31,12 @@ class CandidateServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
-    @InjectMocks
     private CandidateService candidateService;
+
+    @BeforeEach
+    void setUp() {
+        candidateService = new CandidateService(candidateRepository, verificationService, passwordEncoder);
+    }
 
     @Test
     void register_success_savesCandidateAndIssuesVerification() {
@@ -71,6 +75,6 @@ class CandidateServiceTest {
 
         assertThatThrownBy(() -> candidateService.register(request))
                 .isInstanceOf(DuplicateResourceException.class)
-                .hasMessageContaining("already registered");
+                .hasMessageContaining("cannot be used");
     }
 }

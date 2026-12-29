@@ -3,8 +3,14 @@ package com.talentpipe.candidate.validator;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.talentpipe.common.exception.InvalidUploadException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
+import com.talentpipe.common.exception.UploadLimitExceededException;
 import com.talentpipe.common.storage.StorageProperties;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,9 +29,9 @@ class CandidatePhotoValidatorTest {
     }
 
     @Test
-    void acceptsValidImageFormats() {
-        byte[] pngBytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
-        byte[] jpegBytes = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
+    void acceptsValidImageFormats() throws IOException {
+        byte[] pngBytes = tinyImage("png");
+        byte[] jpegBytes = tinyImage("jpg");
         byte[] webpBytes = {0x52, 0x49, 0x46, 0x46, 0x20, 0, 0, 0, 0x57, 0x45, 0x42, 0x50};
 
         assertThatCode(() -> validator.validate(new MockMultipartFile("photo", "avatar.png", "image/png", pngBytes)))
@@ -34,6 +40,13 @@ class CandidatePhotoValidatorTest {
                 .doesNotThrowAnyException();
         assertThatCode(() -> validator.validate(new MockMultipartFile("photo", "avatar.webp", "image/webp", webpBytes)))
                 .doesNotThrowAnyException();
+    }
+
+    private static byte[] tinyImage(String format) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, format, out);
+        return out.toByteArray();
     }
 
     @Test
@@ -45,7 +58,7 @@ class CandidatePhotoValidatorTest {
                 new byte[0]);
 
         assertThatThrownBy(() -> validator.validate(emptyFile))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidUploadException.class)
                 .hasMessageContaining("Photo file is empty");
     }
 
@@ -62,7 +75,7 @@ class CandidatePhotoValidatorTest {
                 bigData);
 
         assertThatThrownBy(() -> validator.validate(oversized))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(UploadLimitExceededException.class)
                 .hasMessageContaining("exceeds the maximum limit");
     }
 
@@ -120,6 +133,6 @@ class CandidatePhotoValidatorTest {
 
         assertThatThrownBy(() -> validator.validate(file))
                 .isInstanceOf(UnsupportedMediaException.class)
-                .hasMessageContaining("does not match a valid " + expectedFormat + " image format");
+                .hasMessageContaining("Unsupported image format");
     }
 }

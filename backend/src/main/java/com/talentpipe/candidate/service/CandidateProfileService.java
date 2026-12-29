@@ -10,6 +10,13 @@ import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.validator.CandidateNicValidator;
 import com.talentpipe.candidate.validator.CandidatePhotoValidator;
 import com.talentpipe.common.exception.AccountNotVerifiedException;
+import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.ErrorCode;
+import com.talentpipe.common.storage.CanonicalMediaType;
+import com.talentpipe.common.storage.StorageCleanupRequestedEvent;
+import com.talentpipe.common.util.RasterImageInspector;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import com.talentpipe.common.exception.DuplicateResourceException;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
@@ -42,6 +49,25 @@ public class CandidateProfileService {
     private final FileStorageService storageService;
     private final TalentPoolAuditService auditService;
     private final HtmlSanitizer htmlSanitizer;
+    private final ApplicationEventPublisher eventPublisher;
+    private final RasterImageInspector imageInspector = new RasterImageInspector();
+
+    @Autowired
+    public CandidateProfileService(CandidateRepository candidateRepository,
+                                   CandidateCvService cvService,
+                                   CandidatePhotoValidator photoValidator,
+                                   FileStorageService storageService,
+                                   TalentPoolAuditService auditService,
+                                   HtmlSanitizer htmlSanitizer,
+                                   ApplicationEventPublisher eventPublisher) {
+        this.candidateRepository = candidateRepository;
+        this.cvService = cvService;
+        this.photoValidator = photoValidator;
+        this.storageService = storageService;
+        this.auditService = auditService;
+        this.htmlSanitizer = htmlSanitizer;
+        this.eventPublisher = eventPublisher;
+    }
 
     public CandidateProfileService(CandidateRepository candidateRepository,
                                    CandidateCvService cvService,
@@ -49,12 +75,8 @@ public class CandidateProfileService {
                                    FileStorageService storageService,
                                    TalentPoolAuditService auditService,
                                    HtmlSanitizer htmlSanitizer) {
-        this.candidateRepository = candidateRepository;
-        this.cvService = cvService;
-        this.photoValidator = photoValidator;
-        this.storageService = storageService;
-        this.auditService = auditService;
-        this.htmlSanitizer = htmlSanitizer;
+        this(candidateRepository, cvService, photoValidator, storageService,
+                auditService, htmlSanitizer, null);
     }
 
     /**
@@ -139,14 +161,18 @@ public class CandidateProfileService {
     }
 
     private String normalizeEmail(String email, Candidate candidate) {
+        // Zero-break bridge: omitting email or resending the unchanged current email is a no-op;
+        // changing email requires the dedicated password-verified email-change flow.
         if (email == null || email.isBlank()) {
-            throw new InvalidRequestException("Email cannot be blank.");
+            return candidate.getEmail();
         }
         String normalized = email.trim().toLowerCase(Locale.ROOT);
-        if (!normalized.equals(candidate.getEmail()) && candidateRepository.existsByEmail(normalized)) {
-            throw new DuplicateResourceException("Email '" + normalized + "' is already in use by another candidate.");
+        if (!normalized.equals(candidate.getEmail())) {
+            throw new BusinessRuleException(
+                    ErrorCode.EMAIL_CHANGE_REQUIRES_VERIFICATION,
+                    "Changing your email requires password confirmation and inbox verification.");
         }
-        return normalized;
+        return candidate.getEmail();
     }
 
     private String normalizeAndValidateNic(String nic) {
@@ -167,9 +193,10 @@ public class CandidateProfileService {
     private void handlePhotoUpdate(Candidate candidate, MultipartFile photo, Boolean removePhoto) {
         if (Boolean.TRUE.equals(removePhoto)) {
             if (candidate.getPhotoUrl() != null) {
-                storageService.delete(candidate.getPhotoUrl());
+                String oldPhotoUrl = candidate.getPhotoUrl();
                 candidate.setPhotoUrl(null);
-                log.info("Deleted profile photo for candidate {}", candidate.getId());
+                scheduleCleanup(oldPhotoUrl, null);
+                log.info("Scheduled profile photo deletion for candidate {}", candidate.getId());
             }
             return;
         }
@@ -179,22 +206,32 @@ public class CandidateProfileService {
             String oldPhotoUrl = candidate.getPhotoUrl();
 
             try {
+                byte[] rawBytes = photo.getBytes();
+                CanonicalMediaType mediaType = imageInspector.inspect(rawBytes, photo.getOriginalFilename());
+                byte[] sanitized = imageInspector.stripMetadata(rawBytes, mediaType);
                 String photoUrl = storageService.store(
                         "candidate",
                         candidate.getId(),
                         PHOTO_CATEGORY,
-                        photo.getOriginalFilename(),
-                        photo.getBytes(),
-                        photo.getContentType());
+                        "photo" + mediaType.extension(),
+                        sanitized,
+                        mediaType.mimeType());
                 candidate.setPhotoUrl(photoUrl);
+                scheduleCleanup(oldPhotoUrl, photoUrl);
                 log.info("Stored new profile photo for candidate {}", candidate.getId());
-
-                if (oldPhotoUrl != null) {
-                    storageService.delete(oldPhotoUrl);
-                }
             } catch (IOException e) {
                 throw new IllegalStateException("Failed to read photo data", e);
             }
+        }
+    }
+
+    private void scheduleCleanup(String previousUrl, String newUrl) {
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new StorageCleanupRequestedEvent(previousUrl, newUrl));
+            return;
+        }
+        if (previousUrl != null && !previousUrl.isBlank()) {
+            storageService.delete(previousUrl);
         }
     }
 

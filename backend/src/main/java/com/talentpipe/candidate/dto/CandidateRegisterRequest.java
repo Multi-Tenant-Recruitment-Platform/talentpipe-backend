@@ -1,6 +1,7 @@
 package com.talentpipe.candidate.dto;
 
 import com.talentpipe.candidate.validator.ValidNic;
+import com.talentpipe.common.util.MaxUtf8Bytes;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -32,6 +33,7 @@ public record CandidateRegisterRequest(
 
         @NotBlank(message = "Choose a password.")
         @Size(min = 8, max = 72, message = "Use a password of 8 to 72 characters.")
+        @MaxUtf8Bytes(value = 72, message = "Password must not exceed 72 bytes.")
         String password
 ) {
 }

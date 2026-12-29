@@ -17,14 +17,19 @@ import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.validator.CandidatePhotoValidator;
 import com.talentpipe.common.exception.AccountNotVerifiedException;
-import com.talentpipe.common.exception.DuplicateResourceException;
+import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.ErrorCode;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.common.storage.FileStorageService;
 import com.talentpipe.common.util.HtmlSanitizer;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Optional;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -116,18 +121,37 @@ class CandidateProfileServiceTest {
                 .hasMessageContaining("Candidate profile not found");
     }
 
+    private static byte[] tinyImage(String format) {
+        try {
+            BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(image, format, out);
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    private static byte[] pngBytes() {
+        return tinyImage("png");
+    }
+
+    private static byte[] jpegBytes() {
+        return tinyImage("jpg");
+    }
+
     @Test
-    void updateProfileRejectsDuplicateEmail() {
+    void updateProfileRejectsEmailChangeWithoutVerification() {
         when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
         when(htmlSanitizer.sanitize("Kasun Perera")).thenReturn("Kasun Perera");
-        when(candidateRepository.existsByEmail("other@example.com")).thenReturn(true);
 
         UpdateCandidateProfileRequest request = createValidRequest();
         request.setEmail("other@example.com");
 
         assertThatThrownBy(() -> profileService.updateProfile(candidateId, request))
-                .isInstanceOf(DuplicateResourceException.class)
-                .hasMessageContaining("already in use");
+                .isInstanceOf(BusinessRuleException.class)
+                .satisfies(ex -> assertThat(((BusinessRuleException) ex).getCode())
+                        .isEqualTo(ErrorCode.EMAIL_CHANGE_REQUIRES_VERIFICATION));
     }
 
     @ParameterizedTest
@@ -170,11 +194,11 @@ class CandidateProfileServiceTest {
         when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
         when(htmlSanitizer.sanitize("Kasun Perera")).thenReturn("Kasun Perera");
 
-        MockMultipartFile photo = new MockMultipartFile("photo", "avatar.png", "image/png", new byte[]{1, 2, 3});
+        MockMultipartFile photo = new MockMultipartFile("photo", "avatar.png", "image/png", pngBytes());
         UpdateCandidateProfileRequest request = createValidRequest();
         request.setPhoto(photo);
 
-        when(storageService.store(eq("candidate"), eq(candidateId), eq("photos"), eq("avatar.png"), any(), any()))
+        when(storageService.store(eq("candidate"), eq(candidateId), eq("photos"), eq("photo.png"), any(), eq("image/png")))
                 .thenReturn("/api/v1/public/media/candidate/" + candidateId + "/photos/avatar.png");
 
         profileService.updateProfile(candidateId, request);
@@ -244,17 +268,16 @@ class CandidateProfileServiceTest {
     }
 
     @Test
-    void updateProfileRejectsBlankEmail() {
+    void updateProfileWithBlankEmailKeepsExistingEmail() {
         when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
         when(htmlSanitizer.sanitize("Kasun Perera")).thenReturn("Kasun Perera");
 
-        UpdateCandidateProfileRequest request = new UpdateCandidateProfileRequest();
-        request.setFullName("Kasun Perera");
+        UpdateCandidateProfileRequest request = createValidRequest();
         request.setEmail("   ");
 
-        assertThatThrownBy(() -> profileService.updateProfile(candidateId, request))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Email cannot be blank");
+        MyCandidateProfileResponse response = profileService.updateProfile(candidateId, request);
+
+        assertThat(response.email()).isEqualTo("kasun@example.com");
     }
 
     @Test
@@ -339,11 +362,11 @@ class CandidateProfileServiceTest {
         when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
         when(htmlSanitizer.sanitize("Kasun Perera")).thenReturn("Kasun Perera");
 
-        MockMultipartFile newPhoto = new MockMultipartFile("photo", "new.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        MockMultipartFile newPhoto = new MockMultipartFile("photo", "new.jpg", "image/jpeg", jpegBytes());
         UpdateCandidateProfileRequest request = createValidRequest();
         request.setPhoto(newPhoto);
 
-        when(storageService.store(eq("candidate"), eq(candidateId), eq("photos"), eq("new.jpg"), any(), any()))
+        when(storageService.store(eq("candidate"), eq(candidateId), eq("photos"), eq("photo.jpg"), any(), eq("image/jpeg")))
                 .thenReturn("/api/v1/public/media/candidate/" + candidateId + "/photos/new.jpg");
 
         profileService.updateProfile(candidateId, request);
@@ -359,7 +382,6 @@ class CandidateProfileServiceTest {
 
         MultipartFile mockPhoto = mock(MultipartFile.class);
         when(mockPhoto.isEmpty()).thenReturn(false);
-        when(mockPhoto.getOriginalFilename()).thenReturn("avatar.png");
         when(mockPhoto.getBytes()).thenThrow(new IOException("File read error"));
 
         UpdateCandidateProfileRequest request = createValidRequest();
@@ -432,7 +454,7 @@ class CandidateProfileServiceTest {
         when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
         when(htmlSanitizer.sanitize("Kasun Perera")).thenReturn("Kasun Perera");
 
-        MockMultipartFile newPhoto = new MockMultipartFile("photo", "new.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        MockMultipartFile newPhoto = new MockMultipartFile("photo", "new.jpg", "image/jpeg", jpegBytes());
         UpdateCandidateProfileRequest request = createValidRequest();
         request.setPhoto(newPhoto);
 

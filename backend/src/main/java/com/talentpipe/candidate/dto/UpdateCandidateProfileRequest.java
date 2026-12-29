@@ -3,6 +3,7 @@ package com.talentpipe.candidate.dto;
 import com.talentpipe.candidate.validator.ValidNic;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -11,16 +12,19 @@ import org.springframework.web.multipart.MultipartFile;
 public class UpdateCandidateProfileRequest {
 
     @NotBlank(message = "Full name is required")
+    @Size(max = 200, message = "Full name must be at most 200 characters")
     private String fullName;
 
-    @NotBlank(message = "Email is required")
     @Email(message = "Please enter a valid email address")
+    @Size(max = 255, message = "Email must be at most 255 characters")
     private String email;
 
     @NotBlank(message = "Identity card number is required")
+    @Size(max = 20, message = "Identity card number must be at most 20 characters")
     @ValidNic
     private String identityCardNumber;
 
+    @Size(max = 20, message = "Phone number must be at most 20 characters")
     private String phone;
 
     private boolean addToTalentPool;

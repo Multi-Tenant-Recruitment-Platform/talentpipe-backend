@@ -1,18 +1,17 @@
 package com.talentpipe.candidate.validator;
 
-import com.talentpipe.common.exception.UnsupportedMediaException;
 import com.talentpipe.common.storage.StorageProperties;
 import com.talentpipe.common.util.AbstractFileValidator;
+import com.talentpipe.common.util.DocxArchiveInspector;
+import com.talentpipe.common.util.PdfDocumentInspector;
 import java.util.Locale;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Validates candidate CV / resume uploads.
- *
- * <p>Allowed formats: PDF, DOCX. Limit: 5 MB.</p>
- * <p>Enforces magic-byte header inspection to prevent renamed malicious payloads.</p>
+ * Validates candidate CV uploads (PDF, DOCX; max 5 MB) using deep binary
+ * content inspection (active PDF markers, OOXML structure, streamed ZIP limits).
  */
 @Component
 public class CandidateCvValidator extends AbstractFileValidator {
@@ -22,13 +21,7 @@ public class CandidateCvValidator extends AbstractFileValidator {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     );
 
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
-            ".pdf",
-            ".docx"
-    );
-
-    private static final byte[] PDF_MAGIC_BYTES = {0x25, 0x50, 0x44, 0x46}; // "%PDF"
-    private static final byte[] ZIP_MAGIC_BYTES = {0x50, 0x4B};             // "PK" for DOCX
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".pdf", ".docx");
 
     private final StorageProperties storageProperties;
 
@@ -62,15 +55,12 @@ public class CandidateCvValidator extends AbstractFileValidator {
         if (filename == null) {
             return;
         }
-
-        String lower = filename.toLowerCase(Locale.ROOT);
-        byte[] header = readHeaderBytes(file, 8);
-        if (lower.endsWith(".pdf") && !matchesPrefix(header, PDF_MAGIC_BYTES)) {
-            throw new UnsupportedMediaException("The uploaded file does not match a valid PDF format.");
-        }
-        if (lower.endsWith(".docx") && !matchesPrefix(header, ZIP_MAGIC_BYTES)) {
-            throw new UnsupportedMediaException("The uploaded file does not match a valid DOCX format.");
+        String lower = filename.trim().toLowerCase(Locale.ROOT);
+        byte[] content = readAllBytes(file);
+        if (lower.endsWith(".pdf")) {
+            PdfDocumentInspector.verify(content);
+        } else if (lower.endsWith(".docx")) {
+            DocxArchiveInspector.verify(content);
         }
     }
-
 }

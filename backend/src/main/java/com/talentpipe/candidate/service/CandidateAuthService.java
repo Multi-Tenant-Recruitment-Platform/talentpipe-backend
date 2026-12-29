@@ -5,8 +5,9 @@ import com.talentpipe.candidate.dto.CandidateCredentialCheck;
 import com.talentpipe.candidate.dto.CandidateProfile;
 import com.talentpipe.candidate.entity.Candidate;
 import com.talentpipe.candidate.repository.CandidateRepository;
-import com.talentpipe.common.exception.AccountLockedException;
 import com.talentpipe.common.exception.AccountNotVerifiedException;
+import com.talentpipe.security.TimingEqualizer;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
@@ -34,15 +35,26 @@ public class CandidateAuthService {
     private final CandidateVerificationService verificationService;
     private final CandidateLoginAttemptService loginAttempts;
     private final PasswordEncoder passwordEncoder;
+    private final TimingEqualizer timingEqualizer;
+
+    @Autowired
+    public CandidateAuthService(CandidateRepository candidateRepository,
+                                CandidateVerificationService verificationService,
+                                CandidateLoginAttemptService loginAttempts,
+                                PasswordEncoder passwordEncoder,
+                                TimingEqualizer timingEqualizer) {
+        this.candidateRepository = candidateRepository;
+        this.verificationService = verificationService;
+        this.loginAttempts = loginAttempts;
+        this.passwordEncoder = passwordEncoder;
+        this.timingEqualizer = timingEqualizer;
+    }
 
     public CandidateAuthService(CandidateRepository candidateRepository,
                                 CandidateVerificationService verificationService,
                                 CandidateLoginAttemptService loginAttempts,
                                 PasswordEncoder passwordEncoder) {
-        this.candidateRepository = candidateRepository;
-        this.verificationService = verificationService;
-        this.loginAttempts = loginAttempts;
-        this.passwordEncoder = passwordEncoder;
+        this(candidateRepository, verificationService, loginAttempts, passwordEncoder, null);
     }
 
     /**
@@ -58,22 +70,18 @@ public class CandidateAuthService {
     public Optional<CandidateProfile> authenticate(String email, String rawPassword) {
         Optional<Candidate> candidateOpt = candidateRepository.findByEmail(normalizeEmail(email));
         if (candidateOpt.isEmpty()) {
+            equalizeTiming(rawPassword);
             return Optional.empty();
         }
 
         Candidate candidate = candidateOpt.get();
         Instant now = Instant.now();
-
-        // Lock is checked before the password: a locked account must stay
-        // locked even for the correct password, or the lock means nothing.
         if (candidate.isLocked(now)) {
-            throw new AccountLockedException(candidate.getLockedUntil(), now);
+            equalizeTiming(rawPassword);
+            return Optional.empty();
         }
 
         if (!passwordEncoder.matches(rawPassword, candidate.getPasswordHash())) {
-            // Own transaction: the outer login transaction rolls back when it
-            // reports "invalid credentials", which would otherwise discard this
-            // increment and defeat the lock.
             loginAttempts.recordFailure(candidate.getId());
             return Optional.empty();
         }
@@ -134,9 +142,15 @@ public class CandidateAuthService {
         Candidate candidate = candidateOpt.get();
         Instant now = Instant.now();
         if (candidate.isLocked(now)) {
-            throw new AccountLockedException(candidate.getLockedUntil(), now);
+            return Optional.empty();
         }
         return admit(candidate);
+    }
+
+    private void equalizeTiming(String rawPassword) {
+        if (timingEqualizer != null) {
+            timingEqualizer.equalize(rawPassword);
+        }
     }
 
     /** Profile lookup by id — used for token refresh and {@code /auth/me}. */

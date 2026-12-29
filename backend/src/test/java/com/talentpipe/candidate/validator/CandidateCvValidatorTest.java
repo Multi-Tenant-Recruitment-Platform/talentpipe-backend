@@ -3,9 +3,15 @@ package com.talentpipe.candidate.validator;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.talentpipe.common.exception.InvalidUploadException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
+import com.talentpipe.common.exception.UploadLimitExceededException;
 import com.talentpipe.common.storage.StorageProperties;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,9 +31,18 @@ class CandidateCvValidatorTest {
     }
 
     @Test
-    void acceptsValidCvFormats() {
+    void acceptsValidCvFormats() throws IOException {
         byte[] pdfBytes = {0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34}; // "%PDF-1.4"
-        byte[] docxBytes = {0x50, 0x4B, 0x03, 0x04, 0x00, 0x00}; // "PK\x03\x04"
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("[Content_Types].xml"));
+            zip.write("<Types/>".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("word/document.xml"));
+            zip.write("<w:document/>".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        byte[] docxBytes = out.toByteArray();
 
         assertThatCode(() -> validator.validate(new MockMultipartFile(
                 "cv", "resume.pdf", "application/pdf", pdfBytes))).doesNotThrowAnyException();
@@ -44,7 +59,7 @@ class CandidateCvValidatorTest {
                 new byte[0]);
 
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidUploadException.class)
                 .hasMessageContaining("CV file is empty");
     }
 
@@ -61,7 +76,7 @@ class CandidateCvValidatorTest {
                 bigData);
 
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(UploadLimitExceededException.class)
                 .hasMessageContaining("exceeds the maximum limit");
     }
 
@@ -89,11 +104,16 @@ class CandidateCvValidatorTest {
             public java.io.InputStream getInputStream() throws IOException {
                 throw new IOException("Stream error");
             }
+
+            @Override
+            public byte[] getBytes() throws IOException {
+                throw new IOException("Stream error");
+            }
         };
 
         assertThatThrownBy(() -> validator.validate(faultyFile))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Could not read CV file header");
+                .isInstanceOf(InvalidUploadException.class)
+                .hasMessageContaining("Could not read CV file content");
     }
 
     @Test

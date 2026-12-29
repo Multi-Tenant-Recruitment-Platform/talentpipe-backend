@@ -135,7 +135,7 @@ class CandidateAuthServiceTest {
         ReflectionTestUtils.setField(candidate, "lockedUntil", Instant.now().plus(Duration.ofMinutes(5)));
         UUID candidateId = candidate.getId();
 
-        assertThatThrownBy(() -> service.completeSignIn(candidateId)).isInstanceOf(AccountLockedException.class);
+        assertThat(service.completeSignIn(candidateId)).isEmpty();
         verify(loginAttempts, never()).recordSuccess(any());
     }
 
