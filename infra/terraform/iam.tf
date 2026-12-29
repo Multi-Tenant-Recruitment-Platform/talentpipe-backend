@@ -42,11 +42,13 @@ data "aws_iam_policy_document" "task_execution_secrets" {
   statement {
     sid     = "ReadTheTasksSecrets"
     actions = ["secretsmanager:GetSecretValue"]
-    resources = [
-      aws_secretsmanager_secret.db_password.arn,
-      aws_secretsmanager_secret.jwt.arn,
-      aws_secretsmanager_secret.resend_api_key.arn,
-    ]
+    resources = concat(
+      [
+        aws_secretsmanager_secret.db_password.arn,
+        aws_secretsmanager_secret.jwt.arn,
+      ],
+      var.email_enabled ? [aws_secretsmanager_secret.resend_api_key.arn] : [],
+    )
   }
 }
 

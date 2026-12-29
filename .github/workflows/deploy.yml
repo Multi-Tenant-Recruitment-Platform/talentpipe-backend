@@ -48,7 +48,26 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+
+      # Prevent workflow_dispatch from deploying unreviewed feature branches bypassing master protection.
+      - name: Verify ref is on master
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_REF" ]; then
+            if ! printf '%s' "$INPUT_REF" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+              echo "::error::Invalid ref format: $INPUT_REF"
+              exit 1
+            fi
+            git fetch --no-tags origin master:refs/remotes/origin/master
+            if ! git merge-base --is-ancestor HEAD origin/master; then
+              echo "::error::Ref '$INPUT_REF' is not contained in origin/master."
+              exit 1
+            fi
+          fi
 
       # Pin a branch name to a commit so the deploy job ships what was tested.
       - name: Resolve the commit

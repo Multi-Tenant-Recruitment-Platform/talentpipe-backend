@@ -16,6 +16,15 @@ resource "aws_ecs_cluster" "main" {
     name  = "containerInsights"
     value = var.container_insights ? "enabled" : "disabled"
   }
+
+  configuration {
+    execute_command_configuration {
+      logging = "OVERRIDE"
+      log_configuration {
+        cloud_watch_log_group_name = aws_cloudwatch_log_group.backend.name
+      }
+    }
+  }
 }
 
 #trivy:ignore:AVD-AWS-0017 -- encrypted at rest by CloudWatch Logs; a customer key adds cost, not protection, here
@@ -65,6 +74,8 @@ resource "aws_ecs_task_definition" "backend" {
         { name = "DB_USERNAME", value = aws_db_instance.main.username },
         # Never rewrite a migration's checksum in production.
         { name = "FLYWAY_REPAIR", value = "false" },
+        # Disable remote AI embeddings until ai-service is deployed privately on ECS.
+        { name = "AI_EMBEDDING_MODE", value = "off" },
         { name = "FRONTEND_BASE_URL", value = local.public_url },
         { name = "CORS_ALLOWED_ORIGINS", value = join(",", local.site_origins) },
         { name = "MAIL_FROM", value = var.mail_from },

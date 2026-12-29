@@ -8,8 +8,17 @@
 .env.*
 !.env.example
 *.pem
+*.key
+*.crt
+*.pfx
 *.p12
 *.jks
+*.keystore
+id_rsa*
+uploads/
+override.tf
+override.tf.json
+*_override.tf
 
 ### Java / Maven ###
 backend/target/

@@ -19,6 +19,12 @@ resource "aws_db_parameter_group" "main" {
     name  = "log_min_duration_statement"
     value = "1000"
   }
+
+  # Never record prepared-query bind values (emails, tokens, PII) in slow-query logs.
+  parameter {
+    name  = "log_parameter_max_length"
+    value = "0"
+  }
 }
 
 # PostgreSQL 15, as everywhere else (docker-compose, Testcontainers). pgvector

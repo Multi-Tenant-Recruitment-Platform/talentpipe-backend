@@ -25,7 +25,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-talentpipe}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-talentpipe}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - talentpipe_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -47,7 +47,8 @@ services:
       DB_USERNAME: ${POSTGRES_USER:-talentpipe}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-talentpipe}
       SERVER_PORT: 8080
-      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-at-least-32-bytes-long-change-me}
+      FLYWAY_REPAIR: ${FLYWAY_REPAIR:-true}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in infra/.env (at least 32 bytes)}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
       JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
@@ -70,8 +71,9 @@ services:
       # Python AI sidecar (CV extraction & LLM candidate screening).
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8000}
       AI_SERVICE_TIMEOUT: ${AI_SERVICE_TIMEOUT:-30}
+      AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:?Set AI_SERVICE_API_KEY in infra/.env}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - talentpipe_uploads:/app/uploads
     depends_on:
@@ -88,14 +90,22 @@ services:
     restart: unless-stopped
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      INTERNAL_API_KEY: ${AI_SERVICE_API_KEY:?Set AI_SERVICE_API_KEY in infra/.env}
       GEMINI_EMBEDDING_MODEL_NAME: ${GEMINI_EMBEDDING_MODEL_NAME:-gemini-embedding-001}
       GEMINI_EMBEDDING_DIMENSIONS: ${GEMINI_EMBEDDING_DIMENSIONS:-768}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-25.0}
       MAX_CV_UPLOAD_BYTES: ${MAX_CV_UPLOAD_BYTES:-5242880}
       MAX_DOCX_UNCOMPRESSED_BYTES: ${MAX_DOCX_UNCOMPRESSED_BYTES:-26214400}
       LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "${AI_SERVICE_PORT:-8000}:8000"
+      - "127.0.0.1:${AI_SERVICE_PORT:-8000}:8000"
 
   frontend:
     # The SPA in its production image (nginx, non-root), proxying /api to the
@@ -114,7 +124,7 @@ services:
     ports:
       # 5173 matches the backend's FRONTEND_BASE_URL default, so links in
       # emails (console mode: in the backend log) open this container.
-      - "${FRONTEND_PORT:-5173}:8080"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:8080"
     depends_on:
       backend:
         condition: service_healthy
@@ -130,7 +140,7 @@ services:
       # Avoids the vm.max_map_count bootstrap check failing on some hosts.
       SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     volumes:
       - sonarqube_data:/opt/sonarqube/data
       - sonarqube_extensions:/opt/sonarqube/extensions

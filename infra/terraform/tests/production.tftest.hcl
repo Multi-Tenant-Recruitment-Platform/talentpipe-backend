@@ -156,6 +156,7 @@ run "defaults" {
         ["FORWARD_HEADERS_STRATEGY", "native"],
         ["CLIENT_IP_HEADER", "X-Viewer-Ip"],
         ["FLYWAY_REPAIR", "false"],
+        ["AI_EMBEDDING_MODE", "off"],
         ["STORAGE_PROVIDER", "s3"],
         ["FRONTEND_BASE_URL", "https://d111111abcdef8.cloudfront.net"],
         ["AWS_CDN_BASE_URL", "https://d111111abcdef8.cloudfront.net/media"],

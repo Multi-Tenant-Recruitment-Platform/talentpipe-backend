@@ -8,3 +8,10 @@ uploads/
 *.log
 .env
 .env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.tfvars
+*.tfstate*
+backend.hcl
