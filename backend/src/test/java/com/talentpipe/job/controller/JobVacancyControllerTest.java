@@ -84,8 +84,8 @@ class JobVacancyControllerTest {
     private static final UUID USER = UUID.randomUUID();
     private static final UUID VACANCY = UUID.randomUUID();
 
-    /** The caller as an Owner or Recruiter sees them: every vacancy in the company. */
-    private static final VacancyViewer SEES_ALL = new VacancyViewer(TENANT, USER, true);
+    /** The caller as an Owner or Recruiter sees them: every vacancy in the company, with publish rights. */
+    private static final VacancyViewer SEES_ALL = new VacancyViewer(TENANT, USER, true, true);
 
     /** The caller as an Interviewer sees them: only the vacancies they work on. */
     private static final VacancyViewer WORKS_ON_IT = new VacancyViewer(TENANT, USER, false);

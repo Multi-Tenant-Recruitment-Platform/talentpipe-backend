@@ -11,12 +11,12 @@ final class AiRestTemplates {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 
     private AiRestTemplates() {
-        // utility
     }
 
     static RestTemplate build(AiServiceProperties properties, RestTemplateBuilder builder) {
         return builder
                 .rootUri(properties.baseUrl())
+                .additionalInterceptors(new InternalApiKeyInterceptor(properties.apiKey()))
                 // Uvicorn (h11) rejects HTTP/2 h2c upgrade headers with HTTP 400.
                 .requestFactory(() -> http11RequestFactory(properties.timeoutSeconds()))
                 .build();

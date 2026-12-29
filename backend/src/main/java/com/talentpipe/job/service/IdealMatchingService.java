@@ -1,6 +1,7 @@
 package com.talentpipe.job.service;
 
 import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.util.HtmlSanitizer;
 import com.talentpipe.job.dto.IdealMatchingRequest;
 import com.talentpipe.job.dto.IdealMatchingResponse;
 import com.talentpipe.job.dto.MatchingCriterionRequest;
@@ -342,8 +343,14 @@ public class IdealMatchingService {
         return List.copyOf(kept);
     }
 
+    private static final HtmlSanitizer HTML_SANITIZER = new HtmlSanitizer();
+
     private static String clean(String value) {
-        return value == null ? "" : value.trim().replaceAll("\\s+", " ");
+        if (value == null) {
+            return "";
+        }
+        String sanitized = HTML_SANITIZER.sanitize(value);
+        return sanitized == null ? "" : sanitized.trim().replaceAll("\\s+", " ");
     }
 
     private static String joinNames(List<String> names) {

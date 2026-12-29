@@ -58,6 +58,10 @@ public class RestEmbeddingClient implements EmbeddingClient {
 
     private EmbeddingResult toEmbeddingResult(EmbeddingResponsePayload response) {
         try {
+            String expectedModel = embeddingProperties.model();
+            if (response.modelVersion() == null || !expectedModel.equals(response.modelVersion())) {
+                throw new EmbeddingUnavailableException("AI embedding service returned unexpected model version");
+            }
             EmbeddingVector vector = EmbeddingVector.of(response.embedding(), embeddingProperties.dimensions());
             return new EmbeddingResult(vector, response.modelVersion());
         } catch (IllegalArgumentException | NullPointerException ex) {

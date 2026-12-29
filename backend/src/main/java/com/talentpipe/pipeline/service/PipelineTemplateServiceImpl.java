@@ -1,6 +1,8 @@
 package com.talentpipe.pipeline.service;
 
 import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.ConcurrentUpdateException;
+import com.talentpipe.common.util.LikePatternEscaper;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.pipeline.dto.PipelineStageRequest;
 import com.talentpipe.pipeline.dto.PipelineTemplateRequest;
@@ -77,6 +79,11 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
         PipelineTemplate template = findTemplateOrThrow(tenantId, id);
         if (template.isArchived()) {
             throw new BusinessRuleException("Cannot edit an archived pipeline template");
+        }
+        // Optional during Phase 1 Expand; enforced whenever the client sends version.
+        if (request.version() != null && !request.version().equals(template.getVersion())) {
+            throw new ConcurrentUpdateException(
+                    "Someone else updated this pipeline template. Reload to see the latest version.");
         }
         validator.validate(tenantId, id, request);
         applyTemplateUpdates(template, request);
@@ -192,10 +199,12 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
     private Page<PipelineTemplate> queryTemplates(
             UUID tenantId, String query, boolean includeArchived, Pageable pageable) {
         if (!query.isEmpty()) {
+            String bounded = query.length() > 120 ? query.substring(0, 120) : query;
+            String pattern = LikePatternEscaper.containsPattern(bounded.toLowerCase(java.util.Locale.ROOT));
             return includeArchived
-                    ? templateRepository.findByTenantIdAndNameContainingIgnoreCase(tenantId, query, pageable)
-                    : templateRepository.findByTenantIdAndStatusAndNameContainingIgnoreCase(
-                            tenantId, PipelineTemplateStatus.ACTIVE, query, pageable);
+                    ? templateRepository.searchByNameLike(tenantId, pattern, pageable)
+                    : templateRepository.searchByStatusAndNameLike(
+                            tenantId, PipelineTemplateStatus.ACTIVE, pattern, pageable);
         }
         return includeArchived
                 ? templateRepository.findByTenantId(tenantId, pageable)
@@ -203,16 +212,24 @@ public class PipelineTemplateServiceImpl implements PipelineTemplateService {
     }
 
     private String generateCopyName(UUID tenantId, String baseName) {
-        String candidate = baseName + " (Copy)";
+        String candidate = buildCopyCandidate(baseName, " (Copy)");
         if (!templateRepository.existsByTenantIdAndNameIgnoreCaseAndStatus(
                 tenantId, candidate, PipelineTemplateStatus.ACTIVE)) {
             return candidate;
         }
-        int index = 2;
-        while (templateRepository.existsByTenantIdAndNameIgnoreCaseAndStatus(
-                tenantId, baseName + " (Copy " + index + ")", PipelineTemplateStatus.ACTIVE)) {
-            index++;
+        for (int index = 2; index <= 100; index++) {
+            String indexed = buildCopyCandidate(baseName, " (Copy " + index + ")");
+            if (!templateRepository.existsByTenantIdAndNameIgnoreCaseAndStatus(
+                    tenantId, indexed, PipelineTemplateStatus.ACTIVE)) {
+                return indexed;
+            }
         }
-        return baseName + " (Copy " + index + ")";
+        throw new BusinessRuleException("Too many copies exist for this pipeline template.");
+    }
+
+    private static String buildCopyCandidate(String baseName, String suffix) {
+        int maxBase = 120 - suffix.length();
+        String trimmed = baseName.length() > maxBase ? baseName.substring(0, maxBase).stripTrailing() : baseName;
+        return trimmed + suffix;
     }
 }

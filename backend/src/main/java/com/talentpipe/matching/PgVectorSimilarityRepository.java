@@ -53,7 +53,7 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
                         AND a.tenant_id = je.tenant_id
                         AND a.cv_id = ce.cv_id
                   )
-                  OR (cv.is_active = true AND c.in_talent_pool = true)
+                  OR (cv.is_active = true AND c.in_talent_pool = true AND c.status = 'ACTIVE')
               )
             """;
 
@@ -74,6 +74,12 @@ public class PgVectorSimilarityRepository implements SimilarityQueryPort {
             WHERE je.job_id = :jobId
               AND je.tenant_id = :tenantId
               AND ce.cv_id = :cvId
+              AND EXISTS (
+                  SELECT 1 FROM applications a
+                  WHERE a.job_id = je.job_id
+                    AND a.tenant_id = je.tenant_id
+                    AND a.cv_id = ce.cv_id
+              )
             """;
 
     private final NamedParameterJdbcTemplate jdbc;

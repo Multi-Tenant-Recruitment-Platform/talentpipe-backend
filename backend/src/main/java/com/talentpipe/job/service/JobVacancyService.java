@@ -11,6 +11,7 @@ import com.talentpipe.job.dto.JobVacancyResponse;
 import com.talentpipe.job.dto.VacancyFeaturesRequest;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.entity.VacancyContent;
+import org.springframework.security.access.AccessDeniedException;
 import com.talentpipe.job.entity.VacancyStatus;
 import com.talentpipe.job.event.VacancyPublishedOrUpdatedEvent;
 import com.talentpipe.job.mapper.JobVacancyMapper;
@@ -236,6 +237,9 @@ public class JobVacancyService {
     @Transactional
     public JobVacancyResponse create(VacancyViewer viewer, JobVacancyRequest request) {
         UUID tenantId = viewer.tenantId();
+        if (request.status() == VacancyStatus.PUBLISHED && !viewer.canPublish()) {
+            throw new AccessDeniedException("Publishing a vacancy requires the jobs.publish permission.");
+        }
         shapeValidator.validateCreationShape(request);
         PipelineSnapshot pipeline = pipelineSnapshots.resolve(tenantId, PipelineSelection.of(request));
         memberValidator.validateMembers(tenantId, request.assignedRecruiterId(), request.hiringManagerId());

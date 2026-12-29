@@ -178,8 +178,17 @@ public class ApplicantReviewService {
                 application.getCurrentStageId(),
                 history(application, stageNames),
                 application.getCvId() == null ? null : cvs.findById(application.getCvId())
-                        .map(cv -> new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(), cv.getFileSizeBytes()))
+                        .map(cv -> new ApplicantReview.Cv(
+                                hidden ? safeBlindCvName(cv.getMimeType()) : cv.getFileName(),
+                                cv.getMimeType(),
+                                cv.getFileSizeBytes()))
                         .orElse(null));
+    }
+
+    private static String safeBlindCvName(String mimeType) {
+        return com.talentpipe.common.storage.CanonicalMediaType.fromMimeType(mimeType)
+                .map(type -> "applicant-cv" + type.extension())
+                .orElse("applicant-cv");
     }
 
     /** The application's stage history in time order, each line marked System, Automatic or Manual. */

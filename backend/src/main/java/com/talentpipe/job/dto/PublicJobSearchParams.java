@@ -9,8 +9,10 @@ import com.talentpipe.job.repository.BoardSort;
 import com.talentpipe.job.repository.PublicJobSearchCriteria;
 import com.talentpipe.tenant.dto.ProfileTaxonomy;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.List;
@@ -31,11 +33,17 @@ public class PublicJobSearchParams {
     /** Largest number of years a vacancy can ask for (the V12 column check). */
     static final int MAX_YEARS = 50;
 
+    @Size(max = 200, message = "Search query must be at most 200 characters.")
     private String q;
+    @Size(max = 120, message = "Category must be at most 120 characters.")
     private String category;
+    @Size(max = 120, message = "Location must be at most 120 characters.")
     private String location;
+    @Size(max = 120, message = "Industry must be at most 120 characters.")
     private String industry;
+    @Size(max = 10, message = "Too many employmentType filters.")
     private List<EmploymentType> employmentType;
+    @Size(max = 10, message = "Too many workplaceType filters.")
     private List<WorkplaceType> workplaceType;
 
     @Min(value = 0, message = "Experience can't be negative.")
@@ -48,14 +56,18 @@ public class PublicJobSearchParams {
 
     private boolean salaryOnly;
     private PayPeriod payPeriod;
+    @Size(max = 10, message = "Currency code must be at most 10 characters.")
     private String currency;
 
     @DecimalMin(value = "0", message = "A salary can't be negative.")
+    @Digits(integer = 12, fraction = 2, message = "Salary must have at most 12 integer digits and 2 decimals.")
     private BigDecimal salaryMin;
 
     @DecimalMin(value = "0", message = "A salary can't be negative.")
+    @Digits(integer = 12, fraction = 2, message = "Salary must have at most 12 integer digits and 2 decimals.")
     private BigDecimal salaryMax;
 
+    @Size(max = 20, message = "Sort must be at most 20 characters.")
     private String sort;
 
     /**

@@ -5,9 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Full details of a pipeline template, including its stages in order.
- */
+/** Full details of a pipeline template, including its stages and optimistic lock version. */
 public record PipelineTemplateResponse(
         UUID id,
         String name,
@@ -20,6 +18,7 @@ public record PipelineTemplateResponse(
         int stageCount,
         int interviewRoundCount,
         List<PipelineStageResponse> stages,
+        int version,
         Instant createdAt,
         Instant updatedAt,
         Instant archivedAt

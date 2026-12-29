@@ -36,9 +36,18 @@ public record PipelineTemplateRequest(
         Boolean blindModeEnabled,
 
         @NotEmpty(message = "Stages are required")
-        @Valid
-        List<PipelineStageRequest> stages
+        @Size(max = 30, message = "A pipeline template cannot have more than 30 stages")
+        List<@NotNull(message = "Stage entry is required") @Valid PipelineStageRequest> stages,
+
+        Integer version
 ) {
+    public PipelineTemplateRequest(String name, String description, Integer defaultAutoThreshold,
+                                   Integer defaultManualThreshold, Boolean idealMatchingEnabled,
+                                   Boolean blindModeEnabled, List<PipelineStageRequest> stages) {
+        this(name, description, defaultAutoThreshold, defaultManualThreshold,
+                idealMatchingEnabled, blindModeEnabled, stages, null);
+    }
+
     public PipelineTemplateRequest {
         if (idealMatchingEnabled == null) {
             idealMatchingEnabled = false;

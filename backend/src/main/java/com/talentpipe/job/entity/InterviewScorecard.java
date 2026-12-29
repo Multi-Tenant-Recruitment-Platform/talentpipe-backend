@@ -8,6 +8,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import jakarta.persistence.Version;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.Filter;
 import org.hibernate.annotations.UuidGenerator;
@@ -69,6 +70,10 @@ public class InterviewScorecard {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private int version;
+
     protected InterviewScorecard() {
         // for JPA
     }
@@ -115,5 +120,9 @@ public class InterviewScorecard {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public int getVersion() {
+        return version;
     }
 }

@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param mode       {@code remote} (default), {@code stub} (non-prod deterministic), or {@code off}
  * @param model      embedding model identifier expected when persisting and querying vectors
- * @param dimensions fixed pgvector column dimensionality matching Flyway migration V32
+ * @param dimensions fixed pgvector column dimensionality matching Flyway migration V34
  * @param backfill   when {@code true}, populates missing embeddings on application startup
  */
 @ConfigurationProperties(prefix = "talentpipe.ai.embedding")
@@ -24,7 +24,7 @@ public record EmbeddingProperties(String mode, String model, int dimensions, boo
         if (model == null || model.isBlank()) {
             model = DEFAULT_MODEL;
         }
-        if (dimensions <= 0) {
+        if (dimensions <= 0 || dimensions > 2000) {
             dimensions = DEFAULT_DIMENSIONS;
         }
     }

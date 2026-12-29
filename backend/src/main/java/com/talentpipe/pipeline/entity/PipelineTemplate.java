@@ -1,6 +1,8 @@
 package com.talentpipe.pipeline.entity;
 
 import com.talentpipe.common.entity.BaseEntity;
+import com.talentpipe.common.tenant.TenantFilters;
+import org.hibernate.annotations.Filter;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -21,6 +23,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "pipeline_templates")
+@Filter(name = TenantFilters.TENANT_FILTER, condition = "tenant_id = :tenantId")
 @SuppressWarnings("java:S2160") // Entity identity is defined solely by persistent ID in BaseEntity
 public class PipelineTemplate extends BaseEntity {
 

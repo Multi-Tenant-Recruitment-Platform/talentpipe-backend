@@ -95,8 +95,8 @@ class JobVacancyServiceTest {
     private static final UUID OTHER_TENANT = UUID.randomUUID();
     private static final UUID ACTOR = UUID.randomUUID();
 
-    /** An Owner or Recruiter: sees every vacancy in the company. */
-    private static final VacancyViewer VIEWER = new VacancyViewer(TENANT, ACTOR, true);
+    /** An Owner or Recruiter: sees every vacancy in the company and may publish. */
+    private static final VacancyViewer VIEWER = new VacancyViewer(TENANT, ACTOR, true, true);
 
     /** Someone whose role lacks jobs.view.all: sees only the vacancies they work on. */
     private static final VacancyViewer WORKER = new VacancyViewer(TENANT, ACTOR, false);
@@ -232,6 +232,17 @@ class JobVacancyServiceTest {
 
         assertThat(response.status()).isEqualTo(VacancyStatus.DRAFT);
         assertThat(response.title()).isEmpty();
+    }
+
+    @Test
+    void create_asPublished_withoutPublishPermission_isDenied() {
+        VacancyViewer cannotPublish = new VacancyViewer(TENANT, ACTOR, true, false);
+        JobVacancyRequest request = VacancyFixtures.complete().toRequest(VacancyStatus.PUBLISHED, null);
+
+        assertThatThrownBy(() -> service.create(cannotPublish, request))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("jobs.publish");
+        verify(repository, never()).save(any());
     }
 
     @Test

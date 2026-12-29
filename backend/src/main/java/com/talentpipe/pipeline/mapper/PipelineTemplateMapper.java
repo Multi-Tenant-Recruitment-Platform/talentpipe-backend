@@ -35,6 +35,7 @@ public class PipelineTemplateMapper {
                 template.getStages().size(),
                 template.getInterviewRoundCount(),
                 stageResponses,
+                template.getVersion(),
                 template.getCreatedAt(),
                 template.getUpdatedAt(),
                 template.getArchivedAt()

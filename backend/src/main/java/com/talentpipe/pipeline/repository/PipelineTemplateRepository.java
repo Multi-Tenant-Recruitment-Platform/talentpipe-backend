@@ -9,6 +9,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -31,6 +33,19 @@ public interface PipelineTemplateRepository extends JpaRepository<PipelineTempla
 
     Page<PipelineTemplate> findByTenantIdAndStatusAndNameContainingIgnoreCase(
             UUID tenantId, PipelineTemplateStatus status, String name, Pageable pageable);
+
+    @Query("SELECT t FROM PipelineTemplate t WHERE t.tenantId = :tenantId "
+            + "AND lower(t.name) LIKE :pattern ESCAPE '!'")
+    Page<PipelineTemplate> searchByNameLike(@Param("tenantId") UUID tenantId,
+                                            @Param("pattern") String pattern,
+                                            Pageable pageable);
+
+    @Query("SELECT t FROM PipelineTemplate t WHERE t.tenantId = :tenantId "
+            + "AND t.status = :status AND lower(t.name) LIKE :pattern ESCAPE '!'")
+    Page<PipelineTemplate> searchByStatusAndNameLike(@Param("tenantId") UUID tenantId,
+                                                     @Param("status") PipelineTemplateStatus status,
+                                                     @Param("pattern") String pattern,
+                                                     Pageable pageable);
 
     boolean existsByTenantIdAndNameIgnoreCaseAndStatus(UUID tenantId, String name, PipelineTemplateStatus status);
 

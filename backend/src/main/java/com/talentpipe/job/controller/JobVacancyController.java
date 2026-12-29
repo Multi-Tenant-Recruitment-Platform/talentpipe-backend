@@ -336,7 +336,10 @@ public class JobVacancyController {
     /** The caller, and whether their role lets them see every vacancy in the company. */
     private static VacancyViewer viewer(Authentication authentication) {
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
-        return new VacancyViewer(principal.tenantId(), principal.id(),
-                Authorities.has(authentication, Permission.JOBS_VIEW_ALL));
+        return new VacancyViewer(
+                principal.tenantId(),
+                principal.id(),
+                Authorities.has(authentication, Permission.JOBS_VIEW_ALL),
+                Authorities.has(authentication, Permission.JOBS_PUBLISH));
     }
 }

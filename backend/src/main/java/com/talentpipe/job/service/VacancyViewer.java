@@ -15,5 +15,9 @@ import java.util.UUID;
  *                          created, recruit for, manage, or are on the hiring
  *                          team of — and every other one answers 404.
  */
-public record VacancyViewer(UUID tenantId, UUID userId, boolean seesAllVacancies) {
+public record VacancyViewer(UUID tenantId, UUID userId, boolean seesAllVacancies, boolean canPublish) {
+
+    public VacancyViewer(UUID tenantId, UUID userId, boolean seesAllVacancies) {
+        this(tenantId, userId, seesAllVacancies, false);
+    }
 }

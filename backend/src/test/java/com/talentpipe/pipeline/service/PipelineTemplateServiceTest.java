@@ -219,8 +219,8 @@ class PipelineTemplateServiceTest {
     void list_withSearchQuery_filtersCorrectly() {
         PipelineTemplate entity = PipelineTemplateFixtures.createEntity(TENANT_ID);
         Pageable pageable = PageRequest.of(0, 20);
-        when(templateRepository.findByTenantIdAndStatusAndNameContainingIgnoreCase(
-                TENANT_ID, PipelineTemplateStatus.ACTIVE, "engineer", pageable))
+        when(templateRepository.searchByStatusAndNameLike(
+                TENANT_ID, PipelineTemplateStatus.ACTIVE, "%engineer%", pageable))
                 .thenReturn(new PageImpl<>(List.of(entity)));
 
         Page<PipelineTemplateSummaryResponse> page = service.list(TENANT_ID, "engineer", false, true, pageable);
@@ -232,7 +232,7 @@ class PipelineTemplateServiceTest {
     void list_withSearchAndArchived_filtersCorrectly() {
         PipelineTemplate entity = PipelineTemplateFixtures.createEntity(TENANT_ID);
         Pageable pageable = PageRequest.of(0, 20);
-        when(templateRepository.findByTenantIdAndNameContainingIgnoreCase(TENANT_ID, "engineer", pageable))
+        when(templateRepository.searchByNameLike(TENANT_ID, "%engineer%", pageable))
                 .thenReturn(new PageImpl<>(List.of(entity)));
 
         Page<PipelineTemplateSummaryResponse> page = service.list(TENANT_ID, "engineer", true, true, pageable);

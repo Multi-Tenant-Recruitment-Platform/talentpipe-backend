@@ -51,7 +51,7 @@ class JobCvMatchControllerTest {
 
         mvc.perform(get("/api/v1/jobs/{jobId}/cv-matches", JOB_ID)
                         .param("limit", "10")
-                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.JOBS_VIEW_ALL)))
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_VIEW_ALL)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobId").value(JOB_ID.toString()))
                 .andExpect(jsonPath("$.matches[0].score").value(0.92))
@@ -68,17 +68,17 @@ class JobCvMatchControllerTest {
                 .thenThrow(new BusinessRuleException("Only published jobs can be compared against CVs."));
 
         mvc.perform(get("/api/v1/jobs/{jobId}/cvs/{cvId}/match", JOB_ID, CV_ID)
-                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.JOBS_VIEW_ALL)))
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_VIEW_ALL)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.score").value(0.87))
                 .andExpect(jsonPath("$.source").value("APPLICANT"));
 
         mvc.perform(get("/api/v1/jobs/{jobId}/cvs/{cvId}/match", JOB_ID, CV_ID)
-                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.JOBS_VIEW_ALL)))
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_VIEW_ALL)))
                 .andExpect(status().isNotFound());
 
         mvc.perform(get("/api/v1/jobs/{jobId}/cvs/{cvId}/match", JOB_ID, CV_ID)
-                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.JOBS_VIEW_ALL)))
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_VIEW_ALL)))
                 .andExpect(status().isUnprocessableEntity());
     }
 
@@ -90,5 +90,17 @@ class JobCvMatchControllerTest {
         mvc.perform(get("/api/v1/jobs/{jobId}/cv-matches", JOB_ID)
                         .with(asUser(CANDIDATE_ID, null, "CANDIDATE")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void rankCvs_jobsViewAllWithoutApplicationsViewAll_scopesViewerToAssignedVacancies() throws Exception {
+        VacancyViewer scopedViewer = new VacancyViewer(TENANT_ID, USER_ID, false);
+        when(matchingUseCase.rankCvs(scopedViewer, JOB_ID, 20))
+                .thenReturn(new CvJobMatchListResponse(JOB_ID, List.of()));
+
+        mvc.perform(get("/api/v1/jobs/{jobId}/cv-matches", JOB_ID)
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.JOBS_VIEW_ALL)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matches").isEmpty());
     }
 }

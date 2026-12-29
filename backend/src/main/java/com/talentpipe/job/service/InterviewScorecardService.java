@@ -1,6 +1,9 @@
 package com.talentpipe.job.service;
 
 import com.talentpipe.common.exception.BusinessRuleException;
+import com.talentpipe.common.exception.InvalidRequestException;
+import com.talentpipe.common.util.HtmlSanitizer;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.job.dto.ScorecardRequest;
 import com.talentpipe.job.dto.ScorecardResponse;
@@ -47,14 +50,24 @@ public class InterviewScorecardService {
     private final JobStageRepository stages;
     private final InterviewScorecardRepository scorecards;
     private final InterviewScorecardCriterionRepository criteria;
+    private final HtmlSanitizer htmlSanitizer;
 
+    @Autowired
     public InterviewScorecardService(VacancyAccess access, JobStageRepository stages,
                                      InterviewScorecardRepository scorecards,
-                                     InterviewScorecardCriterionRepository criteria) {
+                                     InterviewScorecardCriterionRepository criteria,
+                                     HtmlSanitizer htmlSanitizer) {
         this.access = access;
         this.stages = stages;
         this.scorecards = scorecards;
         this.criteria = criteria;
+        this.htmlSanitizer = htmlSanitizer;
+    }
+
+    public InterviewScorecardService(VacancyAccess access, JobStageRepository stages,
+                                     InterviewScorecardRepository scorecards,
+                                     InterviewScorecardCriterionRepository criteria) {
+        this(access, stages, scorecards, criteria, new HtmlSanitizer());
     }
 
     // ------------------------------------------------------------------ reads
@@ -135,8 +148,8 @@ public class InterviewScorecardService {
         List<ScorecardRequest.Criterion> wanted = request.criteria();
         for (int position = 0; position < wanted.size(); position++) {
             ScorecardRequest.Criterion criterion = wanted.get(position);
-            rows.add(new InterviewScorecardCriterion(scorecard, position, criterion.name().trim(),
-                    guidanceOf(criterion)));
+            String cleanName = sanitizeName(criterion.name());
+            rows.add(new InterviewScorecardCriterion(scorecard, position, cleanName, guidanceOf(criterion)));
         }
         criteria.saveAllAndFlush(rows);
         return describe(round, scorecard);
@@ -164,8 +177,22 @@ public class InterviewScorecardService {
                 scorecard.getUpdatedAt());
     }
 
-    private static String guidanceOf(ScorecardRequest.Criterion criterion) {
+    private String sanitizeName(String raw) {
+        String sanitized = htmlSanitizer.sanitize(raw);
+        String trimmed = sanitized == null ? "" : sanitized.trim();
+        if (trimmed.isEmpty()) {
+            throw new InvalidRequestException("Criterion name must contain valid text characters.");
+        }
+        return trimmed;
+    }
+
+    private String guidanceOf(ScorecardRequest.Criterion criterion) {
         String guidance = criterion.guidance();
-        return guidance == null || guidance.isBlank() ? null : guidance.trim();
+        if (guidance == null || guidance.isBlank()) {
+            return null;
+        }
+        String sanitized = htmlSanitizer.sanitize(guidance);
+        String trimmed = sanitized == null ? "" : sanitized.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

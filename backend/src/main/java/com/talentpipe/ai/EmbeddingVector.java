@@ -111,10 +111,21 @@ public final class EmbeddingVector {
     }
 
     private static double computeNorm(double[] buffer) {
+        double maxAbs = 0.0;
+        for (double value : buffer) {
+            double abs = Math.abs(value);
+            if (abs > maxAbs) {
+                maxAbs = abs;
+            }
+        }
+        if (maxAbs == 0.0) {
+            return 0.0;
+        }
         double sumSquares = 0.0;
         for (double value : buffer) {
-            sumSquares += value * value;
+            double scaled = value / maxAbs;
+            sumSquares += scaled * scaled;
         }
-        return Math.sqrt(sumSquares);
+        return maxAbs * Math.sqrt(sumSquares);
     }
 }

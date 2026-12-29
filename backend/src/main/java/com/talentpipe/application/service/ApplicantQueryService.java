@@ -189,7 +189,7 @@ public class ApplicantQueryService {
         boolean ascending = parseDirection(direction, sortBy);
         boolean blind = vacancy.blindModeActive();
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-        int safePage = Math.max(page, 0);
+        int safePage = Math.min(Math.max(page, 0), 10_000);
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue(TENANT_ID, viewer.tenantId())

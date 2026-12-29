@@ -97,6 +97,7 @@ public final class PipelineTemplateFixtures {
                         new PipelineStageResponse(UUID.randomUUID(), 2, StageType.INTERVIEW, "Technical Round", 75),
                         new PipelineStageResponse(UUID.randomUUID(), 3, StageType.ONBOARD, "Onboard", null)
                 ),
+                0,
                 Instant.now(),
                 Instant.now(),
                 status == PipelineTemplateStatus.ARCHIVED ? Instant.now() : null
