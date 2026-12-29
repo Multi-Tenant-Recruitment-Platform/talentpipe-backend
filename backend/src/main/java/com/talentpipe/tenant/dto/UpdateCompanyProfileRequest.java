@@ -119,18 +119,23 @@ public record UpdateCompanyProfileRequest(
         String alternativePhone,
 
         @ValidUrl
+        @Size(max = 2048, message = "website must be at most 2048 characters")
         String website,
 
         @ValidUrl
+        @Size(max = 2048, message = "linkedinUrl must be at most 2048 characters")
         String linkedinUrl,
 
         @ValidUrl
+        @Size(max = 2048, message = "facebookUrl must be at most 2048 characters")
         String facebookUrl,
 
         @ValidUrl
+        @Size(max = 2048, message = "twitterUrl must be at most 2048 characters")
         String twitterUrl,
 
         @ValidUrl
+        @Size(max = 2048, message = "instagramUrl must be at most 2048 characters")
         String instagramUrl,
 
         // ---- location

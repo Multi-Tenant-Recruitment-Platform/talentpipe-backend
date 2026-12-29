@@ -83,7 +83,7 @@ public class TenantController {
     @PatchMapping("/settings")
     @RequirePermission(Permission.Keys.SETTINGS_EDIT)
     public TenantSettingsResponse updateSettings(@AuthenticationPrincipal UserPrincipal principal,
-                                                 @RequestBody UpdateTenantSettingsRequest request) {
+                                                 @Valid @RequestBody UpdateTenantSettingsRequest request) {
         return tenantService.updateSettings(principal.tenantId(), request);
     }
 

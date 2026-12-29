@@ -18,6 +18,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import com.talentpipe.tenant.service.TenantStatusPolicy;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -51,15 +53,24 @@ public class RolePermissionResolver implements PermissionResolver {
     static final int MAX_ENTRIES = 10_000;
 
     private final UserRepository userRepository;
+    private final TenantStatusPolicy tenantStatusPolicy;
     private final Clock clock;
     private final Duration ttl;
     private final Map<UUID, Entry> cache = new ConcurrentHashMap<>();
 
-    public RolePermissionResolver(UserRepository userRepository, Clock clock,
+    @Autowired
+    public RolePermissionResolver(UserRepository userRepository,
+                                  TenantStatusPolicy tenantStatusPolicy,
+                                  Clock clock,
                                   @Value("${talentpipe.security.permission-cache-ttl:60s}") Duration ttl) {
         this.userRepository = userRepository;
+        this.tenantStatusPolicy = tenantStatusPolicy;
         this.clock = clock;
         this.ttl = ttl;
+    }
+
+    public RolePermissionResolver(UserRepository userRepository, Clock clock, Duration ttl) {
+        this(userRepository, null, clock, ttl);
     }
 
     @Override
@@ -112,6 +123,9 @@ public class RolePermissionResolver implements PermissionResolver {
     // ---------------------------------------------------------------- loading
 
     private Entry load(UUID userId, UUID tokenTenantId, Instant now) {
+        if (tenantStatusPolicy != null && !tenantStatusPolicy.isActive(tokenTenantId)) {
+            return new Entry(tokenTenantId, null, Set.of(), now);
+        }
         Optional<User> found = userRepository.findById(userId);
         if (found.isEmpty()
                 || !tokenTenantId.equals(found.get().getTenantId())

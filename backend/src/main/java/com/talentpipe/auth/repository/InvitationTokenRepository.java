@@ -5,7 +5,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -13,6 +15,7 @@ import org.springframework.data.jpa.repository.Query;
 public interface InvitationTokenRepository extends JpaRepository<InvitationToken, UUID> {
 
     /** Token lookup by hash (the raw token is never stored). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<InvitationToken> findByTokenHash(String tokenHash);
 
     /** The invitations of several invitees at once — for the team listing. */

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -41,6 +42,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class TenantService {
+
+    private static final Set<String> RESERVED_SUBDOMAINS = Set.of(
+            "api", "www", "admin", "auth", "login", "mail", "static", "cdn", "media", "app", "status", "support");
 
     private final TenantRepository tenantRepository;
     private final TenantMapper tenantMapper;
@@ -66,6 +70,10 @@ public class TenantService {
             subdomain = generateUniqueSubdomain(name);
         }
         String normalizedSubdomain = normalize(subdomain);
+        if (RESERVED_SUBDOMAINS.contains(normalizedSubdomain)
+                || !normalizedSubdomain.matches("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")) {
+            throw new InvalidRequestException("Choose a valid, unreserved workspace address.");
+        }
         if (tenantRepository.existsBySubdomain(normalizedSubdomain)) {
             throw new DuplicateResourceException(
                     "Subdomain '" + normalizedSubdomain + "' is already taken");
@@ -231,7 +239,7 @@ public class TenantService {
      */
     @Transactional(readOnly = true)
     public Optional<PublicCompanyProfileResponse> getPublicProfile(String subdomain) {
-        return tenantRepository.findBySubdomain(normalize(subdomain))
+        return tenantRepository.findBySubdomainAndStatus(normalize(subdomain), TenantStatus.ACTIVE)
                 .map(tenantMapper::toPublicResponse);
     }
 
@@ -371,10 +379,7 @@ public class TenantService {
      */
     private Tenant requireEditableTenant(UUID tenantId) {
         Tenant tenant = requireTenant(tenantId);
-        if (TenantStatus.SUSPENDED.equals(tenant.getStatus())) {
-            throw new BusinessRuleException(
-                    "Profile updates are not allowed for suspended tenants");
-        }
+        TenantStatusPolicy.requireEditable(tenant);
         return tenant;
     }
 

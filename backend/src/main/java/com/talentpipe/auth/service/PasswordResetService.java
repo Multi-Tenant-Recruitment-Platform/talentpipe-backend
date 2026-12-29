@@ -2,6 +2,8 @@ package com.talentpipe.auth.service;
 
 import com.talentpipe.auth.entity.PasswordResetToken;
 import com.talentpipe.auth.entity.User;
+import com.talentpipe.auth.entity.UserStatus;
+import com.talentpipe.auth.repository.EmailVerificationTokenRepository;
 import com.talentpipe.auth.repository.PasswordResetTokenRepository;
 import com.talentpipe.auth.repository.RefreshTokenRepository;
 import com.talentpipe.auth.repository.UserRepository;
@@ -89,7 +91,10 @@ public class PasswordResetService {
             issued++;
         }
 
-        List<User> users = userRepository.findAllByEmail(normalizedEmail);
+        List<User> users = userRepository.findAllByEmail(normalizedEmail).stream()
+                .filter(user -> user.getStatus() == UserStatus.ACTIVE
+                        || user.getStatus() == UserStatus.PENDING_VERIFICATION)
+                .toList();
         for (User user : users) {
             issueToken(user.getId(), user.getTenantId(), user.getId(), user.getEmail(), user.getFirstName());
             issued++;
@@ -126,8 +131,10 @@ public class PasswordResetService {
         Optional<User> userOpt = userRepository.findById(ownerId);
         if (userOpt.isPresent()) {
             User user = userOpt.get();
+            if (user.getStatus() == UserStatus.DISABLED || user.getStatus() == UserStatus.INVITED) {
+                throw new InvalidTokenException("Account cannot complete password reset");
+            }
             user.setPasswordHash(passwordEncoder.encode(newPassword));
-            // A completed reset proves ownership: clear any brute-force lock.
             user.registerSuccessfulLogin();
             refreshTokenRepository.revokeAllActiveForUser(ownerId, now);
             log.info("Password reset completed for user {} - all sessions revoked", ownerId);

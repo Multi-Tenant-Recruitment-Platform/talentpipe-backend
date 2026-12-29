@@ -253,8 +253,7 @@ class AuthServiceLoginTest {
         LoginRequest request = credentials();
 
         assertThatThrownBy(() -> service.login(null, request))
-                .isInstanceOfSatisfying(AccountLockedException.class,
-                        ex -> assertThat(ex.getLockedUntil()).isEqualTo(soonest));
+                .isInstanceOf(BadCredentialsException.class);
 
         verifyNoInteractions(passwordEncoder);
         verify(loginAttemptService, never()).recordFailure(any());
@@ -308,7 +307,7 @@ class AuthServiceLoginTest {
         when(userRepository.findById(acme.getId())).thenReturn(Optional.of(acme));
         SelectWorkspaceRequest request = new SelectWorkspaceRequest("raw", acme.getId());
 
-        assertThatThrownBy(() -> service.selectWorkspace(request)).isInstanceOf(AccountLockedException.class);
+        assertThatThrownBy(() -> service.selectWorkspace(request)).isInstanceOf(BadCredentialsException.class);
 
         verify(loginAttemptService, never()).recordSuccess(any());
         verifyNoInteractions(refreshTokenService);

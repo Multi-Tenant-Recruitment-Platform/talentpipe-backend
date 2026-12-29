@@ -5,7 +5,11 @@ import com.talentpipe.auth.entity.TenantRole;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /**
  * Persistence access for company roles — private to the auth module.
@@ -21,6 +25,11 @@ public interface TenantRoleRepository extends JpaRepository<TenantRole, UUID> {
     List<TenantRole> findAllByTenantId(UUID tenantId);
 
     Optional<TenantRole> findByTenantIdAndSystemRole(UUID tenantId, SystemRole systemRole);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM TenantRole r WHERE r.tenantId = :tenantId AND r.systemRole = :systemRole")
+    Optional<TenantRole> findByTenantIdAndSystemRoleForUpdate(@Param("tenantId") UUID tenantId,
+                                                              @Param("systemRole") SystemRole systemRole);
 
     boolean existsByTenantIdAndNameIgnoreCase(UUID tenantId, String name);
 

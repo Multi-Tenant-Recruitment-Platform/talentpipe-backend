@@ -188,7 +188,8 @@ class TenantRoleServiceTest {
         assertThat(updated.systemRole()).isEqualTo("INTERVIEWER");
         verify(resolver).evictRole(role.getId());
         verify(auditRepository).save(audit.capture());
-        assertThat(audit.getValue().getPreviousValue()).isEqualTo("Interviewer: interviews.conduct");
+        assertThat(audit.getValue().getPreviousValue())
+                .isEqualTo("Interviewer [Interviews candidates for the vacancies they are assigned to.]: interviews.conduct");
         assertThat(audit.getValue().getNewValue()).isEqualTo("Panel member: team.view, interviews.conduct");
     }
 

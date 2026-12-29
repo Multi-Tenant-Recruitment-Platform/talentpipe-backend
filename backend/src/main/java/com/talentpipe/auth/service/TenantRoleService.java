@@ -38,6 +38,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.talentpipe.auth.event.RolePermissionsChangedEvent;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -96,6 +99,26 @@ public class TenantRoleService {
     private final RolePermissionResolver permissionResolver;
     private final HtmlSanitizer htmlSanitizer;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    public TenantRoleService(TenantRoleRepository roleRepository,
+                             RoleRepository legacyRoleRepository,
+                             UserRepository userRepository,
+                             RoleAuditEventRepository auditRepository,
+                             RolePermissionResolver permissionResolver,
+                             HtmlSanitizer htmlSanitizer,
+                             Clock clock,
+                             ApplicationEventPublisher eventPublisher) {
+        this.roleRepository = roleRepository;
+        this.legacyRoleRepository = legacyRoleRepository;
+        this.userRepository = userRepository;
+        this.auditRepository = auditRepository;
+        this.permissionResolver = permissionResolver;
+        this.htmlSanitizer = htmlSanitizer;
+        this.clock = clock;
+        this.eventPublisher = eventPublisher;
+    }
 
     public TenantRoleService(TenantRoleRepository roleRepository,
                              RoleRepository legacyRoleRepository,
@@ -104,13 +127,8 @@ public class TenantRoleService {
                              RolePermissionResolver permissionResolver,
                              HtmlSanitizer htmlSanitizer,
                              Clock clock) {
-        this.roleRepository = roleRepository;
-        this.legacyRoleRepository = legacyRoleRepository;
-        this.userRepository = userRepository;
-        this.auditRepository = auditRepository;
-        this.permissionResolver = permissionResolver;
-        this.htmlSanitizer = htmlSanitizer;
-        this.clock = clock;
+        this(roleRepository, legacyRoleRepository, userRepository, auditRepository,
+                permissionResolver, htmlSanitizer, clock, null);
     }
 
     // ------------------------------------------------------------ catalogue
@@ -262,7 +280,7 @@ public class TenantRoleService {
         if (!before.equals(after)) {
             audit(tenantId, actorId, RoleAuditAction.ROLE_UPDATED, saved, null, before, after);
         }
-        permissionResolver.evictRole(roleId);
+        evictRolePermissions(roleId);
         return toResponse(saved, userRepository.countByTenantRoleId(roleId));
     }
 
@@ -312,7 +330,7 @@ public class TenantRoleService {
                 member.assignRole(target, legacy);
                 audit(tenantId, actorId, RoleAuditAction.MEMBER_ROLE_CHANGED, target, member.getId(),
                         role.getName(), target.getName());
-                permissionResolver.evictUser(member.getId());
+                evictUserPermissions(member.getId());
             }
             userRepository.saveAllAndFlush(members);
         }
@@ -321,7 +339,7 @@ public class TenantRoleService {
                 members.isEmpty() ? null : members.size() + " member(s) moved");
         roleRepository.delete(role);
         roleRepository.flush();
-        permissionResolver.evictRole(roleId);
+        evictRolePermissions(roleId);
         log.info("Role {} deleted in tenant {} by {} ({} member(s) moved)", roleId, tenantId, actorId, members.size());
     }
 
@@ -350,20 +368,41 @@ public class TenantRoleService {
         }
         requireCanAssign(actorId, target);
 
-        if (current != null && current.isOwner() && member.getStatus() == UserStatus.ACTIVE
-                && userRepository.countByTenantIdAndTenantRole_SystemRoleAndStatus(
-                        tenantId, SystemRole.OWNER, UserStatus.ACTIVE) <= 1) {
-            throw new BusinessRuleException("Every workspace needs at least one Owner. "
-                    + "Make someone else an Owner before changing this person's role.");
+        if (current != null && current.isOwner() && member.getStatus() == UserStatus.ACTIVE) {
+            roleRepository.findByTenantIdAndSystemRoleForUpdate(tenantId, SystemRole.OWNER);
+            if (userRepository.countByTenantIdAndTenantRole_SystemRoleAndStatus(
+                    tenantId, SystemRole.OWNER, UserStatus.ACTIVE) <= 1) {
+                throw new BusinessRuleException("Every workspace needs at least one Owner. "
+                        + "Make someone else an Owner before changing this person's role.");
+            }
+        }
+        if (target.isOwner() && member.getStatus() != UserStatus.ACTIVE) {
+            throw new BusinessRuleException("An invited member cannot be made an Owner before accepting.");
         }
 
         member.assignRole(target, legacyRoleFor(target));
         User saved = userRepository.saveAndFlush(member);
         audit(tenantId, actorId, RoleAuditAction.MEMBER_ROLE_CHANGED, target, memberId,
                 current == null ? null : current.getName(), target.getName());
-        permissionResolver.evictUser(memberId);
+        evictUserPermissions(memberId);
         log.info("User {} moved to role {} in tenant {} by {}", memberId, roleId, tenantId, actorId);
         return saved;
+    }
+
+    private void evictUserPermissions(UUID userId) {
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(RolePermissionsChangedEvent.forUser(userId));
+        } else {
+            permissionResolver.evictUser(userId);
+        }
+    }
+
+    private void evictRolePermissions(UUID roleId) {
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(RolePermissionsChangedEvent.forRole(roleId));
+        } else {
+            permissionResolver.evictRole(roleId);
+        }
     }
 
     /**
@@ -429,6 +468,7 @@ public class TenantRoleService {
 
     private boolean isOwner(UUID userId) {
         return userRepository.findById(userId)
+                .filter(user -> user.getStatus() == UserStatus.ACTIVE)
                 .map(User::getTenantRole)
                 .map(TenantRole::isOwner)
                 .orElse(false);
@@ -501,7 +541,8 @@ public class TenantRoleService {
     /** "Name: permission, permission" — the readable value the audit trail stores. */
     private static String describe(TenantRole role) {
         String permissions = UserMapper.permissionKeys(role.permissions()).stream().collect(Collectors.joining(", "));
-        return role.getName() + ": " + (permissions.isEmpty() ? "(no permissions)" : permissions);
+        String desc = role.getDescription() == null ? "" : " [" + role.getDescription() + "]";
+        return role.getName() + desc + ": " + (permissions.isEmpty() ? "(no permissions)" : permissions);
     }
 
     private void audit(UUID tenantId, UUID actorId, RoleAuditAction action, TenantRole role, UUID targetUserId,

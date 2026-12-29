@@ -24,10 +24,15 @@ import com.talentpipe.common.exception.AccountLockedException;
 import com.talentpipe.common.exception.AccountNotVerifiedException;
 import com.talentpipe.common.exception.InvalidTokenException;
 import com.talentpipe.common.exception.WorkspaceSelectionRequiredException;
+import com.talentpipe.common.util.SafeTextNormalizer;
 import com.talentpipe.security.JwtTokenProvider;
+import com.talentpipe.security.TimingEqualizer;
 import com.talentpipe.tenant.dto.CompanySummaryResponse;
 import com.talentpipe.tenant.dto.TenantResponse;
+import com.talentpipe.tenant.entity.TenantStatus;
 import com.talentpipe.tenant.service.TenantService;
+import com.talentpipe.tenant.service.TenantStatusPolicy;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -88,6 +93,37 @@ public class AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
+    private final TenantStatusPolicy tenantStatusPolicy;
+    private final TimingEqualizer timingEqualizer;
+
+    @Autowired
+    public AuthService(UserRepository userRepository,
+                       TenantRoleService tenantRoleService,
+                       TenantService tenantService,
+                       RefreshTokenService refreshTokenService,
+                       EmailVerificationService emailVerificationService,
+                       CandidateAuthService candidateAuthService,
+                       LoginAttemptService loginAttemptService,
+                       LoginSelectionService loginSelectionService,
+                       JwtTokenProvider jwtTokenProvider,
+                       PasswordEncoder passwordEncoder,
+                       UserMapper userMapper,
+                       TenantStatusPolicy tenantStatusPolicy,
+                       TimingEqualizer timingEqualizer) {
+        this.userRepository = userRepository;
+        this.tenantRoleService = tenantRoleService;
+        this.tenantService = tenantService;
+        this.refreshTokenService = refreshTokenService;
+        this.emailVerificationService = emailVerificationService;
+        this.candidateAuthService = candidateAuthService;
+        this.loginAttemptService = loginAttemptService;
+        this.loginSelectionService = loginSelectionService;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.passwordEncoder = passwordEncoder;
+        this.userMapper = userMapper;
+        this.tenantStatusPolicy = tenantStatusPolicy;
+        this.timingEqualizer = timingEqualizer;
+    }
 
     public AuthService(UserRepository userRepository,
                        TenantRoleService tenantRoleService,
@@ -100,17 +136,9 @@ public class AuthService {
                        JwtTokenProvider jwtTokenProvider,
                        PasswordEncoder passwordEncoder,
                        UserMapper userMapper) {
-        this.userRepository = userRepository;
-        this.tenantRoleService = tenantRoleService;
-        this.tenantService = tenantService;
-        this.refreshTokenService = refreshTokenService;
-        this.emailVerificationService = emailVerificationService;
-        this.candidateAuthService = candidateAuthService;
-        this.loginAttemptService = loginAttemptService;
-        this.loginSelectionService = loginSelectionService;
-        this.jwtTokenProvider = jwtTokenProvider;
-        this.passwordEncoder = passwordEncoder;
-        this.userMapper = userMapper;
+        this(userRepository, tenantRoleService, tenantService, refreshTokenService,
+                emailVerificationService, candidateAuthService, loginAttemptService,
+                loginSelectionService, jwtTokenProvider, passwordEncoder, userMapper, null, null);
     }
 
     /**
@@ -141,7 +169,7 @@ public class AuthService {
         emailVerificationService.issueAndSend(admin);
 
         log.info("Registered tenant '{}' (id={}) with initial admin {} - verification email queued",
-                tenant.subdomain(), tenant.id(), admin.getId());
+                SafeTextNormalizer.forLog(tenant.subdomain()), tenant.id(), admin.getId());
         return new RegisterResponse(tenant, userMapper.toSessionResponse(admin, tenant.name()));
     }
 
@@ -168,10 +196,17 @@ public class AuthService {
         }
 
         TenantResponse tenant = tenantService.findBySubdomain(subdomain)
-                .orElseThrow(AuthService::invalidCredentials);
+                .filter(found -> TenantStatus.ACTIVE.name().equals(found.status()))
+                .orElseGet(() -> {
+                    equalizeTiming(request.password());
+                    throw invalidCredentials();
+                });
 
         User user = userRepository.findByTenantIdAndEmail(tenant.id(), email)
-                .orElseThrow(AuthService::invalidCredentials);
+                .orElseGet(() -> {
+                    equalizeTiming(request.password());
+                    throw invalidCredentials();
+                });
 
         authenticateUser(user, request.password());
         return issueTokens(user, tenant.name());
@@ -196,7 +231,10 @@ public class AuthService {
         Optional<User> userOpt = userRepository.findById(accountId);
         if (userOpt.isPresent()) {
             User user = userOpt.get();
-            requireNotLocked(user, Instant.now());
+            requireActiveTenant(user.getTenantId());
+            if (user.isLocked(Instant.now())) {
+                throw invalidCredentials();
+            }
             admit(user);
             return issueTokens(user, resolveTenantName(user.getTenantId()));
         }
@@ -224,7 +262,7 @@ public class AuthService {
         Optional<User> userOpt = userRepository.findById(ownerId);
         if (userOpt.isPresent()) {
             User user = userOpt.get();
-            if (user.getStatus() != UserStatus.ACTIVE) {
+            if (user.getStatus() != UserStatus.ACTIVE || !isTenantActive(user.getTenantId())) {
                 throw new InvalidTokenException("Token owner is no longer active");
             }
             return issueTokens(user, resolveTenantName(user.getTenantId()));
@@ -284,6 +322,7 @@ public class AuthService {
     private AuthResponse loginWithoutWorkspace(String email, String password) {
         List<User> users = userRepository.findAllByEmail(email).stream()
                 .filter(user -> user.getStatus() != UserStatus.DISABLED)
+                .filter(user -> isTenantActive(user.getTenantId()))
                 .toList();
         if (users.isEmpty()) {
             // Only a candidate can match: their sign-in, unchanged.
@@ -322,20 +361,12 @@ public class AuthService {
     }
 
     /**
-     * Nothing matched. The generic 401, unless every account is locked: then
-     * the earliest unlock is reported, as naming the workspace would.
+     * Nothing matched: always return generic 401 to prevent pre-auth account enumeration
+     * (account owners are alerted by email when lockout triggers).
      */
     private static RuntimeException noMatch(List<User> users, List<User> checkable,
                                             CandidateCredentialCheck candidate, Instant now) {
-        if (!checkable.isEmpty() || candidate.outcome() == Outcome.WRONG_PASSWORD) {
-            return invalidCredentials();
-        }
-        // Every company account is locked, and the candidate account is too or does not exist.
-        Stream<Instant> locks = users.stream().map(User::getLockedUntil);
-        if (candidate.outcome() == Outcome.LOCKED) {
-            locks = Stream.concat(locks, Stream.of(candidate.lockedUntil()));
-        }
-        return new AccountLockedException(locks.min(Comparator.naturalOrder()).orElseThrow(), now);
+        return invalidCredentials();
     }
 
     /**
@@ -380,7 +411,10 @@ public class AuthService {
      * with it, so the account could never actually lock.</p>
      */
     private void authenticateUser(User user, String rawPassword) {
-        requireNotLocked(user, Instant.now());
+        if (user.isLocked(Instant.now())) {
+            equalizeTiming(rawPassword);
+            throw invalidCredentials();
+        }
 
         if (!passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
             loginAttemptService.recordFailure(user.getId());
@@ -390,9 +424,19 @@ public class AuthService {
         admit(user);
     }
 
-    private static void requireNotLocked(User user, Instant now) {
-        if (user.isLocked(now)) {
-            throw new AccountLockedException(user.getLockedUntil(), now);
+    private void equalizeTiming(String rawPassword) {
+        if (timingEqualizer != null) {
+            timingEqualizer.equalize(rawPassword);
+        }
+    }
+
+    private boolean isTenantActive(UUID tenantId) {
+        return tenantId == null || tenantStatusPolicy == null || tenantStatusPolicy.isActive(tenantId);
+    }
+
+    private void requireActiveTenant(UUID tenantId) {
+        if (!isTenantActive(tenantId)) {
+            throw invalidCredentials();
         }
     }
 

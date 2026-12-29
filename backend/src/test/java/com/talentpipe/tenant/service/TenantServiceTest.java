@@ -324,7 +324,7 @@ class TenantServiceTest {
 
         assertThatThrownBy(() -> tenantService.updateProfile(tenantId, request))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("suspended");
+                .hasMessageContaining("not active");
 
         verify(tenantRepository, never()).save(any());
     }
@@ -436,7 +436,7 @@ class TenantServiceTest {
 
         assertThatThrownBy(() -> tenantService.updateLogoUrl(tenantId, "https://cdn.example.com/logo.png"))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("suspended");
+                .hasMessageContaining("not active");
 
         verify(tenantRepository, never()).save(any());
     }
@@ -469,7 +469,7 @@ class TenantServiceTest {
 
         assertThatThrownBy(() -> tenantService.updateCoverImageUrl(tenantId, "https://cdn.example.com/cover.jpg"))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("suspended");
+                .hasMessageContaining("not active");
 
         verify(tenantRepository, never()).save(any());
     }
@@ -502,7 +502,7 @@ class TenantServiceTest {
 
         assertThatThrownBy(() -> tenantService.clearLogoUrl(tenantId))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("suspended");
+                .hasMessageContaining("not active");
 
         verify(tenantRepository, never()).save(any());
     }
@@ -535,7 +535,7 @@ class TenantServiceTest {
 
         assertThatThrownBy(() -> tenantService.clearCoverImageUrl(tenantId))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("suspended");
+                .hasMessageContaining("not active");
 
         verify(tenantRepository, never()).save(any());
     }
@@ -555,7 +555,7 @@ class TenantServiceTest {
 
         assertThatThrownBy(() -> tenantService.assertProfileEditable(tenantId))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("suspended");
+                .hasMessageContaining("not active");
     }
 
     @Test
@@ -574,7 +574,7 @@ class TenantServiceTest {
                 "Acme", "acme", null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 List.of());
 
-        when(tenantRepository.findBySubdomain("acme")).thenReturn(Optional.of(tenant));
+        when(tenantRepository.findBySubdomainAndStatus("acme", TenantStatus.ACTIVE)).thenReturn(Optional.of(tenant));
         when(tenantMapper.toPublicResponse(tenant)).thenReturn(publicResponse);
 
         Optional<PublicCompanyProfileResponse> result = tenantService.getPublicProfile("acme");
@@ -584,7 +584,7 @@ class TenantServiceTest {
 
     @Test
     void getPublicProfile_unknownSubdomain_returnsEmpty() {
-        when(tenantRepository.findBySubdomain("unknown")).thenReturn(Optional.empty());
+        when(tenantRepository.findBySubdomainAndStatus("unknown", TenantStatus.ACTIVE)).thenReturn(Optional.empty());
 
         Optional<PublicCompanyProfileResponse> result = tenantService.getPublicProfile("unknown");
 
@@ -593,11 +593,11 @@ class TenantServiceTest {
 
     @Test
     void getPublicProfile_normalizesSubdomainToLowercase() {
-        when(tenantRepository.findBySubdomain("acme")).thenReturn(Optional.empty());
+        when(tenantRepository.findBySubdomainAndStatus("acme", TenantStatus.ACTIVE)).thenReturn(Optional.empty());
 
         tenantService.getPublicProfile("ACME");
 
-        verify(tenantRepository).findBySubdomain("acme");
+        verify(tenantRepository).findBySubdomainAndStatus("acme", TenantStatus.ACTIVE);
     }
 
     // ---------------------------------------------------------------- helpers

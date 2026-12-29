@@ -3,92 +3,77 @@ package com.talentpipe.auth.service;
 import com.talentpipe.auth.entity.RefreshToken;
 import com.talentpipe.auth.repository.RefreshTokenRepository;
 import com.talentpipe.common.exception.InvalidTokenException;
+import com.talentpipe.common.util.SecureTokens;
 import com.talentpipe.security.JwtTokenProvider;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Owns the server-side lifecycle of refresh tokens: issuance (persist the
- * hash), validation, rotation and revocation.
- *
- * <p>Storage rule: the raw token exists only in transit and in the client;
- * the database sees a SHA-256 hash exclusively. SHA-256 (not bcrypt) is the
- * right tool here — the input is a high-entropy 256-bit-signed JWT, not a
- * guessable password, and lookups must be by exact hash.</p>
+ * Owns the server-side lifecycle of refresh tokens: issuance (persist SHA-256
+ * hash), locked rotation, reuse detection with family revocation, and logout.
  */
 @Service
 public class RefreshTokenService {
 
+    private static final Logger log = LoggerFactory.getLogger(RefreshTokenService.class);
+
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtTokenProvider jwtTokenProvider;
+    private final RefreshTokenFamilyRevoker familyRevoker;
+
+    @Autowired
+    public RefreshTokenService(RefreshTokenRepository refreshTokenRepository,
+                               JwtTokenProvider jwtTokenProvider,
+                               RefreshTokenFamilyRevoker familyRevoker) {
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.familyRevoker = familyRevoker;
+    }
 
     public RefreshTokenService(RefreshTokenRepository refreshTokenRepository,
                                JwtTokenProvider jwtTokenProvider) {
-        this.refreshTokenRepository = refreshTokenRepository;
-        this.jwtTokenProvider = jwtTokenProvider;
+        this(refreshTokenRepository, jwtTokenProvider, null);
     }
 
-    /** Issues a new refresh token for the user and persists its hash. */
     @Transactional
     public String issue(UUID userId) {
         String rawToken = jwtTokenProvider.issueRefreshToken(userId);
         Instant expiresAt = Instant.now().plus(jwtTokenProvider.getRefreshTokenTtl());
-        refreshTokenRepository.save(new RefreshToken(userId, sha256(rawToken), expiresAt));
+        refreshTokenRepository.save(new RefreshToken(userId, SecureTokens.sha256(rawToken), expiresAt));
         return rawToken;
     }
 
-    /**
-     * Validates a presented refresh token and rotates it: the old record is
-     * revoked and a fresh token is issued in one transaction, so a token can
-     * never be used twice.
-     *
-     * @return the user id the (now consumed) token belonged to
-     * @throws InvalidTokenException on any failure — signature, expiry,
-     *                               unknown hash, already revoked (401)
-     */
     @Transactional
     public UUID validateAndConsume(String rawToken) {
-        // 1. Cryptographic validation (signature, expiry, REFRESH type).
         UUID userId = jwtTokenProvider.parseRefreshToken(rawToken);
-
-        // 2. Server-side state validation against the stored hash.
-        RefreshToken stored = refreshTokenRepository.findByTokenHash(sha256(rawToken))
+        RefreshToken stored = refreshTokenRepository.findByTokenHash(SecureTokens.sha256(rawToken))
                 .orElseThrow(() -> new InvalidTokenException("Unknown refresh token"));
         Instant now = Instant.now();
-        if (stored.isRevoked() || stored.isExpired(now)) {
-            throw new InvalidTokenException("Refresh token revoked or expired");
+        if (stored.isRevoked()) {
+            log.warn("Refresh token reuse detected for user {}; revoking active token family", stored.getUserId());
+            if (familyRevoker != null) {
+                familyRevoker.revokeAllForUser(stored.getUserId(), now);
+            } else {
+                refreshTokenRepository.revokeAllActiveForUser(stored.getUserId(), now);
+            }
+            throw new InvalidTokenException("Refresh token revoked");
         }
-
-        // 3. Consume: rotation revokes the old token before a new one is issued.
+        if (stored.isExpired(now)) {
+            throw new InvalidTokenException("Refresh token expired");
+        }
         stored.revoke(now);
         return userId;
     }
 
-    /**
-     * Revokes a token at logout. Idempotent and ownership-checked: a caller
-     * can only revoke tokens issued to themselves; anything else is a no-op
-     * (revealing nothing about other users' tokens).
-     */
     @Transactional
     public void revoke(String rawToken, UUID ownerUserId) {
-        refreshTokenRepository.findByTokenHash(sha256(rawToken))
+        refreshTokenRepository.findByTokenHash(SecureTokens.sha256(rawToken))
                 .filter(token -> token.getUserId().equals(ownerUserId))
                 .ifPresent(token -> token.revoke(Instant.now()));
-    }
-
-    private static String sha256(String rawToken) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(rawToken.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException ex) {
-            // SHA-256 is mandated by the JCA spec — unreachable on a compliant JVM.
-            throw new IllegalStateException("SHA-256 unavailable", ex);
-        }
     }
 }
