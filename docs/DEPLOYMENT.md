@@ -109,7 +109,7 @@ Roughly US$115-150 a month at low traffic in `ap-south-1` with the defaults. Tha
 
 Most of it is the NAT gateway (about 35%), Fargate (about 25%, two 0.5 vCPU / 2 GiB tasks on Graviton, shared by the backend and the AI sidecar), the load balancer (about 20%) and RDS (about 15%, `db.t4g.micro` with 20 GiB). CloudFront, Secrets Manager, CloudWatch and S3 make up the rest and grow with traffic.
 
-The settings that change the bill the most are `db_multi_az` (adds a standby database, roughly doubling its cost), `single_nat_gateway = false` (one NAT gateway per AZ), `backend_min_count` (staging uses one task in `staging.tfvars.example`) and `backend_memory` (the backend and its AI sidecar share it; 2048 MiB is the default).
+The settings that change the bill the most are `db_multi_az` (adds a standby database, roughly doubling its cost; **on by default for production**, off in `staging.tfvars.example`), `single_nat_gateway = false` (one NAT gateway per AZ), `backend_min_count` (staging uses one task) and `backend_memory` (the backend and its AI sidecar share it; 2048 MiB is the default). With the standby enabled, budget roughly an extra 15-25 USD/month on `db.t4g.micro`.
 
 ### First-time setup
 
@@ -148,7 +148,7 @@ aws secretsmanager put-secret-value \
   --secret-string '<Resend API key>'
 ```
 
-**3. Set up GitHub.** In both repos, create an environment called `production` (Settings > Environments). Restrict it to the `master` branch, and add required reviewers if you want deploys to wait for approval.
+**3. Set up GitHub.** In both repos, create an environment called `production` (Settings > Environments). Restrict it to the `master` branch and **add required reviewers** — live releases must wait for a person to approve them. Create the `staging` environment separately (no production reviewers) for the staging stack.
 
 Then add these repository variables (Settings > Secrets and variables > Actions > Variables). None of them are secret. AWS access goes through OIDC, so there are no AWS keys in GitHub. (Staging uses the same names on its own `staging` environment; see [Staging on AWS](#staging-on-aws).)
 
@@ -165,7 +165,7 @@ Then add these repository variables (Settings > Secrets and variables > Actions 
 | talentpipe-frontend | `SPA_BUCKET` | `spa_bucket` |
 | talentpipe-frontend | `CLOUDFRONT_DISTRIBUTION_ID` | `cloudfront_distribution_id` |
 
-**4. First deploy.** In each repo go to Actions, pick `backend-deploy` / `frontend-deploy` and run it on `master`. After that every push to `master` deploys automatically. `backend-deploy` tests the backend, builds the backend and AI sidecar images from the same commit, registers a new task definition with both images, rolls the service out, verifies both containers report `HEALTHY`, and smoke-tests the public API. `frontend-deploy` builds and tests the SPA, uploads it and smoke-tests a deep link. The deploy workflows run these checks themselves before shipping anything. They don't wait for CI to finish because CI also runs for pull requests from forks, and the deploy should only run code that's in the repo.
+**4. First deploy.** In each repo go to Actions, pick `backend-deploy` / `frontend-deploy` and run it on `master`. After that every push to `master` starts the release pipeline. Each production workflow first calls the reusable staging workflow for the exact commit: it tests the backend/SPA, builds and rolls out the backend and AI sidecar (or uploads the SPA), and smoke-tests staging. Only if that staging release succeeds does the production job start, and it waits for the `production` environment's required reviewer approval before touching production. A failed staging release stops the live release automatically. The deploy workflows run these checks themselves before shipping anything because CI also runs for pull requests from forks, and the deploy should only run code that's in the repo.
 
 **5. Check the client IP.** The login rate limit is per IP, and it takes the IP from the `X-Viewer-Ip` header that a CloudFront function adds (`functions/viewer-ip.js`). To check it works, try to sign in 11 times within a minute with an email that has no account. The 11th attempt should get a 429. Then look at the log:
 
@@ -175,12 +175,22 @@ aws logs tail /ecs/talentpipe-prod/backend --since 10m | grep "Rate limit"
 
 It should show your public IP. If it shows a `10.40.x.x` address, everyone is sharing one limit, so check that the `/api/*` behaviour still uses the AllViewerExceptHostHeader origin request policy.
 
-### Custom domain
+### Custom domain and certificate
 
-1. Request a certificate in **us-east-1** for the name (e.g. `app.example.com`) and validate it. CloudFront only uses certificates from that region.
-2. Set `domain_aliases = ["app.example.com"]` and `acm_certificate_arn` in `prod.tfvars`, then apply.
-3. Point the name at `cloudfront_domain_name`, with a CNAME or a Route 53 alias record.
-4. Update `SITE_URL` in both repos and redeploy the backend. Email links and allowed origins use the first alias.
+1. Request and validate an ACM certificate in **us-east-1** for the name(s) (e.g. `app.example.com`); CloudFront only uses certificates from that region:
+
+   ```bash
+   aws acm request-certificate --region us-east-1 \
+     --domain-name app.example.com --validation-method DNS
+   aws acm describe-certificate --region us-east-1 \
+     --certificate-arn <certificate-arn> \
+     --query 'Certificate.DomainValidationOptions[0].ResourceRecord'
+   # Create the returned CNAME in Route 53 (or your DNS provider), then:
+   aws acm wait certificate-validated --region us-east-1 --certificate-arn <certificate-arn>
+   ```
+
+2. Set `domain_aliases = ["app.example.com"]` and `acm_certificate_arn` in `prod.tfvars` (and `staging.tfvars` if staging has a domain), then apply. If the zone is hosted in Route 53 of the same account, also set `route53_zone_id`: Terraform creates the A and AAAA alias records to CloudFront automatically. Without `route53_zone_id`, create a CNAME/alias to `terraform output -raw cloudfront_domain_name`.
+3. Update `SITE_URL` in both repos' production/staging environments and redeploy the backend. Email links and allowed origins use the first alias. The same steps run for staging with a separate `staging.example.com` name and its own certificate, so staging HTTPS is verified before promoting to production.
 
 ### Email
 
@@ -211,7 +221,7 @@ terraform apply staging.tfplan
 terraform output
 ```
 
-`staging.tfvars.example` keeps staging small (`backend_min_count = 1`, autoscaling to two) and leaves `email_enabled` off by default. Never put an API key, password or token in `staging.tfvars`; the database password and JWT key are generated during apply, and the third-party keys go in Secrets Manager.
+`staging.tfvars.example` keeps staging small (`backend_min_count = 1`, autoscaling to two, `db_multi_az = false`) and leaves `email_enabled` off by default. Its optional custom domain and certificate should use a separate staging name (e.g. `staging.example.com`) so HTTPS is exercised before production. Never put an API key, password or token in `staging.tfvars`; the database password and JWT key are generated during apply, and the third-party keys go in Secrets Manager.
 
 **2. Put the secrets in Secrets Manager.**
 
@@ -232,6 +242,7 @@ The AI sidecar reads the Gemini key to generate embeddings, so set it before the
 
 - **Backend and AI sidecar:** push to the `staging` branch, or run `.github/workflows/deploy-staging.yml` (`backend-deploy-staging`) by hand with any commit, tag or branch (the manual default is `development`). It runs the backend tests, builds the backend and AI sidecar images tagged with the commit SHA, registers a task definition with both images, rolls out, verifies both containers are healthy, and smoke-tests `/api/v1/public/jobs` through CloudFront.
 - **Frontend:** in `talentpipe-frontend`, push to its `staging` branch or run `frontend-deploy-staging` by hand. It builds and tests the SPA, syncs it to the staging bucket, invalidates CloudFront and smoke-tests a deep link.
+- **Production promotion:** a push to `master` (or manual `backend-deploy` / `frontend-deploy` run) calls these staging workflows first for that commit. Only after the staging run succeeds does the production job request approval from the reviewers configured on the `production` GitHub environment; a failed staging release stops the live release. Configure required reviewers on `production` in both repositories (Settings > Environments > production) before the first live release.
 
 The first deploy must wait for the Terraform apply and the Gemini secret; without the secret the sidecar is healthy but cannot generate match scores.
 
@@ -281,15 +292,62 @@ The first deploy must wait for the Terraform apply and the Gemini secret; withou
 
 - **No secrets in files:** `git grep` the repo and the environment files; `staging.tfvars`, the workflows and the docs contain only placeholders. The API keys exist only in Secrets Manager, and GitHub holds environment variable values (resource names and URLs), never AWS keys.
 
+### Backup, standby and restore drill
+
+**Standby database decision:** production runs RDS with a Multi-AZ standby (`db_multi_az = true` is the default) so a zone failure fails over automatically; staging keeps `db_multi_az = false` in `staging.tfvars.example` to control cost. Both stacks keep automated backups (`db_backup_retention_days`, 7 days by default) and take a final snapshot on deletion.
+
+**Restore a production backup into staging** (run when AWS access is available; the production and staging stacks are independent):
+
+1. Find the snapshot to rehearse, e.g. the latest automated backup or take a manual one:
+
+   ```bash
+   aws rds describe-db-instance-automated-backups \
+     --db-instance-identifier talentpipe-prod \
+     --query 'DBInstanceAutomatedBackups[0].{id:DBInstanceAutomatedBackupArn,latest:LatestRestorableTime}'
+   aws rds create-db-snapshot --db-instance-identifier talentpipe-prod \
+     --db-snapshot-identifier talentpipe-prod-drill-$(date +%Y%m%d)
+   ```
+
+2. Restore the snapshot as a temporary instance inside the staging VPC (use the staging DB subnet group, security group and parameter group):
+
+   ```bash
+   aws rds restore-db-instance-from-db-snapshot \
+     --db-instance-identifier talentpipe-staging-restore-$(date +%Y%m%d) \
+     --db-snapshot-identifier <snapshot-id> \
+     --db-instance-class db.t4g.micro \
+     --db-subnet-group-name talentpipe-staging \
+     --vpc-security-group-ids <staging-db-security-group-id> \
+     --db-parameter-group-name talentpipe-staging-pg15 \
+     --no-publicly-accessible --no-multi-az
+   aws rds wait db-instance-available --db-instance-identifier <restored-id>
+   ```
+
+3. Record the restore start/end time, then verify completeness against the source row counts (run the same query on source and restored; results must match):
+
+   ```sql
+   SELECT table_name,
+          (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint AS rows
+   FROM information_schema.tables
+   WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+   ORDER BY table_name;
+   SELECT count(*) FILTER (WHERE success), max(version::int) FROM flyway_schema_history;
+   ```
+
+   Also compare `tenants`, `users`, `candidates`, `job_vacancies` and `applications` counts and confirm a known login and public job search work.
+
+4. Point the staging backend at the restored instance (temporarily override `DB_URL` in the staging task definition, or swap the staging DB once verified), run the staging smoke tests and one application/CV download flow, then delete the temporary instance (`aws rds delete-db-instance --db-instance-identifier <restored-id> --skip-final-snapshot`) and restore the normal staging target. Remember to record the elapsed restore time and row-count comparison in the drill log.
+
+**Local restore rehearsal record (2026-12-28):** PostgreSQL 15 (pgvector) container with all current migrations (V1-V35) and seeded data (`tenants=3`, `candidates=2`, `roles=5`), 32 tables. `pg_dump -Fc` backup was 131,745 bytes; restoring into a fresh PostgreSQL 15 container with `pg_restore --no-owner` took **1.14 s**; all 32 tables and every table's row count matched the source snapshot, including every seeded row. The live RDS snapshot restore into AWS staging is documented above and is the remaining cloud-side rehearsal once AWS credentials/stacks are available (local-only scope).
+
 ## Day to day
 
 ### Deploying and rolling back
 
-- **Release:** merge to `master`. `backend-deploy` and `frontend-deploy` test the commit and ship it.
+- **Release:** merge to `master`. `backend-deploy` and `frontend-deploy` first run the reusable staging workflow for that exact commit (test, build, deploy to staging, smoke-test staging). Only on success does the production job become ready; it then waits for approval from the required reviewers on the `production` GitHub environment. If staging fails, production never starts.
 - **Upgrading an existing stack:** apply Terraform before the deploy that needs a new task-definition setting, image repository or secret (this release adds the `ai-service` sidecar, its ECR repo and the Gemini key; populate the Gemini key first). The deploy workflow reads the newest task-definition revision in the family.
 - **Redeploy** (for example after a Terraform change to the backend settings): run the deploy workflow on `master`.
-- **Roll back:** run the deploy workflow with the last good commit SHA. Images are tagged by commit, so nothing gets rebuilt.
-- **Staging:** same rules through `backend-deploy-staging` / `frontend-deploy-staging` on the `staging` branch or a manual run of any ref. The staging GitHub environment can require reviewers or be restricted to the `staging` branch independently of production.
+- **Roll back:** run the deploy workflow with the last good commit SHA. The rollback commit also passes through staging first, then the production approval gate. Images are tagged by commit, so nothing gets rebuilt.
+- **Staging:** direct pushes to the `staging` branch or manual runs of `backend-deploy-staging` / `frontend-deploy-staging` deploy staging only (no production approval needed).
 
 The backend rollout replaces tasks one at a time, and each new task has to pass the readiness check first. If the new tasks never get healthy, ECS goes back to the previous version and the workflow fails. Both the backend and the AI sidecar are essential containers with health checks, so a task is only healthy when both are up.
 

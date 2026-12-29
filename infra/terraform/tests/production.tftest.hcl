@@ -81,8 +81,9 @@ mock_provider "aws" {
 
   mock_resource "aws_cloudfront_distribution" {
     defaults = {
-      arn         = "arn:aws:cloudfront::123456789012:distribution/EMOCK"
-      domain_name = "d111111abcdef8.cloudfront.net"
+      arn            = "arn:aws:cloudfront::123456789012:distribution/EMOCK"
+      domain_name    = "d111111abcdef8.cloudfront.net"
+      hosted_zone_id = "Z2FDTNDATAQYW2"
     }
   }
 
@@ -134,8 +135,9 @@ run "defaults" {
       && aws_db_instance.main.storage_encrypted
       && aws_db_instance.main.deletion_protection
       && aws_db_instance.main.skip_final_snapshot == false
+      && aws_db_instance.main.multi_az
     )
-    error_message = "The database must be private, encrypted, protected from deletion, and snapshot on delete."
+    error_message = "The database must be private, encrypted, protected from deletion, snapshot on delete, and have a standby."
   }
 
   assert {
@@ -292,6 +294,7 @@ run "custom_domain_email_and_high_availability" {
   variables {
     domain_aliases      = ["app.example.com"]
     acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/0000"
+    route53_zone_id     = "Z0123456789ABCDEFGHIJ"
     email_enabled       = true
     single_nat_gateway  = false
     alarm_email         = "ops@example.com"
@@ -328,6 +331,16 @@ run "custom_domain_email_and_high_availability" {
     condition     = length(aws_sns_topic_subscription.alarm_email) == 1
     error_message = "The alarm address must be subscribed."
   }
+
+  assert {
+    condition = (
+      length(aws_route53_record.site_a) == 1 && length(aws_route53_record.site_aaaa) == 1
+      && aws_route53_record.site_a[0].name == "app.example.com"
+      && aws_route53_record.site_aaaa[0].name == "app.example.com"
+      && aws_route53_record.site_a[0].alias[0].name == aws_cloudfront_distribution.main.domain_name
+    )
+    error_message = "The custom domain must have A and AAAA alias records pointing at CloudFront."
+  }
 }
 
 run "a_custom_domain_needs_a_certificate" {
@@ -348,6 +361,7 @@ run "staging_environment" {
     github_environment = "staging"
     backend_min_count  = 1
     backend_max_count  = 2
+    db_multi_az        = false
   }
 
   assert {

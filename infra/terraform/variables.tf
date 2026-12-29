@@ -67,6 +67,17 @@ variable "acm_certificate_arn" {
   }
 }
 
+variable "route53_zone_id" {
+  description = "Optional Route 53 hosted zone id. When set, A and AAAA alias records are created for every name in domain_aliases pointing at CloudFront."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.route53_zone_id == null || length(var.domain_aliases) > 0
+    error_message = "route53_zone_id needs domain_aliases to know which names to point at CloudFront."
+  }
+}
+
 variable "cloudfront_price_class" {
   description = "PriceClass_100 (North America, Europe), PriceClass_200 (adds Asia incl. India, Middle East, Africa) or PriceClass_All."
   type        = string
@@ -187,9 +198,9 @@ variable "db_max_allocated_storage" {
 }
 
 variable "db_multi_az" {
-  description = "A standby in a second zone with automatic failover. Roughly doubles the database cost."
+  description = "A standby in a second zone with automatic failover. On by default for production; staging sets false in staging.tfvars.example to keep cost down."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "db_backup_retention_days" {
