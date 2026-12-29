@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -30,11 +32,15 @@ public class EmailConfig {
      * complete every flow.
      */
     @Bean
-    public EmailService emailService(ResendProperties properties, RestTemplateBuilder builder) {
+    public EmailService emailService(ResendProperties properties,
+                                     RestTemplateBuilder builder,
+                                     Environment environment) {
         if (!properties.isConfigured()) {
-            log.warn("RESEND_API_KEY is not set - running in CONSOLE email mode. "
-                    + "Verification, reset and invitation links will be written to this log "
-                    + "and no mail will be delivered.");
+            if (environment.acceptsProfiles(Profiles.of("prod", "production"))) {
+                throw new IllegalStateException(
+                        "RESEND_API_KEY must be configured when running under prod/production profile.");
+            }
+            log.warn("RESEND_API_KEY is not set - running in CONSOLE email mode (dev/test only).");
             return new ConsoleEmailService();
         }
         // Finite timeouts: a hung mail API must not occupy a pool thread forever.

@@ -1,6 +1,9 @@
 package com.talentpipe.security;
 
 import java.util.List;
+import java.util.Locale;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.health.HealthEndpoint;
@@ -89,6 +92,12 @@ public class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
+                .headers(headers -> headers
+                        .referrerPolicy(referrer -> referrer
+                                .policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter
+                                        .ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        .permissionsPolicyHeader(permissions -> permissions
+                                .policy("camera=(), microphone=(), geolocation=()")))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(tenantResolvingFilter, JwtAuthenticationFilter.class)
                 // Outermost: throttling happens before any password comparison.
@@ -114,7 +123,9 @@ public class SecurityConfig {
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${talentpipe.security.cors.allowed-origins:http://localhost:5173}") List<String> allowedOrigins) {
+            @Value("${talentpipe.security.cors.allowed-origins:http://localhost:5173}") List<String> allowedOrigins,
+            Environment environment) {
+        validateCorsOrigins(allowedOrigins, environment);
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
@@ -123,5 +134,17 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", configuration);
         return source;
+    }
+
+    private static void validateCorsOrigins(List<String> origins, Environment environment) {
+        boolean isProd = environment.acceptsProfiles(Profiles.of("prod", "production"));
+        for (String origin : origins) {
+            if ("*".equals(origin.trim())) {
+                throw new IllegalStateException("Wildcard CORS origin '*' is not permitted.");
+            }
+            if (isProd && !origin.trim().toLowerCase(Locale.ROOT).startsWith("https://")) {
+                throw new IllegalStateException("Production CORS origins must use https://.");
+            }
+        }
     }
 }

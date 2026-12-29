@@ -6,31 +6,25 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Local filesystem implementation of {@link FileStorageService}.
- *
- * <p>Files are written to {@code {uploadDir}/tenant/{tenantId}/{category}/{uuid}.{ext}}.
- * The UUID filename prevents name collisions and URL guessing. The returned
- * URL is a root-relative path, which the frontend resolves against whatever
- * origin it is served from — so the same stored value works behind a dev proxy
- * and a single-origin deployment alike, and survives a host change.
- * In production, switch to {@link S3FileStorageService} via
- * {@code STORAGE_PROVIDER=s3}.</p>
- *
- * <p><b>Not activated in production.</b> Selected only when
- * {@code talentpipe.storage.provider=local} (the default).</p>
+ * Enforces canonical path containment (Sonar S2083) and O(1) tenant-scoped
+ * URL lookup without cross-tenant directory walks.
  */
 public class LocalFileStorageService implements FileStorageService {
 
     private static final Logger log = LoggerFactory.getLogger(LocalFileStorageService.class);
     private static final String NAMESPACE_TENANT = "tenant";
+    private static final String NAMESPACE_CANDIDATE = "candidate";
     private static final String PUBLIC_MEDIA_PREFIX = "/api/v1/public/media/";
+    private static final String PUBLIC_TENANT_PREFIX = "/api/v1/public/media/tenant/";
     private static final String CANDIDATE_MEDIA_PREFIX = "/api/v1/public/media/candidate/";
+    private static final Set<String> ALLOWED_TENANT_CATEGORIES = Set.of("logo", "cover");
 
     private final Path rootDir;
 
@@ -39,29 +33,28 @@ public class LocalFileStorageService implements FileStorageService {
         try {
             Files.createDirectories(rootDir);
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not create storage directory: " + rootDir, e);
+            throw new UncheckedIOException("Could not create storage directory", e);
         }
     }
 
     @Override
     public String store(String namespace, UUID entityId, String category,
                         String filename, byte[] data, String mimeType) {
-        String ext = FileStorageService.extractExtension(filename);
-        Path dir = rootDir.resolve(namespace).resolve(entityId.toString()).resolve(category);
+        String ext = FileStorageService.safeExtensionForMimeOrName(mimeType, filename);
+        Path dir = ContainedPathResolver.resolveContained(rootDir, namespace, entityId.toString(), category);
         try {
             Files.createDirectories(dir);
             String storedName = UUID.randomUUID() + ext;
-            Path target = dir.resolve(storedName);
+            Path target = ContainedPathResolver.resolveContained(dir, storedName);
             Files.write(target, data);
-            log.debug("Stored file locally: {}", target);
+            log.debug("Stored file locally under {}/{}/{}", namespace, entityId, category);
 
             if (NAMESPACE_TENANT.equals(namespace)) {
-                return PUBLIC_MEDIA_PREFIX + category + "/" + storedName;
+                return PUBLIC_TENANT_PREFIX + entityId + "/" + category + "/" + storedName;
             }
-            if ("candidate".equals(namespace) && "photos".equals(category)) {
+            if (NAMESPACE_CANDIDATE.equals(namespace) && "photos".equals(category)) {
                 return CANDIDATE_MEDIA_PREFIX + entityId + "/photos/" + storedName;
             }
-            // For CVs or other protected documents, return relative key
             return namespace + "/" + entityId + "/" + category + "/" + storedName;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to store file", e);
@@ -73,25 +66,14 @@ public class LocalFileStorageService implements FileStorageService {
         if (storedUrlOrKey == null || storedUrlOrKey.isBlank()) {
             throw new IllegalArgumentException("Storage path or key cannot be blank");
         }
-        Path targetPath;
-        if (storedUrlOrKey.startsWith(CANDIDATE_MEDIA_PREFIX)) {
-            targetPath = resolveCandidatePath(storedUrlOrKey);
-        } else if (storedUrlOrKey.startsWith(PUBLIC_MEDIA_PREFIX)) {
-            String[] parts = storedUrlOrKey.split("/");
-            String category = parts[parts.length - 2];
-            String filename = parts[parts.length - 1];
-            targetPath = findLocalFile(rootDir.resolve(NAMESPACE_TENANT), category, filename);
-        } else {
-            targetPath = rootDir.resolve(storedUrlOrKey);
-        }
-
-        if (targetPath == null || !Files.exists(targetPath) || !Files.isRegularFile(targetPath)) {
-            throw new ResourceNotFoundException("File not found at storage location: " + storedUrlOrKey);
+        Path targetPath = resolveStoredPath(storedUrlOrKey);
+        if (Files.isSymbolicLink(targetPath) || !Files.exists(targetPath) || !Files.isRegularFile(targetPath)) {
+            throw new ResourceNotFoundException("File not found at storage location");
         }
         try {
             return Files.readAllBytes(targetPath);
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to read file from storage: " + targetPath, e);
+            throw new UncheckedIOException("Failed to read file from storage", e);
         }
     }
 
@@ -100,66 +82,49 @@ public class LocalFileStorageService implements FileStorageService {
         if (storedUrl == null || storedUrl.isBlank()) {
             return;
         }
-        String path = storedUrl;
-        if (path.contains("://")) {
-            int pathStart = path.indexOf('/', path.indexOf("://") + 3);
-            path = pathStart >= 0 ? path.substring(pathStart) : "";
-        }
-        if (path.startsWith(CANDIDATE_MEDIA_PREFIX)) {
-            deleteQuietly(resolveCandidatePath(path));
+        String path = stripOrigin(storedUrl);
+        if (path.startsWith(PUBLIC_TENANT_PREFIX) || path.startsWith(CANDIDATE_MEDIA_PREFIX)) {
+            deleteContained(path.substring(PUBLIC_MEDIA_PREFIX.length()));
             return;
         }
         if (!path.startsWith("/") && !storedUrl.contains("://")) {
-            deleteQuietly(rootDir.resolve(storedUrl));
-            return;
-        }
-
-        // Extract category and filename for tenant media legacy deletion
-        String[] parts = path.split("/");
-        if (parts.length < 2) {
-            return;
-        }
-        String category = parts[parts.length - 2];
-        String filename = parts[parts.length - 1];
-
-        Path tenantRootDir = rootDir.resolve(NAMESPACE_TENANT);
-        if (!Files.exists(tenantRootDir)) {
-            return;
-        }
-        try (Stream<Path> walker = Files.walk(tenantRootDir)) {
-            walker.filter(p -> p.getFileName().toString().equals(filename)
-                            && p.getParent().getFileName().toString().equals(category))
-                    .forEach(this::deleteQuietly);
-        } catch (IOException e) {
-            log.warn("Error during local file deletion for URL: {}", storedUrl, e);
+            deleteContained(path);
         }
     }
 
-    private Path findLocalFile(Path baseDir, String category, String filename) {
-        if (!Files.exists(baseDir)) {
-            return null;
+    private Path resolveStoredPath(String storedUrlOrKey) {
+        if (storedUrlOrKey.startsWith(PUBLIC_TENANT_PREFIX) || storedUrlOrKey.startsWith(CANDIDATE_MEDIA_PREFIX)) {
+            String relative = storedUrlOrKey.substring(PUBLIC_MEDIA_PREFIX.length());
+            return ContainedPathResolver.resolveContained(rootDir, relative.split("/"));
         }
-        try (Stream<Path> walker = Files.walk(baseDir)) {
-            return walker.filter(p -> p.getFileName().toString().equals(filename)
-                            && p.getParent().getFileName().toString().equals(category))
-                    .findFirst()
-                    .orElse(null);
-        } catch (IOException e) {
-            return null;
+        if (storedUrlOrKey.startsWith(PUBLIC_MEDIA_PREFIX)) {
+            String[] parts = storedUrlOrKey.substring(PUBLIC_MEDIA_PREFIX.length()).split("/");
+            if (parts.length == 2 && ALLOWED_TENANT_CATEGORIES.contains(parts[0])) {
+                throw new ResourceNotFoundException("Legacy tenant media URL must include tenantId");
+            }
+            throw new ResourceNotFoundException("File not found at storage location");
         }
+        return ContainedPathResolver.resolveContained(rootDir, storedUrlOrKey.split("/"));
     }
 
-    private void deleteQuietly(Path path) {
+    private void deleteContained(String relativeKey) {
         try {
-            Files.deleteIfExists(path);
-            log.debug("Deleted local file: {}", path);
-        } catch (IOException e) {
-            log.warn("Could not delete local file: {}", path, e);
+            Path target = ContainedPathResolver.resolveContained(rootDir, relativeKey.split("/"));
+            if (!Files.isSymbolicLink(target)) {
+                Files.deleteIfExists(target);
+            }
+        } catch (ResourceNotFoundException ex) {
+            log.warn("Rejected unsafe local storage deletion path");
+        } catch (IOException ex) {
+            log.warn("Could not delete local file", ex);
         }
     }
 
-    private Path resolveCandidatePath(String url) {
-        String relative = url.substring(PUBLIC_MEDIA_PREFIX.length());
-        return rootDir.resolve(relative);
+    private static String stripOrigin(String storedUrl) {
+        if (!storedUrl.contains("://")) {
+            return storedUrl;
+        }
+        int pathStart = storedUrl.indexOf('/', storedUrl.indexOf("://") + 3);
+        return pathStart >= 0 ? storedUrl.substring(pathStart) : "";
     }
 }

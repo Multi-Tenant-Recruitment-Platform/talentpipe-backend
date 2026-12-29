@@ -25,7 +25,6 @@ class UrlValidatorTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "https://talentpipe.io",
-            "http://localhost:8080",
             "https://www.example.com/path?q=1",
             "talentpipe.io",                   // no scheme — normalizer prepends https://
             "linkedin.com/company/acme"
@@ -37,6 +36,7 @@ class UrlValidatorTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "not a url",
+            "http://localhost:8080",           // single-label host blocked against SSRF
             "://missing-scheme",
             "ftp://"                           // no host
     })

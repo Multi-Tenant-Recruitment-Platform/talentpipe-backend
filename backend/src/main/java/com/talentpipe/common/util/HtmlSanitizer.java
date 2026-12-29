@@ -63,7 +63,7 @@ public class HtmlSanitizer {
      * (one to strip, one to confirm stability); the third covers
      * multiply-encoded payloads without risking an unbounded loop.
      */
-    private static final int MAX_PASSES = 3;
+    private static final int MAX_PASSES = 8;
 
     /**
      * Returns the plain-text content of {@code input} with all HTML markup

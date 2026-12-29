@@ -3,7 +3,9 @@ package com.talentpipe.common.util;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.talentpipe.common.exception.InvalidUploadException;
 import com.talentpipe.common.exception.UnsupportedMediaException;
+import com.talentpipe.common.exception.UploadLimitExceededException;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
@@ -45,7 +47,7 @@ class AbstractFileValidatorTest {
     void rejectsNullFile() {
         ConcreteValidator validator = new ConcreteValidator();
         assertThatThrownBy(() -> validator.validate(null))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidUploadException.class)
                 .hasMessageContaining("Test file file is empty");
     }
 
@@ -54,7 +56,7 @@ class AbstractFileValidatorTest {
         ConcreteValidator validator = new ConcreteValidator();
         MockMultipartFile file = new MockMultipartFile("f", "test.png", "image/png", new byte[0]);
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidUploadException.class)
                 .hasMessageContaining("Test file file is empty");
     }
 
@@ -63,7 +65,7 @@ class AbstractFileValidatorTest {
         ConcreteValidator validator = new ConcreteValidator();
         MockMultipartFile file = new MockMultipartFile("f", "test.png", "image/png", new byte[2048]);
         assertThatThrownBy(() -> validator.validate(file))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(UploadLimitExceededException.class)
                 .hasMessageContaining("exceeds the maximum limit");
     }
 
@@ -73,7 +75,7 @@ class AbstractFileValidatorTest {
         MockMultipartFile file = new MockMultipartFile("f", "test.png", "image/gif", new byte[100]);
         assertThatThrownBy(() -> validator.validate(file))
                 .isInstanceOf(UnsupportedMediaException.class)
-                .hasMessageContaining("Unsupported test file format: 'image/gif'");
+                .hasMessageContaining("Unsupported test file format");
     }
 
     @Test
@@ -82,7 +84,7 @@ class AbstractFileValidatorTest {
         MockMultipartFile file = new MockMultipartFile("f", null, "image/png", new byte[100]);
         assertThatThrownBy(() -> validator.validate(file))
                 .isInstanceOf(UnsupportedMediaException.class)
-                .hasMessageContaining("Unsupported file extension");
+                .hasMessageContaining("Filename is required");
     }
 
     @Test
@@ -148,7 +150,7 @@ class AbstractFileValidatorTest {
             }
         };
         assertThatThrownBy(() -> validator.readHeaderBytes(faultyFile, 4))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidUploadException.class)
                 .hasMessageContaining("Could not read Test file file header");
     }
 }

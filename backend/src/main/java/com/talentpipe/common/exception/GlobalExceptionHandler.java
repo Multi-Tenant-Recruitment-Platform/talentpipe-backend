@@ -20,6 +20,12 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import com.talentpipe.common.exception.InvalidUploadException;
+import com.talentpipe.common.exception.UploadLimitExceededException;
+import com.talentpipe.common.util.SafeTextNormalizer;
+import jakarta.validation.ConstraintViolationException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -72,10 +78,24 @@ public class GlobalExceptionHandler {
      * 400 alongside bean-validation failures, since from the client's point of
      * view it is the same class of problem.
      */
-    @ExceptionHandler(InvalidRequestException.class)
+    @ExceptionHandler({InvalidRequestException.class, InvalidUploadException.class})
     public ResponseEntity<ErrorResponse> handleInvalidRequest(InvalidRequestException ex,
                                                               HttpServletRequest request) {
         return envelope(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException ex,
+                                                                   HttpServletRequest request) {
+        return envelope(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED,
+                "Request validation failed", request);
+    }
+
+    @ExceptionHandler({MissingServletRequestPartException.class, MissingServletRequestParameterException.class})
+    public ResponseEntity<ErrorResponse> handleMissingParameter(Exception ex,
+                                                                HttpServletRequest request) {
+        return envelope(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_PARAMETER,
+                "Required request part or parameter is missing", request);
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
@@ -224,8 +244,8 @@ public class GlobalExceptionHandler {
     // ------------------------------------------------------------------ 413
 
     /** Multipart file exceeds the configured {@code spring.servlet.multipart.max-file-size}. */
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ErrorResponse> handleMaxUploadSize(MaxUploadSizeExceededException ex,
+    @ExceptionHandler({MaxUploadSizeExceededException.class, UploadLimitExceededException.class})
+    public ResponseEntity<ErrorResponse> handleMaxUploadSize(Exception ex,
                                                              HttpServletRequest request) {
         return envelope(HttpStatus.PAYLOAD_TOO_LARGE,
                 "File size exceeds the maximum allowed limit", request);
@@ -245,7 +265,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessRuleException.class)
     public ResponseEntity<ErrorResponse> handleBusinessRule(BusinessRuleException ex,
                                                             HttpServletRequest request) {
-        return envelope(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+        return envelope(HttpStatus.UNPROCESSABLE_ENTITY, ex.getCode(), ex.getMessage(), request);
     }
 
     /** An interview stage without a scorecard; {@code details} names the stage, so the client can link to it. */
@@ -269,7 +289,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
         String correlationId = UUID.randomUUID().toString();
         log.error("Unhandled exception [correlationId={}] on {} {}",
-                correlationId, request.getMethod(), request.getRequestURI(), ex);
+                correlationId,
+                SafeTextNormalizer.forLog(request.getMethod()),
+                SafeTextNormalizer.forLog(request.getRequestURI()),
+                ex);
         return envelope(HttpStatus.INTERNAL_SERVER_ERROR,
                 "An unexpected error occurred. Reference: " + correlationId, request);
     }
@@ -282,9 +305,12 @@ public class GlobalExceptionHandler {
      * Java types. Say what went wrong instead.
      */
     private static String messageFor(FieldError fieldError) {
-        return fieldError.isBindingFailure()
-                ? "'" + fieldError.getRejectedValue() + "' is not an accepted value."
-                : fieldError.getDefaultMessage();
+        if (!fieldError.isBindingFailure()) {
+            return fieldError.getDefaultMessage();
+        }
+        String raw = String.valueOf(fieldError.getRejectedValue());
+        String bounded = raw.length() > 60 ? raw.substring(0, 60) + "..." : raw;
+        return "'" + bounded + "' is not an accepted value.";
     }
 
     /** An envelope with the status's default {@link ErrorCode}. */

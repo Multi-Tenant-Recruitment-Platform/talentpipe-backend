@@ -57,6 +57,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         try {
             UserPrincipal principal = jwtTokenProvider.parseAccessToken(token);
+            if (principal.tenantId() != null && TenantResolvingFilter.isCompanyScoped(request)) {
+                java.util.UUID provisional = TenantContext.get();
+                if (provisional != null && !provisional.equals(principal.tenantId())) {
+                    throw new InvalidTokenException("Tenant claim mismatch");
+                }
+                TenantContext.set(principal.tenantId());
+            }
             var authentication = new UsernamePasswordAuthenticationToken(
                     principal, null, permissionResolver.authoritiesFor(principal));
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

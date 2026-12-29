@@ -7,5 +7,7 @@ public enum NotificationType {
     INVITATION,
     APPLICATION_WITHDRAWN,
     /** Sent to a candidate rejected by AI screening; never written to the tenant-scoped table. */
-    APPLICATION_REJECTED
+    APPLICATION_REJECTED,
+    ACCOUNT_LOCKED,
+    EMAIL_CHANGE
 }

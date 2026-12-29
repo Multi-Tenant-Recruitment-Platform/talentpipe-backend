@@ -39,7 +39,7 @@ class LocalFileStorageServiceTest {
         byte[] data = "hello world".getBytes();
 
         String url = storageService.store(tenantId, "logo", "logo.png", data, "image/png");
-        assertThat(url).startsWith("/api/v1/public/media/logo/");
+        assertThat(url).startsWith("/api/v1/public/media/tenant/" + tenantId + "/logo/");
 
         // File must have been written to tempDir/tenant/{tenantId}/logo/
         Path expectedDir = tempDir.resolve("tenant").resolve(tenantId.toString()).resolve("logo");
@@ -51,7 +51,7 @@ class LocalFileStorageServiceTest {
     void store_returnsNonNullUrl() {
         byte[] data = "image bytes".getBytes();
         String url = storageService.store(tenantId, "logo", "logo.png", data, "image/png");
-        assertThat(url).startsWith("/api/v1/public/media/logo/").endsWith(".png");
+        assertThat(url).startsWith("/api/v1/public/media/tenant/" + tenantId + "/logo/").endsWith(".png");
     }
 
     @Test
@@ -70,7 +70,7 @@ class LocalFileStorageServiceTest {
         assertThat(count).isEqualTo(1);
         // File stored with no extension when filename is null
         String storedName = Files.list(dir).findFirst().get().getFileName().toString();
-        assertThat(storedName).doesNotContain(".");
+        assertThat(storedName).endsWith(".jpg");
     }
 
     @Test
@@ -85,7 +85,7 @@ class LocalFileStorageServiceTest {
 
         Path dir = tempDir.resolve("tenant").resolve(tenantId.toString()).resolve("logo");
         String storedName = Files.list(dir).findFirst().get().getFileName().toString();
-        assertThat(storedName).doesNotContain(".");
+        assertThat(storedName).endsWith(".png");
     }
 
     @Test
@@ -113,8 +113,8 @@ class LocalFileStorageServiceTest {
         Path file = dir.resolve("abc123.png");
         Files.write(file, "image".getBytes());
 
-        // Construct the URL that LocalFileStorageService would produce
-        String fakeUrl = "http://localhost:8080/api/v1/public/media/logo/abc123.png";
+        // Construct the tenant-scoped URL that LocalFileStorageService produces
+        String fakeUrl = "http://localhost:8080/api/v1/public/media/tenant/" + tenantId + "/logo/abc123.png";
 
         storageService.delete(fakeUrl);
 
@@ -162,7 +162,7 @@ class LocalFileStorageServiceTest {
         Files.write(coverFile, "cover".getBytes());
 
         // Delete only the logo
-        storageService.delete("http://localhost/api/v1/public/media/logo/target.png");
+        storageService.delete("http://localhost/api/v1/public/media/tenant/" + tenantId + "/logo/target.png");
 
         assertThat(logoFile).doesNotExist();
         assertThat(coverFile).exists();  // cover file must be untouched

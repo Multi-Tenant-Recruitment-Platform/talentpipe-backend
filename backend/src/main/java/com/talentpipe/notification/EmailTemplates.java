@@ -22,6 +22,8 @@ final class EmailTemplates {
             case INVITATION -> invitation(event);
             case APPLICATION_WITHDRAWN -> applicationWithdrawn(event);
             case APPLICATION_REJECTED -> applicationRejected(event);
+            case ACCOUNT_LOCKED -> accountLocked(event);
+            case EMAIL_CHANGE -> emailChange(event);
         };
     }
 
@@ -88,6 +90,29 @@ final class EmailTemplates {
         return new EmailMessage(event.recipient(), "Update on your application", html);
     }
 
+    private static EmailMessage accountLocked(NotificationRequestedEvent event) {
+        String html = layout(
+                "Account temporarily locked",
+                greeting(event.recipientName())
+                        + "<p>Your TalentPipe account was temporarily locked after repeated unsuccessful sign-in "
+                        + "attempts.</p>"
+                        + "<p>Wait 15 minutes and try again, or reset your password if you do not recognise this "
+                        + "activity.</p>");
+        return new EmailMessage(event.recipient(), "Security alert: account temporarily locked", html);
+    }
+
+    private static EmailMessage emailChange(NotificationRequestedEvent event) {
+        String body = event.link() == null || event.link().isBlank()
+                ? "<p>A request was made to change the email address on your TalentPipe account.</p>"
+                        + "<p>If you did not make this request, reset your password immediately.</p>"
+                : "<p>Confirm your new email address for TalentPipe using the link below.</p>"
+                        + button(event.link(), "Confirm new email")
+                        + "<p style=\"color:#64748b;font-size:13px\">This link expires in 30 minutes and can "
+                        + "be used once.</p>";
+        return new EmailMessage(event.recipient(), "Confirm your TalentPipe email change",
+                layout("Email change request", greeting(event.recipientName()) + body));
+    }
+
     // ------------------------------------------------------------------ util
 
     private static String greeting(String name) {
@@ -97,6 +122,9 @@ final class EmailTemplates {
     }
 
     private static String button(String link, String label) {
+        if (link == null || (!link.startsWith("https://") && !link.startsWith("http://"))) {
+            throw new IllegalArgumentException("Email link must use http or https scheme");
+        }
         String safeLink = escape(link);
         return "<p style=\"margin:28px 0\">"
                 + "<a href=\"" + safeLink + "\" "

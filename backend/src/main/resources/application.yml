@@ -30,7 +30,7 @@ spring:
     # Auto-repair checksum mismatches on startup (dev/CI only).
     # If a migration file is edited after being applied, Flyway updates the
     # stored checksum rather than crashing. Set FLYWAY_REPAIR=false in prod.
-    repair-on-migrate: ${FLYWAY_REPAIR:true}
+    repair-on-migrate: ${FLYWAY_REPAIR:false}
 
   servlet:
     multipart:
@@ -77,6 +77,8 @@ talentpipe:
     cors:
       # Vite dev server origin; production origins are injected per environment.
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    registration:
+      non-enumerating: ${NON_ENUMERATING_REGISTRATION:false}
   app:
     # Base URL of the frontend SPA. Used to build links in emails (verification,
     # password reset, invitations). Override per environment via FRONTEND_BASE_URL.
@@ -109,6 +111,7 @@ talentpipe:
     # Internal URL of the Python FastAPI AI sidecar on the Docker bridge network.
     base-url: ${AI_SERVICE_URL:http://ai-service:8000}
     timeout-seconds: ${AI_SERVICE_TIMEOUT:30}
+    api-key: ${AI_SERVICE_API_KEY:}
     embedding:
       # remote (AI sidecar), stub (deterministic local/dev only — never prod), or off.
       mode: ${AI_EMBEDDING_MODE:remote}
