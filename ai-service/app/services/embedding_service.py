@@ -1,12 +1,13 @@
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.exceptions import EmbeddingGenerationError
+from app.exceptions import NonRetryableEmbeddingError
 from app.llm.embedding_provider import EmbeddingProvider
 from app.models.embedding_request import EmbeddingRequest
 from app.models.embedding_response import EmbeddingResponse
 from app.safety.injection_guard import PromptInjectionGuard
 from app.safety.pii_redactor import CvPiiRedactor
+from app.safety.text_pipeline import normalize_for_safety
 
 DEFAULT_MAX_INPUT_CHARS = 8_000
 
@@ -27,7 +28,7 @@ class EmbeddingPreparationStrategy(Protocol):
 
 
 class CvPreparationStrategy:
-    """Masks direct PII and prompt-injection markers before embedding CV text."""
+    """Normalizes, masks direct PII, and filters injection markers before embedding CV text."""
 
     def __init__(
         self,
@@ -40,16 +41,19 @@ class CvPreparationStrategy:
         self._max_chars = max_chars
 
     def prepare(self, raw_text: str) -> PreparedEmbeddingInput:
-        redacted = self._pii_redactor.redact(raw_text, blind_mode=True)
+        # Pipeline order is security-critical: normalize FIRST so embedded invisible chars
+        # cannot split PII tokens past redaction and get stripped afterwards.
+        normalized = _bound_text(normalize_for_safety(raw_text), self._max_chars)
+        redacted = self._pii_redactor.redact(normalized, blind_mode=True)
         sanitized = self._injection_guard.sanitize_cv(redacted)
         return PreparedEmbeddingInput(
-            text=_normalize_and_bound(sanitized, self._max_chars),
+            text=_bound_text(sanitized, self._max_chars),
             task_type="SEMANTIC_SIMILARITY",
         )
 
 
 class JobPreparationStrategy:
-    """Sanitizes delimiter tags and bounds job specification text before embedding."""
+    """Normalizes, strips delimiter tags, and bounds job text before embedding."""
 
     def __init__(
         self,
@@ -60,9 +64,10 @@ class JobPreparationStrategy:
         self._max_chars = max_chars
 
     def prepare(self, raw_text: str) -> PreparedEmbeddingInput:
-        sanitized = self._injection_guard.sanitize_job_description(raw_text)
+        normalized = _bound_text(normalize_for_safety(raw_text), self._max_chars)
+        sanitized = self._injection_guard.sanitize_job_description(normalized)
         return PreparedEmbeddingInput(
-            text=_normalize_and_bound(sanitized, self._max_chars),
+            text=_bound_text(sanitized, self._max_chars),
             task_type="SEMANTIC_SIMILARITY",
         )
 
@@ -76,7 +81,7 @@ class EmbeddingPreparationRegistry:
     def prepare(self, kind: str, raw_text: str) -> PreparedEmbeddingInput:
         strategy = self._strategies.get(kind)
         if strategy is None:
-            raise EmbeddingGenerationError(f"Unsupported embedding kind: {kind}")
+            raise NonRetryableEmbeddingError(f"Unsupported embedding kind: {kind}")
         return strategy.prepare(raw_text)
 
 
@@ -94,7 +99,7 @@ class EmbeddingService:
     async def generate(self, request: EmbeddingRequest) -> EmbeddingResponse:
         prepared = self._registry.prepare(request.kind, request.text)
         if not prepared.text:
-            raise EmbeddingGenerationError("Text is empty after sanitization")
+            raise NonRetryableEmbeddingError("Text is empty after sanitization")
         vector = await self._provider.embed(prepared.text, prepared.task_type)
         return EmbeddingResponse(
             embedding=vector,
@@ -106,6 +111,5 @@ class EmbeddingService:
         await self._provider.aclose()
 
 
-def _normalize_and_bound(text: str, max_chars: int) -> str:
-    cleaned = text.replace("\x00", "").strip()
-    return cleaned[:max_chars].strip()
+def _bound_text(text: str, max_chars: int) -> str:
+    return text.replace("\x00", "").strip()[:max_chars].strip()

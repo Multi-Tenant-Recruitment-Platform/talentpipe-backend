@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-_MAX_HEADER_SCAN_LINES = 3
+_MAX_HEADER_SCAN_LINES = 5
 _HEADING_AND_ROLE_WORDS = frozenset(
     {
         "curriculum",
@@ -20,6 +20,7 @@ _HEADING_AND_ROLE_WORDS = frozenset(
         "certifications",
         "contact",
         "references",
+        "languages",
         "senior",
         "junior",
         "associate",
@@ -92,7 +93,8 @@ _HEADING_AND_ROLE_WORDS = frozenset(
         "mit",
     }
 )
-_NAME_TOKEN_PATTERN = re.compile(r"^[A-Z][A-Za-z'.-]*$")
+_TITLE_NAME_TOKEN_RE = re.compile(r"^[A-Z][A-Za-z'.-]*$")
+_UPPER_NAME_TOKEN_RE = re.compile(r"^[A-Z][A-Z'.-]{1,}$")
 _SEGMENT_SPLIT_PATTERN = re.compile(r"[,|/\u2022]|(?:\s+-\s+)")
 
 
@@ -159,7 +161,9 @@ class NameHeaderRule:
         if not 2 <= len(tokens) <= 4:
             return False
         for token in tokens:
-            if not _NAME_TOKEN_PATTERN.match(token):
+            is_title = bool(_TITLE_NAME_TOKEN_RE.match(token))
+            is_upper = bool(_UPPER_NAME_TOKEN_RE.match(token))
+            if not (is_title or is_upper):
                 return False
             if token.rstrip(".,").casefold() in _HEADING_AND_ROLE_WORDS:
                 return False
@@ -170,11 +174,11 @@ def _privacy_rules() -> tuple[RedactionRule, ...]:
     # Order matters: emails and URLs precede names so domain/profile tokens never linger.
     return (
         RegexRule.from_pattern(
-            r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+            r"\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}\b",
             "[EMAIL_REDACTED]",
         ),
         RegexRule.from_pattern(
-            r"(?:https?://[^\s<>\"']+|www\.[^\s<>\"']+|(?:linkedin\.com|github\.com)/[^\s<>\"']+)",
+            r"(?:https?://[^\s<>\"']+|www\.[^\s<>\"']+|(?:linkedin\.com|github\.com|gitlab\.com)/[^\s<>\"']+)",
             "[URL_REDACTED]",
         ),
         RegexRule.from_pattern(
@@ -189,7 +193,7 @@ def _privacy_rules() -> tuple[RedactionRule, ...]:
             "[NIC_REDACTED]",
         ),
         RegexRule.from_pattern(
-            r"(?:\b(?:male|female|he/him|she/her|they/them|non-binary)\b|\b(?:mr|mrs|ms)\.)",
+            r"(?:\b(?:male|female|he/him|she/her|they/them|non-binary|miss)\b|\b(?:mr|mrs|ms|mx|dr)\.)",
             "[GENDER_REDACTED]",
             flags=re.IGNORECASE,
         ),
@@ -198,12 +202,7 @@ def _privacy_rules() -> tuple[RedactionRule, ...]:
 
 
 class CvPiiRedactor:
-    """Applies a composable privacy pipeline before sending CV text to external LLMs.
-
-    Direct personal identifiers, contact details, URLs, and gender markers are always masked
-    regardless of `blind_mode`, while university and degree text stays intact so the LLM can
-    evaluate education requirements. Human-reviewer anonymization is handled by `blind_mode`.
-    """
+    """Applies a composable privacy pipeline before sending CV text to external LLMs."""
 
     def __init__(self, extra_rules: Sequence[RedactionRule] = ()):
         self._rules: tuple[RedactionRule, ...] = (*_privacy_rules(), *extra_rules)

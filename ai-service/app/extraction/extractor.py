@@ -3,8 +3,8 @@ from abc import ABC, abstractmethod
 from app.exceptions import UnsupportedDocumentFormatError
 from app.models.extraction_response import ExtractionResponse
 
-_PDF_MAGIC = b"%PDF"
-_ZIP_MAGIC = b"PK"
+_PDF_MAGIC = b"%PDF-"
+_ZIP_LOCAL_HEADER_MAGIC = b"PK\x03\x04"
 
 
 class DocumentExtractor(ABC):
@@ -32,6 +32,6 @@ class DocumentExtractorFactory:
     def _detect_format(self, data: bytes) -> str:
         if data.startswith(_PDF_MAGIC):
             return "PDF"
-        if data.startswith(_ZIP_MAGIC):
+        if data.startswith(_ZIP_LOCAL_HEADER_MAGIC):
             return "DOCX"
         raise UnsupportedDocumentFormatError("Unsupported file format; expected PDF or DOCX")

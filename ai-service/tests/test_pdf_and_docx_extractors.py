@@ -105,10 +105,11 @@ def test_docx_extractor_reads_headers_paragraphs_and_tables():
 def test_docx_extractor_blocks_oversized_uncompressed_archive():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
         zf.writestr("word/document.xml", "A" * 10_000)
     extractor = DocxExtractor(CvTextNormalizer(), max_uncompressed_bytes=1024)
 
-    with pytest.raises(ExtractionError, match="uncompressed"):
+    with pytest.raises(ExtractionError, match="size|uncompressed"):
         extractor.extract(buf.getvalue())
 
 

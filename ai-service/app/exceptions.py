@@ -8,3 +8,7 @@ class UnsupportedDocumentFormatError(ExtractionError):
 
 class EmbeddingGenerationError(Exception):
     """Raised when upstream embedding generation fails or returns an invalid vector."""
+
+
+class NonRetryableEmbeddingError(EmbeddingGenerationError):
+    """Raised for deterministic embedding failures (config, validation, 4xx) that must not retry."""
