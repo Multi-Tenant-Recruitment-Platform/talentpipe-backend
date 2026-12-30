@@ -3,6 +3,7 @@ package com.talentpipe.application.controller;
 import com.talentpipe.application.dto.AdvanceToInterviewRequest;
 import com.talentpipe.application.dto.ApplicantReview;
 import com.talentpipe.application.dto.ApplicantVacancy;
+import com.talentpipe.application.dto.OverrideDecisionRequest;
 import com.talentpipe.application.service.ApplicantReviewService;
 import com.talentpipe.application.service.ApplicantVacancyService;
 import com.talentpipe.candidate.service.CandidateCvService;
@@ -91,6 +92,19 @@ public class ApplicantReviewController {
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         return reviews.advanceToInterview(ApplicantViewers.of(authentication), principal.id(), applicationId,
                 request.version());
+    }
+
+    /**
+     * Overrides an automated decision ({@code AUTO_REJECTED} or {@code AUTO_ADVANCED})
+     * with a mandatory written reason.
+     */
+    @RequirePermission(Permission.Keys.APPLICATIONS_OVERRIDE)
+    @PostMapping("/api/v1/applications/{applicationId}/override-decision")
+    public ApplicantReview overrideDecision(Authentication authentication,
+                                            @PathVariable("applicationId") UUID applicationId,
+                                            @Valid @RequestBody OverrideDecisionRequest request) {
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        return reviews.overrideDecision(ApplicantViewers.of(authentication), principal.id(), applicationId, request);
     }
 
     /**

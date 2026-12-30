@@ -3,8 +3,10 @@ package com.talentpipe.application.service;
 import com.talentpipe.application.dto.ApplicantPage;
 import com.talentpipe.application.dto.ApplicantReview;
 import com.talentpipe.application.dto.HistoryOrigin;
+import com.talentpipe.application.dto.OverrideDecisionRequest;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationStageEvent;
+import com.talentpipe.application.entity.DecisionOverrideCommand;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.entity.StageEventType;
@@ -24,7 +26,9 @@ import com.talentpipe.candidate.service.CandidateCvDetailsService;
 import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
+import com.talentpipe.common.util.HtmlSanitizer;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.repository.JobStageRepository;
@@ -80,6 +84,7 @@ public class ApplicantReviewService {
     private final NamedParameterJdbcTemplate jdbc;
     private final StageScorecards scorecards;
     private final JobScreeningFacade screeningFacade;
+    private final HtmlSanitizer htmlSanitizer;
 
     @SuppressWarnings("java:S107") // the panel draws on each of these once
     public ApplicantReviewService(ApplicationRepository applications, VacancyAccess vacancyAccess,
@@ -88,7 +93,7 @@ public class ApplicantReviewService {
                                   UserRepository users, CandidateCvRepository cvs,
                                   CandidateCvService cvService, CandidateCvDetailsService cvDetailsService,
                                   NamedParameterJdbcTemplate jdbc, StageScorecards scorecards,
-                                  JobScreeningFacade screeningFacade) {
+                                  JobScreeningFacade screeningFacade, HtmlSanitizer htmlSanitizer) {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
         this.candidates = candidates;
@@ -102,6 +107,7 @@ public class ApplicantReviewService {
         this.jdbc = jdbc;
         this.scorecards = scorecards;
         this.screeningFacade = screeningFacade;
+        this.htmlSanitizer = htmlSanitizer;
     }
 
     @Transactional(readOnly = true)
@@ -146,6 +152,71 @@ public class ApplicantReviewService {
         events.save(ApplicationStageEvent.of(application, StageEventType.ADVANCED, fromStage, fromReview,
                 actorUserId, null, Map.of(), now));
         return present(application, vacancy);
+    }
+
+    /**
+     * Overrides an automated decision ({@code AUTO_REJECTED} or {@code AUTO_ADVANCED})
+     * with a mandatory sanitized reason and records {@code DECISION_OVERRIDDEN}.
+     * No email notifications are sent.
+     */
+    @Transactional
+    public ApplicantReview overrideDecision(VacancyViewer viewer, UUID actorUserId, UUID applicationId,
+                                            OverrideDecisionRequest request) {
+        Application application = require(viewer, applicationId);
+        JobVacancy vacancy = vacancyOf(viewer, application);
+        if (application.getVersion() != request.version()) {
+            throw new ConcurrentUpdateException(
+                    "Someone else updated this applicant after you opened it. The latest version is now showing.");
+        }
+        String sanitizedReason = sanitizeOverrideReason(request.reason());
+        UUID fromStage = application.getCurrentStageId();
+        ReviewStatus fromReview = application.getReviewStatus();
+        UUID targetStageId = resolveOverrideStage(application, request.targetStatus());
+        Instant now = Instant.now();
+        application.overrideDecision(new DecisionOverrideCommand(
+                request.targetStatus(), targetStageId, actorUserId, sanitizedReason, now));
+        applications.saveAndFlush(application);
+        events.save(ApplicationStageEvent.of(application, StageEventType.DECISION_OVERRIDDEN,
+                fromStage, fromReview, actorUserId, sanitizedReason, Map.of("overridden", true), now));
+        return present(application, vacancy);
+    }
+
+    private String sanitizeOverrideReason(String rawReason) {
+        if (rawReason == null || rawReason.isBlank()) {
+            throw new InvalidRequestException("Provide a reason for overriding this decision.");
+        }
+        String sanitized = htmlSanitizer.sanitize(rawReason).trim();
+        if (sanitized.isEmpty()) {
+            throw new InvalidRequestException("Provide a reason containing text for overriding this decision.");
+        }
+        return sanitized;
+    }
+
+    private UUID resolveOverrideStage(Application application, ReviewStatus targetStatus) {
+        List<JobStage> pipeline = stages.findAllByJobIdOrderByPositionAsc(application.getJobId());
+        if (application.getReviewStatus() == ReviewStatus.AUTO_REJECTED
+                && targetStatus == ReviewStatus.ADVANCED_BY_RECRUITER) {
+            JobStage firstInterview = firstStage(pipeline, StageType.INTERVIEW);
+            if (firstInterview != null) {
+                scorecards.requireDefinedBeforeEntering(firstInterview);
+                return firstInterview.getId();
+            }
+            JobStage screening = firstStage(pipeline, StageType.SCREENING);
+            return screening == null ? null : screening.getId();
+        }
+        if (application.getReviewStatus() == ReviewStatus.AUTO_ADVANCED
+                && targetStatus == ReviewStatus.MANUAL_REVIEW) {
+            JobStage screening = firstStage(pipeline, StageType.SCREENING);
+            return screening == null ? null : screening.getId();
+        }
+        return application.getCurrentStageId();
+    }
+
+    private static JobStage firstStage(List<JobStage> pipeline, StageType type) {
+        return pipeline.stream()
+                .filter(stage -> stage.getStageType() == type)
+                .findFirst()
+                .orElse(null);
     }
 
     private ApplicantReview present(Application application, JobVacancy vacancy) {

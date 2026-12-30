@@ -502,6 +502,42 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    void overrideDecision_overridesAutoRejected_enforcesScopeVersionAndHistory() {
+        Object applicationId = applyWithCv("Nimal Perera");
+        seedCvScore(applicationId, 45);
+        long version = jdbc.queryForObject("SELECT version FROM applications WHERE id = ?::uuid", Long.class,
+                applicationId);
+        assertThat(jdbc.queryForObject("SELECT review_status FROM applications WHERE id = ?::uuid",
+                String.class, applicationId)).isEqualTo("AUTO_REJECTED");
+
+        String path = "/api/v1/applications/" + applicationId + "/override-decision";
+        assertThat(call(HttpMethod.POST, path, newWorkspace("Serendib Partners").adminToken(),
+                Map.of("targetStatus", "ADVANCED_BY_RECRUITER", "version", version, "reason", "Referral"))
+                .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.POST, path, newMember(company, "INTERVIEWER"),
+                Map.of("targetStatus", "ADVANCED_BY_RECRUITER", "version", version, "reason", "Referral"))
+                .getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, path, company.adminToken(),
+                Map.of("targetStatus", "MANUAL_REVIEW", "version", version, "reason", "Not allowed"))
+                .getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(call(HttpMethod.POST, path, company.adminToken(),
+                Map.of("targetStatus", "ADVANCED_BY_RECRUITER", "version", version - 1, "reason", "Stale"))
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        ResponseEntity<Map<String, Object>> ok = call(HttpMethod.POST, path, company.adminToken(),
+                Map.of("targetStatus", "ADVANCED_BY_RECRUITER", "version", version,
+                        "reason", "Strong GitHub portfolio"));
+        assertThat(ok.getStatusCode()).as("override: %s", ok.getBody()).isEqualTo(HttpStatus.OK);
+        Map<?, ?> app = (Map<?, ?>) ok.getBody().get("application");
+        assertThat(app.get("reviewStatus")).isEqualTo("ADVANCED_BY_RECRUITER");
+        assertThat(app.get("status")).isEqualTo("SHORTLISTED");
+        assertThat(stageTypeOf(ok.getBody())).isEqualTo("INTERVIEW");
+        assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
+                + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
+                .containsExactly("SUBMITTED", "AI_SCREENED", "DECISION_OVERRIDDEN");
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private void seedJobEmbedding(UUID jobId, UUID tenantId) {

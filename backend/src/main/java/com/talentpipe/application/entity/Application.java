@@ -1,6 +1,7 @@
 package com.talentpipe.application.entity;
 
 import com.talentpipe.common.entity.BaseEntity;
+import com.talentpipe.common.exception.BusinessRuleException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -220,5 +221,49 @@ public class Application extends BaseEntity {
             this.currentStageId = screeningStageId;
         }
         return true;
+    }
+
+    /**
+     * Applies an authorized override to an automated screening decision only.
+     *
+     * <ul>
+     *   <li>{@code AUTO_REJECTED} → {@code ADVANCED_BY_RECRUITER} only</li>
+     *   <li>{@code AUTO_ADVANCED} → {@code REJECTED} or {@code MANUAL_REVIEW}</li>
+     * </ul>
+     *
+     * @throws BusinessRuleException (422) if the current status is not automated or the target is illegal
+     */
+    public void overrideDecision(DecisionOverrideCommand command) {
+        if (!reviewStatus.isAutomatedDecision()) {
+            throw new BusinessRuleException(
+                    "Only automated decisions (AUTO_REJECTED or AUTO_ADVANCED) can be overridden.");
+        }
+        if (command.reason() == null || command.reason().isBlank()) {
+            throw new BusinessRuleException("Provide a reason for overriding this decision.");
+        }
+        ApplicationStatus nextStatus = resolveOverrideStatus(reviewStatus, command.targetStatus());
+        this.reviewStatus = command.targetStatus();
+        this.status = nextStatus;
+        if (command.targetStageId() != null) {
+            this.currentStageId = command.targetStageId();
+        }
+        this.decidedAt = command.at();
+        this.decidedBy = command.actorUserId();
+    }
+
+    private static ApplicationStatus resolveOverrideStatus(ReviewStatus current, ReviewStatus target) {
+        if (current == ReviewStatus.AUTO_REJECTED && target == ReviewStatus.ADVANCED_BY_RECRUITER) {
+            return ApplicationStatus.SHORTLISTED;
+        }
+        if (current == ReviewStatus.AUTO_ADVANCED) {
+            if (target == ReviewStatus.REJECTED) {
+                return ApplicationStatus.REJECTED;
+            }
+            if (target == ReviewStatus.MANUAL_REVIEW) {
+                return ApplicationStatus.IN_REVIEW;
+            }
+        }
+        throw new BusinessRuleException(
+                "Cannot override " + current + " to " + target + ".");
     }
 }

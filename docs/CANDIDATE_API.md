@@ -14,6 +14,8 @@ This document details all Candidate-related API endpoints, payload formats, auth
 | `GET` | `/candidates/me` | Bearer (`CANDIDATE`) | `application/json` | Fetches the current authenticated candidate's profile, talent pool status, and active CV metadata. |
 | `PUT` | `/candidates/me` | Bearer (`CANDIDATE`) | `multipart/form-data` | Updates candidate profile attributes, photo, talent pool opt-in/opt-out, and uploads a new CV. |
 | `GET` | `/candidates/me/cv/download` | Bearer (`CANDIDATE`) | Binary / Octet-stream | Downloads the candidate's active CV file attachment. |
+| `GET` | `/candidates/me/cv/details` | Bearer (`CANDIDATE`) | `application/json` | Reads the active CV's 11 extracted/corrected fields, status, version, and any `UNSUPPORTED_CV` warning. |
+| `PUT` | `/candidates/me/cv/details` | Bearer (`CANDIDATE`) | `application/json` | Saves candidate corrections to CV details (optimistic locked; leaves account/NIC fields and embeddings untouched). |
 | `GET` | `/public/media/candidate/{candidateId}/photos/{filename}` | Public | Image stream | Publicly serves candidate profile photos (PNG, JPEG, WebP). |
 
 ---
@@ -172,3 +174,13 @@ To verify that the ID represents a valid calendar day without inferring or stori
 #### Response
 - **`200 OK`**: Image binary stream (`image/png`, `image/jpeg`, or `image/webp`).
 - **`404 Not Found`**: File or candidate photo does not exist.
+
+---
+
+### 3.6 Read & Correct Extracted CV Details
+- **Methods:** `GET` / `PUT`
+- **URL:** `/api/v1/candidates/me/cv/details`
+- **Auth:** Bearer Token (`CANDIDATE` role)
+- Missing scalar fields are `null` and missing lists are `[]` (UI renders `"Not found"`).
+- `warning` carries `{ "code": "UNSUPPORTED_CV", "label": "Unsupported CV", "message": "..." }` when fallback extraction found no readable text.
+- `PUT` requires `version` (`409 CONCURRENT_UPDATE` if stale); strips HTML from free-text fields; marks `editedByCandidate: true` so background AI extraction never overwrites corrections; does **not** alter `candidates` auth/NIC fields or re-embed `cv_embeddings`.

@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.talentpipe.application.dto.OverrideDecisionRequest;
+import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.service.ApplicantQueryService;
 import com.talentpipe.application.service.ApplicantReviewService;
 import com.talentpipe.application.service.ApplicantVacancyService;
@@ -156,5 +158,44 @@ class ApplicantReviewControllerTest {
     void anAnonymousCaller_isTurnedAway() throws Exception {
         mockMvc.perform(get("/api/v1/applicants/vacancies"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void overrideDecision_enforcesPermissionValidationAndCallsService() throws Exception {
+        String body = """
+                {"targetStatus":"ADVANCED_BY_RECRUITER","version":2,"reason":"Strong referral"}
+                """;
+        mockMvc.perform(post("/api/v1/applications/{id}/override-decision", APPLICATION_ID)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/applications/{id}/override-decision", APPLICATION_ID)
+                        .contentType(MediaType.APPLICATION_JSON).content(body)
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_MANAGE)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/applications/{id}/override-decision", APPLICATION_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"ADVANCED_BY_RECRUITER\",\"version\":2,\"reason\":\"  \"}")
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_OVERRIDE)))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/applications/{id}/override-decision", APPLICATION_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"ADVANCED_BY_RECRUITER\",\"version\":2,\"reason\":\""
+                                + "x".repeat(501) + "\"}")
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_OVERRIDE)))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/applications/{id}/override-decision", APPLICATION_ID)
+                        .contentType(MediaType.APPLICATION_JSON).content(body)
+                        .with(asMemberWith(USER_ID, TENANT_ID, Permission.APPLICATIONS_OVERRIDE)))
+                .andExpect(status().isOk());
+
+        verify(reviews).overrideDecision(
+                new VacancyViewer(TENANT_ID, USER_ID, false),
+                USER_ID,
+                APPLICATION_ID,
+                new OverrideDecisionRequest(ReviewStatus.ADVANCED_BY_RECRUITER, 2L, "Strong referral"));
     }
 }

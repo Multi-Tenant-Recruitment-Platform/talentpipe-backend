@@ -108,8 +108,10 @@ class CvExtractionFlowIntegrationTest extends AbstractJobIntegrationTest {
 
         String profile = rest.exchange("/api/v1/candidates/me", HttpMethod.GET,
                 new HttpEntity<>(bearer(candidate)), String.class).getBody();
-        assertThat(profile).contains("kasun.pdf").doesNotContain("Seven years").doesNotContainIgnoringCase("extract");
-        assertThat(uploaded.getBody()).doesNotContain("Seven years").doesNotContainIgnoringCase("extract");
+        assertThat(profile).contains("kasun.pdf").doesNotContain("Seven years")
+                .doesNotContain("extractedText").doesNotContain("extracted_text");
+        assertThat(uploaded.getBody()).doesNotContain("Seven years")
+                .doesNotContain("extractedText").doesNotContain("extracted_text");
     }
 
     @Test

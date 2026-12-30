@@ -401,3 +401,28 @@ End-to-end local walkthrough (console mode):
    with no tenant header.
 6. `POST /auth/forgot-password` → confirm via the logged `/reset-password?token=…`
    link (all existing sessions are revoked).
+
+## CV Details, Unsupported CVs, Ideal-Person Mode, Auto-Decisions & Override
+
+### Structured CV details (`candidate_cv_details`, V40)
+- `GET /api/v1/candidates/me/cv/details` (`CANDIDATE`): returns the active CV's 11 separate fields (`fullName`, `email`, `phone`, `location`, `summary`, `experienceYears`, `skills`, `experience[]`, `education[]`, `certifications`, `languages`), `detailsStatus`, `editedByCandidate`, `version`, and `warning`. Missing scalars are `null`, missing lists are `[]` (UI renders `"Not found"`).
+- `PUT /api/v1/candidates/me/cv/details` (`CANDIDATE`): saves candidate corrections with `@Version` optimistic locking (`409 CONCURRENT_UPDATE`). Does **not** re-embed `cv_embeddings` or mutate account/NIC fields. Never overwritten by async extraction.
+- AI sidecar `POST /api/v1/extract-details`: parses PDF/DOCX via the existing extraction + OCR fallback and returns 11 separate fields; skips Gemini detail extraction when `empty_or_scanned` is `true`.
+
+### Unsupported CV warning (`UNSUPPORTED_CV`)
+- When extraction settles on `EMPTY_OR_SCANNED` or `FAILED` after fallback + OCR, candidate and recruiter endpoints attach:
+  `{ "code": "UNSUPPORTED_CV", "label": "Unsupported CV", "message": "..." }`.
+- Scores stay `null` (`scoreStatus: "UNSUPPORTED_CV"`) — never `0` — and applications move to `MANUAL_REVIEW` with `SCREENING_SKIPPED`.
+
+### Ideal-person mode (stored only, V41)
+- `job_vacancies.ideal_person_mode` accepts `OFF`, `EXTRA_SCORE`, or `RULE` on `IdealMatchingRequest`, `IdealMatchingResponse`, `JobVacancyResponse`, and `ScreeningProfileResponse` (keeping `idealMatchingEnabled` synced). Ideal-person scoring is deferred to the next sprint.
+
+### Threshold auto-decisions & authorized override (`applications.override`, V41)
+- `final_score >= autoThreshold` → `AUTO_ADVANCED` (first `INTERVIEW` stage, or held/kept at `SCREENING` if no `INTERVIEW` stage or scorecard missing).
+- `manualThreshold <= final_score < autoThreshold` → `MANUAL_REVIEW` (`SCREENING`, `IN_REVIEW`).
+- `final_score < manualThreshold` → `AUTO_REJECTED` (`ApplicationStatus.REJECTED`, `SCREENING`); Rejected tabs/counts aggregate `AUTO_REJECTED` + `REJECTED`.
+- `POST /api/v1/applications/{applicationId}/override-decision` (`@RequirePermission("applications.override")`, default for `OWNER` and `RECRUITER`):
+  - Request: `{ "targetStatus": "ADVANCED_BY_RECRUITER" | "REJECTED" | "MANUAL_REVIEW", "version": 1, "reason": "..." }` (mandatory sanitized reason, max 500 chars).
+  - Allowed only on automated decisions: `AUTO_REJECTED` → `ADVANCED_BY_RECRUITER` only; `AUTO_ADVANCED` → `REJECTED` or `MANUAL_REVIEW`.
+  - Records `DECISION_OVERRIDDEN` in `application_stage_events` with `metadata.overridden = true`. No emails sent this sprint.
+  - Errors: `400` blank/HTML-only/oversized reason, `401` unauthenticated, `403` missing `applications.override`, `404` other company/out of scope, `409 CONCURRENT_UPDATE` stale `version`, `422` illegal transition or missing interview scorecard.

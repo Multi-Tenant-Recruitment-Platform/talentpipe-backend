@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.talentpipe.application.dto.ApplicantReview;
+import com.talentpipe.application.dto.OverrideDecisionRequest;
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationStatus;
 import com.talentpipe.application.entity.ApplicationStageEvent;
@@ -34,8 +35,10 @@ import com.talentpipe.candidate.service.CandidateCvDetailsService;
 import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
+import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.common.exception.ScorecardRequiredException;
+import com.talentpipe.common.util.HtmlSanitizer;
 import com.talentpipe.job.entity.JobStage;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.entity.VacancyStatus;
@@ -78,7 +81,7 @@ class ApplicantReviewServiceTest {
 
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
             candidates, matchScores, stages, events, users, cvs, cvService, cvDetailsService, jdbc, scorecards,
-            screeningFacade);
+            screeningFacade, new HtmlSanitizer());
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID jobId = UUID.randomUUID();
@@ -428,6 +431,94 @@ class ApplicantReviewServiceTest {
         assertThatThrownBy(() -> service.advanceToInterview(viewer, actor, applicationId, 0))
                 .isInstanceOf(BusinessRuleException.class);
         verify(events, never()).save(any());
+    }
+
+    // -------------------------------------------------------- override decision
+
+    @Test
+    void overrideDecision_autoRejectedToInterview_sanitizesReasonAndRecordsEvent() {
+        application.applyScreening(ReviewStatus.AUTO_REJECTED, screeningStageId);
+        UUID actor = UUID.randomUUID();
+        OverrideDecisionRequest request = new OverrideDecisionRequest(
+                ReviewStatus.ADVANCED_BY_RECRUITER, 0L, "<b>Strong</b> open-source track record");
+
+        ApplicantReview review = service.overrideDecision(viewer, actor, application.getId(), request);
+
+        assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(review.application().status()).isEqualTo("SHORTLISTED");
+        assertThat(review.currentStageId()).isEqualTo(interviewStageId);
+        ArgumentCaptor<ApplicationStageEvent> line = ArgumentCaptor.forClass(ApplicationStageEvent.class);
+        verify(events).save(line.capture());
+        assertThat(line.getValue().getEventType()).isEqualTo(StageEventType.DECISION_OVERRIDDEN);
+        assertThat(line.getValue().getFromReviewStatus()).isEqualTo(ReviewStatus.AUTO_REJECTED);
+        assertThat(line.getValue().getToReviewStatus()).isEqualTo(ReviewStatus.ADVANCED_BY_RECRUITER);
+        assertThat(line.getValue().getReason()).isEqualTo("Strong open-source track record");
+        assertThat(line.getValue().getMetadata()).containsEntry("overridden", true);
+    }
+
+    @Test
+    void overrideDecision_autoAdvancedToManualReview_movesBackToScreening() {
+        application.applyScreening(ReviewStatus.AUTO_ADVANCED, interviewStageId);
+        UUID actor = UUID.randomUUID();
+
+        ApplicantReview review = service.overrideDecision(viewer, actor, application.getId(),
+                new OverrideDecisionRequest(ReviewStatus.MANUAL_REVIEW, 0L, "Verify tenure dates"));
+
+        assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.MANUAL_REVIEW);
+        assertThat(review.application().status()).isEqualTo("IN_REVIEW");
+        assertThat(review.currentStageId()).isEqualTo(screeningStageId);
+    }
+
+    @Test
+    void overrideDecision_autoAdvancedToRejected_recordsDecisionOverridden() {
+        application.applyScreening(ReviewStatus.AUTO_ADVANCED, interviewStageId);
+        UUID actor = UUID.randomUUID();
+
+        ApplicantReview review = service.overrideDecision(viewer, actor, application.getId(),
+                new OverrideDecisionRequest(ReviewStatus.REJECTED, 0L, "Missing required license"));
+
+        assertThat(review.application().reviewStatus()).isEqualTo(ReviewStatus.REJECTED);
+        assertThat(review.application().status()).isEqualTo("REJECTED");
+    }
+
+    @Test
+    void overrideDecision_htmlOnlyReason_isRejectedWith400() {
+        application.applyScreening(ReviewStatus.AUTO_REJECTED, screeningStageId);
+        UUID applicationId = application.getId();
+        UUID actor = UUID.randomUUID();
+        OverrideDecisionRequest htmlOnly = new OverrideDecisionRequest(
+                ReviewStatus.ADVANCED_BY_RECRUITER, 0L, "<script>alert(1)</script>   ");
+
+        assertThatThrownBy(() -> service.overrideDecision(viewer, actor, applicationId, htmlOnly))
+                .isInstanceOf(InvalidRequestException.class);
+        verify(applications, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void overrideDecision_staleVersion_throwsConflict() {
+        application.applyScreening(ReviewStatus.AUTO_REJECTED, screeningStageId);
+        UUID applicationId = application.getId();
+        UUID actor = UUID.randomUUID();
+        OverrideDecisionRequest stale = new OverrideDecisionRequest(
+                ReviewStatus.ADVANCED_BY_RECRUITER, 5L, "Valid reason");
+
+        assertThatThrownBy(() -> service.overrideDecision(viewer, actor, applicationId, stale))
+                .isInstanceOf(ConcurrentUpdateException.class);
+        verify(applications, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void overrideDecision_illegalTargetOnAutoAdvanced_reportsTransitionErrorNotScorecard() {
+        application.applyScreening(ReviewStatus.AUTO_ADVANCED, interviewStageId);
+        UUID applicationId = application.getId();
+        UUID actor = UUID.randomUUID();
+        OverrideDecisionRequest illegal = new OverrideDecisionRequest(
+                ReviewStatus.ADVANCED_BY_RECRUITER, 0L, "Wrong target");
+
+        assertThatThrownBy(() -> service.overrideDecision(viewer, actor, applicationId, illegal))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Cannot override AUTO_ADVANCED to ADVANCED_BY_RECRUITER");
+        verify(scorecards, never()).requireDefinedBeforeEntering(any());
     }
 
     // --------------------------------------------------------------------- cv

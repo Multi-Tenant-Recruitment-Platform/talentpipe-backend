@@ -118,8 +118,8 @@ class OverviewIntegrationTest extends AbstractJobIntegrationTest {
 
         List<Map<String, Object>> top = list(overview(acme.adminToken()), "topCandidates");
 
-        assertThat(top).extracting(row -> row.get("score")).containsExactly(91, 83, 78, 75, 62);
-        assertThat(person(top.get(0))).containsEntry("name", "Candidate 91").containsEntry("blind", false);
+        assertThat(top).extracting(row -> row.get("score")).containsExactly(78, 75);
+        assertThat(person(top.get(0))).containsEntry("name", "Candidate 78").containsEntry("blind", false);
         assertThat(map(top.get(0), "thresholds")).containsEntry("auto", 80).containsEntry("manual", 70);
     }
 
@@ -164,8 +164,8 @@ class OverviewIntegrationTest extends AbstractJobIntegrationTest {
     void aMemberWithNeitherPermission_seesOnlyTheVacanciesTheyWorkOn() {
         Object theirs = createPublished(acme.adminToken(), "Their Role").get("id");
         Object other = createPublished(acme.adminToken(), "Other Role").get("id");
-        score(theirs, apply(candidate("Amara Silva"), theirs), 80);
-        score(other, apply(candidate("Bimal Dias"), other), 90);
+        score(theirs, apply(candidate("Amara Silva"), theirs), 75);
+        score(other, apply(candidate("Bimal Dias"), other), 76);
         Member interviewer = newMemberWithRole(acme, roleId(acme, "Interviewer"));
 
         Map<String, Object> before = overview(interviewer.token());
@@ -181,7 +181,7 @@ class OverviewIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(map(after, "jobs")).containsEntry("open", 1);
         assertThat(map(after, "applicants")).containsEntry("active", 1);
         assertThat(names(after, "topCandidates")).containsExactly("Amara Silva");
-        assertThat(names(after, "activity")).containsExactly("Amara Silva");
+        assertThat(names(after, "activity")).containsOnly("Amara Silva");
     }
 
     @Test
@@ -238,7 +238,7 @@ class OverviewIntegrationTest extends AbstractJobIntegrationTest {
     private void assertNamesHiddenUntilOnboard(Object job) {
         Object interviewing = apply(candidate("Amara Silva"), job);
         Object waiting = apply(candidate("Bimal Dias"), job);
-        score(job, waiting, 80);
+        score(job, waiting, 75);
         toStage(interviewing, job, "INTERVIEW");
 
         ResponseEntity<String> raw = rest.exchange(OVERVIEW, HttpMethod.GET,

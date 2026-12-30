@@ -69,7 +69,6 @@ class PipelineBoardIntegrationTest extends AbstractJobIntegrationTest {
         Map<String, Object> screeningStage = stage(stages, "SCREENING");
         Map<String, Object> interviewStage = stage(stages, "INTERVIEW");
         Map<String, Object> onboardStage = stage(stages, "ONBOARD");
-        simulateHeldAutoAdvance(applicationId, (String) screeningStage.get("id"));
 
         Map<String, Object> board = board(company.adminToken(), jobId, "?includeInactive=true");
         List<Map<String, Object>> refreshedStages = list(board, "stages");

@@ -84,3 +84,21 @@ to `GET /public/jobs` instead, so totals and pages are right:
 `workplaceTypes` (each with counts) and `salaryRanges`
 (`{ payPeriod, currency, min, max, count }`). That is what `salaryBounds()`
 computes today from the loaded page.
+
+## CV Details, Unsupported CVs, Ideal-Person Mode & Decision Override
+
+- **CV details on profile & review panel:**
+  - Candidate reads/edits via `GET` / `PUT /api/v1/candidates/me/cv/details` (pass `version` back; handle `409 CONCURRENT_UPDATE`).
+  - Render `"Not found"` whenever a scalar field is `null` or a list field is `[]`.
+  - Recruiter review (`GET /api/v1/applications/{id}/review`) returns `cvDetails`, automatically blind-masked (`fullName`, `email`, `phone`, `location`, `education[].institution` → `null`) until `ONBOARD`.
+- **`"Unsupported CV"` warning:**
+  - Check `warning` (`cv.warning`, `cvDetails.warning`, `ApplicantRow.warning`) and `cvWarning` (`ApplicationResponse.cvWarning`, `ApplicantReview.cvWarning`). When present (`code: "UNSUPPORTED_CV"`, `label: "Unsupported CV"`), display the warning and show `—` / `"Unsupported CV"` instead of a numeric score (`score` is `null`, `scoreStatus: "UNSUPPORTED_CV"`).
+- **Ideal-person mode on job form:**
+  - Send `idealPersonMode: "OFF" | "EXTRA_SCORE" | "RULE"` on job create/edit and `PUT /api/v1/jobs/{id}/ideal-matching` (stored only; scoring deferred to the next sprint).
+- **Auto-decisions & override:**
+  - `reviewStatus` now includes `AUTO_REJECTED` (aggregated into the Rejected tab/count alongside `REJECTED`).
+  - Gate the override action on `permissions.includes("applications.override")` (default for Owner and Recruiter).
+  - Call `POST /api/v1/applications/{id}/override-decision { targetStatus, version, reason }` (mandatory reason, max 500 chars):
+    - From `AUTO_REJECTED`: offer `ADVANCED_BY_RECRUITER` (Move to Interview) only.
+    - From `AUTO_ADVANCED`: offer `REJECTED` or `MANUAL_REVIEW`.
+  - Handle `DECISION_OVERRIDDEN` entries in the application history timeline.
