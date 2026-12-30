@@ -24,6 +24,8 @@ public class EmbeddingAsyncConfig {
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(200);
         executor.setThreadNamePrefix("embedding-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(15);
         executor.setRejectedExecutionHandler((task, pool) ->
                 log.warn("Embedding queue is full — target will be backfilled later"));
         executor.initialize();

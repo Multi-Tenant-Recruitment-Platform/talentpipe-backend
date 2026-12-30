@@ -1,7 +1,10 @@
 package com.talentpipe.candidate.controller;
 
+import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
 import com.talentpipe.candidate.dto.MyCandidateProfileResponse;
+import com.talentpipe.candidate.dto.UpdateCandidateCvDetailsRequest;
 import com.talentpipe.candidate.dto.UpdateCandidateProfileRequest;
+import com.talentpipe.candidate.service.CandidateCvDetailsService;
 import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.candidate.service.CandidateProfileService;
 import com.talentpipe.security.UserPrincipal;
@@ -18,6 +21,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,11 +35,14 @@ public class CandidateProfileController {
 
     private final CandidateProfileService profileService;
     private final CandidateCvService cvService;
+    private final CandidateCvDetailsService cvDetailsService;
 
     public CandidateProfileController(CandidateProfileService profileService,
-                                      CandidateCvService cvService) {
+                                      CandidateCvService cvService,
+                                      CandidateCvDetailsService cvDetailsService) {
         this.profileService = profileService;
         this.cvService = cvService;
+        this.cvDetailsService = cvDetailsService;
     }
 
     /**
@@ -54,6 +61,20 @@ public class CandidateProfileController {
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @ModelAttribute UpdateCandidateProfileRequest request) {
         return profileService.updateProfile(principal.id(), request);
+    }
+
+    /** Returns structured details extracted from the candidate's active CV. */
+    @GetMapping("/cv/details")
+    public CandidateCvDetailsResponse getMyCvDetails(@AuthenticationPrincipal UserPrincipal principal) {
+        return cvDetailsService.getActiveCvDetails(principal.id());
+    }
+
+    /** Saves candidate corrections to the structured details of their active CV. */
+    @PutMapping("/cv/details")
+    public CandidateCvDetailsResponse updateMyCvDetails(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody UpdateCandidateCvDetailsRequest request) {
+        return cvDetailsService.updateActiveCvDetails(principal.id(), request);
     }
 
     /**

@@ -3,6 +3,7 @@ package com.talentpipe.candidate.extraction;
 import com.talentpipe.ai.ExtractedCvResult;
 import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.entity.CvExtractionStatus;
+import com.talentpipe.candidate.event.CvExtractionCompletedEvent;
 import com.talentpipe.candidate.event.CvTextExtractedEvent;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import java.time.Instant;
@@ -87,12 +88,17 @@ public class CvExtractionRecorder {
     /** Marks the CV as one that cannot be read. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordUnreadable(UUID cvId) {
-        findPending(cvId).ifPresent(CandidateCv::recordExtractionFailure);
+        findPending(cvId).ifPresent(cv -> {
+            cv.recordExtractionFailure();
+            events.publishEvent(new CvExtractionCompletedEvent(cvId, CvExtractionStatus.FAILED));
+        });
     }
 
     private void publishIfExtracted(UUID cvId, CandidateCv cv) {
         if (cv.getExtractionStatus() == CvExtractionStatus.EXTRACTED) {
             events.publishEvent(new CvTextExtractedEvent(cvId));
+        } else if (cv.getExtractionStatus() == CvExtractionStatus.EMPTY_OR_SCANNED) {
+            events.publishEvent(new CvExtractionCompletedEvent(cvId, CvExtractionStatus.EMPTY_OR_SCANNED));
         }
     }
 

@@ -10,11 +10,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
 import com.talentpipe.candidate.dto.CandidateCvResponse;
 import com.talentpipe.candidate.dto.MyCandidateProfileResponse;
+import com.talentpipe.candidate.entity.CvDetailsStatus;
+import com.talentpipe.candidate.service.CandidateCvDetailsService;
 import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.candidate.service.CandidateProfileService;
+import com.talentpipe.common.exception.ConcurrentUpdateException;
 import com.talentpipe.testsupport.WebMvcSecurityTestConfig;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +44,9 @@ class CandidateProfileControllerTest {
 
     @MockitoBean
     private CandidateCvService cvService;
+
+    @MockitoBean
+    private CandidateCvDetailsService cvDetailsService;
 
     private UUID candidateId;
     private MyCandidateProfileResponse mockResponse;
@@ -119,5 +127,53 @@ class CandidateProfileControllerTest {
                 .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("resume.pdf")))
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF))
                 .andExpect(content().bytes(dummyCv));
+    }
+
+    @Test
+    void getAndUpdateMyCvDetails_enforceAuthValidationAndConflict() throws Exception {
+        UUID cvId = UUID.randomUUID();
+        CandidateCvDetailsResponse details = new CandidateCvDetailsResponse(
+                cvId, CvDetailsStatus.EXTRACTED, true, "Kasun", "kasun@example.com", null,
+                "Colombo", "Dev", 4, List.of("Java"), List.of(), List.of(), List.of(), List.of(),
+                null, null, 1L);
+        when(cvDetailsService.getActiveCvDetails(candidateId)).thenReturn(details);
+        when(cvDetailsService.updateActiveCvDetails(eq(candidateId), any()))
+                .thenReturn(details)
+                .thenThrow(new ConcurrentUpdateException("stale"));
+
+        mockMvc.perform(get("/api/v1/candidates/me/cv/details")
+                        .with(WebMvcSecurityTestConfig.asUser(candidateId, null, "CANDIDATE")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Kasun"))
+                .andExpect(jsonPath("$.phone").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/candidates/me/cv/details")
+                        .with(WebMvcSecurityTestConfig.asUser(candidateId, UUID.randomUUID(), "COMPANY_ADMIN")))
+                .andExpect(status().isForbidden());
+
+        String validBody = """
+                {"version": 0, "fullName": "Kasun", "email": "kasun@example.com", "skills": ["Java"]}
+                """;
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/candidates/me/cv/details")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody)
+                        .with(WebMvcSecurityTestConfig.asUser(candidateId, null, "CANDIDATE")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.editedByCandidate").value(true));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/candidates/me/cv/details")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody)
+                        .with(WebMvcSecurityTestConfig.asUser(candidateId, null, "CANDIDATE")))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/candidates/me/cv/details")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .with(WebMvcSecurityTestConfig.asUser(candidateId, null, "CANDIDATE")))
+                .andExpect(status().isBadRequest());
     }
 }

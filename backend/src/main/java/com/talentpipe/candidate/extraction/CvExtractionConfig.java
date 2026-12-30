@@ -32,6 +32,8 @@ public class CvExtractionConfig {
         executor.setMaxPoolSize(5);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("cv-extract-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(15);
         executor.setRejectedExecutionHandler((task, pool) ->
                 log.warn("CV extraction queue is full - the CV stays PENDING"));
         executor.initialize();

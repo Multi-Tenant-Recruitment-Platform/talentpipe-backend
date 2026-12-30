@@ -1,6 +1,7 @@
 package com.talentpipe.candidate.service;
 
 import com.talentpipe.auth.entity.UserStatus;
+import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
 import com.talentpipe.candidate.dto.CandidateCvResponse;
 import com.talentpipe.candidate.dto.MyCandidateProfileResponse;
 import com.talentpipe.candidate.dto.UpdateCandidateProfileRequest;
@@ -39,19 +40,23 @@ public class CandidateProfileService {
 
     private final CandidateRepository candidateRepository;
     private final CandidateCvService cvService;
+    private final CandidateCvDetailsService cvDetailsService;
     private final CandidatePhotoValidator photoValidator;
     private final FileStorageService storageService;
     private final TalentPoolAuditService auditService;
     private final HtmlSanitizer htmlSanitizer;
 
+    @SuppressWarnings("java:S107") // pre-existing facade collaborators; cvDetailsService added for profile response
     public CandidateProfileService(CandidateRepository candidateRepository,
                                    CandidateCvService cvService,
+                                   CandidateCvDetailsService cvDetailsService,
                                    CandidatePhotoValidator photoValidator,
                                    FileStorageService storageService,
                                    TalentPoolAuditService auditService,
                                    HtmlSanitizer htmlSanitizer) {
         this.candidateRepository = candidateRepository;
         this.cvService = cvService;
+        this.cvDetailsService = cvDetailsService;
         this.photoValidator = photoValidator;
         this.storageService = storageService;
         this.auditService = auditService;
@@ -101,7 +106,17 @@ public class CandidateProfileService {
         Optional<CandidateCv> activeCv = cvService.getActiveCv(candidate.getId());
 
         CandidateCvResponse cvResponse = activeCv
-                .map(cv -> new CandidateCvResponse(cv.getFileName(), cv.getFileSizeBytes(), cv.getStorageUrl()))
+                .map(cv -> {
+                    CandidateCvDetailsResponse details = cvDetailsService
+                            .findDetailsForCv(cv.getId(), candidate.getId())
+                            .orElse(null);
+                    return new CandidateCvResponse(
+                            cv.getFileName(),
+                            cv.getFileSizeBytes(),
+                            cv.getStorageUrl(),
+                            cv.getExtractionStatus(),
+                            details);
+                })
                 .orElse(null);
 
         return new MyCandidateProfileResponse(

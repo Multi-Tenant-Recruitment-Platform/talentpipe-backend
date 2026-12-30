@@ -46,6 +46,9 @@ class CandidateProfileServiceTest {
     private CandidateCvService cvService;
 
     @Mock
+    private CandidateCvDetailsService cvDetailsService;
+
+    @Mock
     private CandidatePhotoValidator photoValidator;
 
     @Mock
