@@ -86,10 +86,10 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(row).containsEntry("scoreStatus", "SCORED");
         assertThat(row).containsEntry("score", 82);
         assertThat(row).containsEntry("semanticMatch", 82);
-        assertThat(row).containsEntry("reviewStatus", "PENDING_SCREENING");
+        assertThat(row).containsEntry("reviewStatus", "AUTO_ADVANCED");
         assertThat(jdbc.queryForList("SELECT event_type FROM application_stage_events "
                 + "WHERE application_id = ?::uuid ORDER BY created_at, id", String.class, applicationId))
-                .containsExactly("SUBMITTED");
+                .containsExactly("SUBMITTED", "AI_SCREENED");
     }
 
     @Test
@@ -130,14 +130,17 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
     @Test
     void theBands_andPaging_keepTheRankedOrder() {
         Object low = setReviewWithScore(applyWithCv("Ruwan Low"), "REJECTED", 40);
+        Object autoLow = setReviewWithScore(applyWithCv("Saman AutoLow"), "AUTO_REJECTED", 45);
         Object manual = setReviewWithScore(applyWithCv("Mala Manual"), "MANUAL_REVIEW", 75);
         Object auto85 = setReviewWithScore(applyWithCv("Amal Eighty"), "AUTO_ADVANCED", 85);
         Object byRecruiter = setReviewWithScore(applyWithCv("Rani Recruiter"), "ADVANCED_BY_RECRUITER", 60);
         Object auto92 = setReviewWithScore(applyWithCv("Bimal Ninety"), "AUTO_ADVANCED", 92);
 
-        assertThat(ids(list(company.adminToken(), "?band=auto"))).containsExactly(auto92, auto85, byRecruiter);
+        assertThat(rows(list(company.adminToken(), "?band=auto"))).extracting(r -> r.get("applicationId"))
+                .containsExactly(auto92, auto85, byRecruiter);
         assertThat(ids(list(company.adminToken(), "?band=manual"))).containsExactly(manual);
-        assertThat(ids(list(company.adminToken(), "?band=rejected"))).containsExactly(low);
+        assertThat(ids(list(company.adminToken(), "?band=rejected"))).containsExactly(autoLow, low);
+        assertThat(counts(list(company.adminToken(), ""))).containsEntry("rejected", 2);
         assertThat(ids(list(company.adminToken(), "?size=2&page=1"))).containsExactly(byRecruiter, manual);
     }
 
@@ -199,7 +202,8 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
                 .containsEntry("semanticMatch", 60);
 
         List<Map<String, Object>> cards = maps(
-                call(HttpMethod.GET, "/api/v1/jobs/" + hybridJobId + "/board", company.adminToken(), null)
+                call(HttpMethod.GET, "/api/v1/jobs/" + hybridJobId + "/board?includeInactive=true",
+                        company.adminToken(), null)
                         .getBody().get("cards"));
         assertThat(cards.get(0))
                 .containsEntry("applicationId", strongAppId.toString())
@@ -361,7 +365,7 @@ class ApplicantDashboardIntegrationTest extends AbstractJobIntegrationTest {
         assertThat(maps(review.get("stages")).stream().map(stage -> stage.get("type")).toList())
                 .containsExactly("POST_APPLICATION", "SCREENING", "INTERVIEW", "ONBOARD");
         assertThat(maps(review.get("history")).stream().map(line -> line.get("type")).toList())
-                .containsExactly("SUBMITTED");
+                .containsExactly("SUBMITTED", "AI_SCREENED");
     }
 
     @Test

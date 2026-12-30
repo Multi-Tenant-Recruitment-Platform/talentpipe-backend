@@ -17,7 +17,7 @@ public enum ScreeningOutcome {
         return switch (this) {
             case AUTO_ADVANCED -> ReviewStatus.AUTO_ADVANCED;
             case MANUAL_REVIEW -> ReviewStatus.MANUAL_REVIEW;
-            case AUTO_REJECTED -> ReviewStatus.REJECTED;
+            case AUTO_REJECTED -> ReviewStatus.AUTO_REJECTED;
         };
     }
 }

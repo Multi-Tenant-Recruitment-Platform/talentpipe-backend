@@ -5,6 +5,7 @@ import com.talentpipe.job.dto.IdealMatchingRequest;
 import com.talentpipe.job.dto.IdealMatchingResponse;
 import com.talentpipe.job.dto.MatchingCriterionRequest;
 import com.talentpipe.job.dto.ScreeningProfileResponse;
+import com.talentpipe.job.entity.IdealPersonMode;
 import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.entity.MatchingCategory;
@@ -109,6 +110,7 @@ public class IdealMatchingService {
         return new ScreeningProfileResponse(
                 vacancy.getId(),
                 enabled,
+                vacancy.getIdealPersonMode(),
                 vacancy.isBlindModeEnabled(),
                 content.title(),
                 content.jobSummary(),
@@ -162,7 +164,7 @@ public class IdealMatchingService {
     public List<Wanted> prepare(JobVacancy vacancy, IdealMatchingRequest request) {
         List<Wanted> criteria = criteriaOf(request);
         List<String> degreeTypes = isDegree(vacancy.content().education()) ? clean(request.degreeTypes()) : List.of();
-        vacancy.describeIdealCandidate(request.enabled(), degreeTypes, clean(request.niceToHaveCertifications()));
+        vacancy.describeIdealCandidate(request.resolvedMode(), degreeTypes, clean(request.niceToHaveCertifications()));
         return criteria;
     }
 
@@ -191,7 +193,8 @@ public class IdealMatchingService {
      * criteria but has matching off.
      */
     public List<Wanted> prepareCopy(JobVacancy source, JobVacancy copy) {
-        copy.describeIdealCandidate(source.isIdealMatchingEnabled() && copy.isIdealMatchingAvailable(),
+        IdealPersonMode copiedMode = copy.isIdealMatchingAvailable() ? source.getIdealPersonMode() : IdealPersonMode.OFF;
+        copy.describeIdealCandidate(copiedMode,
                 source.getMatchingDegreeTypes(), source.getMatchingNiceToHaveCertifications());
         return stored(source).stream()
                 .map(row -> new Wanted(row.getCategory(), row.getName(), percent(row.getWeight()),
@@ -224,7 +227,7 @@ public class IdealMatchingService {
      * profile is the one the create request carries.
      */
     public static void requireComplete(IdealMatchingRequest request, String lead) {
-        if (request == null || !request.enabled()) {
+        if (request == null || !request.resolvedMode().isActive()) {
             return;
         }
         refuseIfIncomplete(criteriaOf(request), lead);
@@ -291,6 +294,7 @@ public class IdealMatchingService {
         return new IdealMatchingResponse(
                 vacancy.isIdealMatchingAvailable(),
                 vacancy.isIdealMatchingEnabled(),
+                vacancy.getIdealPersonMode(),
                 criteria,
                 total,
                 vacancy.getMatchingDegreeTypes(),

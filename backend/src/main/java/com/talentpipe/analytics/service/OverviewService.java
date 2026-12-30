@@ -81,9 +81,9 @@ public class OverviewService {
     /** One row per kind of stage; an application on no stage has only been received. */
     private static final String COUNTS_SQL = VISIBLE + """
             SELECT coalesce(st.stage_type, 'POST_APPLICATION') AS stage_type,
-                   count(*) FILTER (WHERE a.review_status NOT IN ('REJECTED', 'WITHDRAWN')) AS active,
+                   count(*) FILTER (WHERE a.review_status NOT IN ('AUTO_REJECTED', 'REJECTED', 'WITHDRAWN')) AS active,
                    count(*) FILTER (WHERE a.review_status IN ('PENDING_SCREENING', 'MANUAL_REVIEW')) AS awaiting,
-                   count(*) FILTER (WHERE a.review_status = 'REJECTED') AS rejected,
+                   count(*) FILTER (WHERE a.review_status IN ('AUTO_REJECTED', 'REJECTED')) AS rejected,
                    count(*) FILTER (WHERE a.review_status = 'WITHDRAWN') AS withdrawn
             """ + APPLICANTS + """
             WHERE v.status = 'PUBLISHED'
@@ -111,7 +111,7 @@ public class OverviewService {
                          AND e.from_stage_id IS DISTINCT FROM e.to_stage_id), a.created_at) AS since
             """ + APPLICANTS + """
             WHERE v.status = 'PUBLISHED' AND st.stage_type = 'INTERVIEW'
-              AND a.review_status NOT IN ('REJECTED', 'WITHDRAWN')
+              AND a.review_status NOT IN ('AUTO_REJECTED', 'REJECTED', 'WITHDRAWN')
             ORDER BY yours DESC, since, a.id
             LIMIT :limit
             """;

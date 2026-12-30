@@ -276,6 +276,8 @@ class ApplicantQueryServiceTest {
             assertThat(band.statuses()).isNotEmpty();
         }
         assertThat(ApplicantQueryService.Band.ALL.statuses()).hasSize(ReviewStatus.values().length);
+        assertThat(ApplicantQueryService.Band.REJECTED.statuses())
+                .containsExactly("AUTO_REJECTED", "REJECTED");
     }
 
     @Test

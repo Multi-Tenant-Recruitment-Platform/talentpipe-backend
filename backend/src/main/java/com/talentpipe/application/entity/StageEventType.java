@@ -16,5 +16,7 @@ public enum StageEventType {
     HIRED,
     WITHDRAWN,
     /** The averaged interview feedback was recorded and compared with the round benchmark. */
-    INTERVIEW_RESULT
+    INTERVIEW_RESULT,
+    /** An authorized person overrode an automated screening decision with a reason. */
+    DECISION_OVERRIDDEN
 }

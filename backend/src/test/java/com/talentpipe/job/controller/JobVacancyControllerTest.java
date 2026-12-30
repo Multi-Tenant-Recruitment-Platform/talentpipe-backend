@@ -35,6 +35,7 @@ import com.talentpipe.job.dto.JobVacancyResponse;
 import com.talentpipe.job.dto.MatchingCriterionRequest;
 import com.talentpipe.job.dto.ScreeningProfileResponse;
 import com.talentpipe.job.dto.VacancyFeaturesRequest;
+import com.talentpipe.job.entity.IdealPersonMode;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.entity.MatchingCategory;
 import com.talentpipe.job.entity.MatchingRequirement;
@@ -798,12 +799,14 @@ class JobVacancyControllerTest {
     @Test
     void idealMatching_isReadableByAnyCompanyMemberWhoSeesTheVacancy() throws Exception {
         when(idealMatching.get(WORKS_ON_IT, VACANCY)).thenReturn(new IdealMatchingResponse(true, true,
+                IdealPersonMode.RULE,
                 List.of(new IdealMatchingResponse.Criterion(UUID.randomUUID(), MatchingCategory.TECHNICAL_SKILL, "Java", 100,
                         MatchingRequirement.MUST_HAVE, 0)),
                 100, List.of("Computer Science"), List.of()));
 
         mockMvc.perform(get("/api/v1/jobs/{id}/ideal-matching", VACANCY).with(as("INTERVIEWER")))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idealPersonMode").value("RULE"))
                 .andExpect(jsonPath("$.criteria[0].name").value("Java"))
                 .andExpect(jsonPath("$.criteria[0].requirement").value("MUST_HAVE"))
                 .andExpect(jsonPath("$.totalWeightPercent").value(100));
@@ -811,10 +814,13 @@ class JobVacancyControllerTest {
 
     @Test
     void replaceIdealMatching_passesTheProfileThrough() throws Exception {
-        IdealMatchingRequest request = new IdealMatchingRequest(true, List.of(new MatchingCriterionRequest(
-                MatchingCategory.TECHNICAL_SKILL, "Java", 100, MatchingRequirement.MUST_HAVE)), List.of(), List.of());
+        IdealMatchingRequest request = new IdealMatchingRequest(true, IdealPersonMode.EXTRA_SCORE,
+                List.of(new MatchingCriterionRequest(
+                        MatchingCategory.TECHNICAL_SKILL, "Java", 100, MatchingRequirement.MUST_HAVE)),
+                List.of(), List.of());
         when(idealMatching.replace(SEES_ALL, VACANCY, request)).thenReturn(
-                new IdealMatchingResponse(true, true, List.of(), 100, List.of(), List.of()));
+                new IdealMatchingResponse(true, true, IdealPersonMode.EXTRA_SCORE, List.of(), 100, List.of(),
+                        List.of()));
 
         mockMvc.perform(json(put("/api/v1/jobs/{id}/ideal-matching", VACANCY), request).with(as("HR_MANAGER")))
                 .andExpect(status().isOk());
@@ -860,7 +866,7 @@ class JobVacancyControllerTest {
     @Test
     void screeningProfile_answersTheWeightsAsFractions_forTheAiService() throws Exception {
         when(idealMatching.screeningProfile(SEES_ALL, VACANCY)).thenReturn(new ScreeningProfileResponse(
-                VACANCY, true, false, "Backend Engineer", "Summary", "Description",
+                VACANCY, true, IdealPersonMode.EXTRA_SCORE, false, "Backend Engineer", "Summary", "Description",
                 List.of(new ScreeningProfileResponse.CriterionWeight("Java", 0.6),
                         new ScreeningProfileResponse.CriterionWeight("Kafka", 0.4)),
                 List.of("Java"), List.of("Kafka"), List.of("Docker"), 3, "Bachelor’s degree", List.of("Computer Science"),

@@ -14,6 +14,7 @@ import com.talentpipe.job.dto.IdealMatchingRequest;
 import com.talentpipe.job.dto.IdealMatchingResponse;
 import com.talentpipe.job.dto.MatchingCriterionRequest;
 import com.talentpipe.job.dto.ScreeningProfileResponse;
+import com.talentpipe.job.entity.IdealPersonMode;
 import com.talentpipe.job.entity.JobScreeningCriteria;
 import com.talentpipe.job.entity.JobVacancy;
 import com.talentpipe.job.entity.MatchingCategory;
@@ -260,10 +261,44 @@ class IdealMatchingServiceTest {
         verify(criteriaRepository, never()).findAllByJobIdOrderByPositionAscNameAsc(any());
     }
 
+    @Test
+    void prepare_storesExplicitIdealPersonModeAndSynchronizesEnabled() {
+        IdealMatchingRequest ruleRequest = new IdealMatchingRequest(
+                false, IdealPersonMode.RULE,
+                List.of(skill("Java", 100, MatchingRequirement.MUST_HAVE)),
+                List.of(), List.of());
+        service.prepare(vacancy, ruleRequest);
+        assertThat(vacancy.getIdealPersonMode()).isEqualTo(IdealPersonMode.RULE);
+        assertThat(vacancy.isIdealMatchingEnabled()).isTrue();
+
+        IdealMatchingRequest offRequest = new IdealMatchingRequest(
+                true, IdealPersonMode.OFF, List.of(), List.of(), List.of());
+        service.prepare(vacancy, offRequest);
+        assertThat(vacancy.getIdealPersonMode()).isEqualTo(IdealPersonMode.OFF);
+        assertThat(vacancy.isIdealMatchingEnabled()).isFalse();
+    }
+
+    @Test
+    void prepareCopy_copiesModeWhenAvailable_andTurnsOffWhenUnavailable() {
+        vacancy.describeIdealCandidate(IdealPersonMode.RULE, List.of(), List.of());
+        JobVacancy availableCopy = VacancyFixtures.draftOnPipeline(TENANT);
+        availableCopy.offerIdealMatching(true);
+        JobVacancy plainCopy = VacancyFixtures.draftOnPipeline(TENANT);
+
+        service.prepareCopy(vacancy, availableCopy);
+        service.prepareCopy(vacancy, plainCopy);
+
+        assertThat(availableCopy.getIdealPersonMode()).isEqualTo(IdealPersonMode.RULE);
+        assertThat(availableCopy.isIdealMatchingEnabled()).isTrue();
+        assertThat(plainCopy.getIdealPersonMode()).isEqualTo(IdealPersonMode.OFF);
+        assertThat(plainCopy.isIdealMatchingEnabled()).isFalse();
+    }
+
     // -------------------------------------------------------------- fixtures
 
     private static IdealMatchingRequest profile(boolean enabled, MatchingCriterionRequest... criteria) {
-        return new IdealMatchingRequest(enabled, List.of(criteria), List.of("Computer Science", "computer science"),
+        return new IdealMatchingRequest(enabled, null, List.of(criteria),
+                List.of("Computer Science", "computer science"),
                 List.of("AWS Solutions Architect"));
     }
 

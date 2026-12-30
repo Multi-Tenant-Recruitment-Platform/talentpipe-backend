@@ -1,6 +1,7 @@
 package com.talentpipe.job.dto;
 
 import com.talentpipe.job.entity.EmploymentType;
+import com.talentpipe.job.entity.IdealPersonMode;
 import com.talentpipe.job.entity.PayPeriod;
 import com.talentpipe.job.entity.ShiftType;
 import com.talentpipe.job.entity.VacancyStatus;
@@ -110,6 +111,7 @@ public record JobVacancyResponse(
         boolean blindModeEnabled,
         boolean idealMatchingAvailable,
         boolean idealMatchingEnabled,
+        IdealPersonMode idealPersonMode,
 
         UUID createdBy,
         String createdByName,

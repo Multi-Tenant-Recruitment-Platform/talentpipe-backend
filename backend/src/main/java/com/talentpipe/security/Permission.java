@@ -80,6 +80,9 @@ public enum Permission {
                     + "vacancies they are on the hiring team of."),
     APPLICATIONS_MANAGE(Keys.APPLICATIONS_MANAGE, Group.HIRING,
             "Move applicants", "Move applicants between pipeline stages and reject them."),
+    APPLICATIONS_OVERRIDE(Keys.APPLICATIONS_OVERRIDE, Group.HIRING,
+            "Override auto decisions",
+            "Override automatic advance or reject decisions with a written reason."),
 
     // ------------------------------------------------------------ interviews
     INTERVIEWS_SCHEDULE(Keys.INTERVIEWS_SCHEDULE, Group.INTERVIEWS,
@@ -106,6 +109,7 @@ public enum Permission {
         public static final String PIPELINE_TEMPLATES_MANAGE = "pipeline.templates.manage";
         public static final String APPLICATIONS_VIEW_ALL = "applications.view.all";
         public static final String APPLICATIONS_MANAGE = "applications.manage";
+        public static final String APPLICATIONS_OVERRIDE = "applications.override";
         public static final String INTERVIEWS_SCHEDULE = "interviews.schedule";
         public static final String INTERVIEWS_CONDUCT = "interviews.conduct";
 

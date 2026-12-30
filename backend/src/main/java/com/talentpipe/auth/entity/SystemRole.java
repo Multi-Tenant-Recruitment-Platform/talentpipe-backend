@@ -39,6 +39,7 @@ public enum SystemRole {
                     Permission.JOBS_PUBLISH,
                     Permission.APPLICATIONS_VIEW_ALL,
                     Permission.APPLICATIONS_MANAGE,
+                    Permission.APPLICATIONS_OVERRIDE,
                     Permission.INTERVIEWS_SCHEDULE)),
 
     INTERVIEWER("Interviewer",

@@ -118,6 +118,7 @@ public class ApplicantQueryService {
                         WHEN 'ADVANCED_BY_RECRUITER' THEN 0
                         WHEN 'MANUAL_REVIEW' THEN 1
                         WHEN 'PENDING_SCREENING' THEN 2
+                        WHEN 'AUTO_REJECTED' THEN 3
                         WHEN 'REJECTED' THEN 3
                         ELSE 4
                     END
@@ -180,7 +181,7 @@ public class ApplicantQueryService {
                         ReviewStatus.ADVANCED_BY_RECRUITER.name());
                 case MANUAL_REVIEW -> List.of(ReviewStatus.MANUAL_REVIEW.name());
                 case PENDING -> List.of(ReviewStatus.PENDING_SCREENING.name());
-                case REJECTED -> List.of(ReviewStatus.REJECTED.name());
+                case REJECTED -> List.of(ReviewStatus.AUTO_REJECTED.name(), ReviewStatus.REJECTED.name());
                 case WITHDRAWN -> List.of(ReviewStatus.WITHDRAWN.name());
             };
         }
@@ -256,7 +257,7 @@ public class ApplicantQueryService {
                        count(*) FILTER (WHERE review_status = 'ADVANCED_BY_RECRUITER') AS by_recruiter,
                        count(*) FILTER (WHERE review_status = 'MANUAL_REVIEW') AS manual,
                        count(*) FILTER (WHERE review_status = 'PENDING_SCREENING') AS pending,
-                       count(*) FILTER (WHERE review_status = 'REJECTED') AS rejected,
+                       count(*) FILTER (WHERE review_status IN ('AUTO_REJECTED', 'REJECTED')) AS rejected,
                        count(*) FILTER (WHERE review_status = 'WITHDRAWN') AS withdrawn
                 FROM applications
                 WHERE tenant_id = :tenantId AND job_id = :jobId

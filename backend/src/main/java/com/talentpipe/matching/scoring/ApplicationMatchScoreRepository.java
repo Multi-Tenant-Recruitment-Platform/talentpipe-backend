@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -135,11 +136,14 @@ public class ApplicationMatchScoreRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final HybridMatchScorer hybridScorer;
+    private final ApplicationEventPublisher events;
 
     public ApplicationMatchScoreRepository(NamedParameterJdbcTemplate jdbc,
-                                           HybridMatchScorer hybridScorer) {
+                                           HybridMatchScorer hybridScorer,
+                                           ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.hybridScorer = hybridScorer;
+        this.events = events;
     }
 
     @Transactional
@@ -206,6 +210,8 @@ public class ApplicationMatchScoreRepository {
         } finally {
             arrays.forEach(SqlValue::cleanup);
         }
+        rows.forEach(row -> events.publishEvent(
+                new ApplicationMatchScoreUpdatedEvent(row.applicationId(), row.tenantId())));
         return rows.size();
     }
 

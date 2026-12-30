@@ -254,6 +254,11 @@ public class JobVacancy extends BaseEntity {
     @Column(name = "ideal_matching_enabled", nullable = false)
     private boolean idealMatchingEnabled;
 
+    /** Off / Extra score / Rule (stored only this sprint; scorer deferred to next sprint). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ideal_person_mode", nullable = false, length = 20)
+    private IdealPersonMode idealPersonMode = IdealPersonMode.OFF;
+
     /** Accepted degree types when the education asked for is a degree. Not weighted. */
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "matching_degree_types", nullable = false, columnDefinition = "TEXT[]")
@@ -457,12 +462,29 @@ public class JobVacancy extends BaseEntity {
      */
     public void describeIdealCandidate(boolean enabled, List<String> degreeTypes,
                                        List<String> niceToHaveCertifications) {
+        describeIdealCandidate(
+                enabled ? IdealPersonMode.EXTRA_SCORE : IdealPersonMode.OFF,
+                degreeTypes,
+                niceToHaveCertifications);
+    }
+
+    /**
+     * Sets the ideal candidate profile's mode and keeps {@code idealMatchingEnabled}
+     * synchronized ({@code mode.isActive()}).
+     *
+     * @throws BusinessRuleException (422) the vacancy is closed or archived, or
+     *         an active mode is requested where its pipeline does not offer it
+     */
+    public void describeIdealCandidate(IdealPersonMode mode, List<String> degreeTypes,
+                                       List<String> niceToHaveCertifications) {
         requireEditable();
-        if (enabled && !idealMatchingAvailable) {
+        IdealPersonMode effectiveMode = Objects.requireNonNullElse(mode, IdealPersonMode.OFF);
+        if (effectiveMode.isActive() && !idealMatchingAvailable) {
             throw new BusinessRuleException(
                     "This vacancy's pipeline template does not offer ideal candidate matching.");
         }
-        this.idealMatchingEnabled = enabled;
+        this.idealPersonMode = effectiveMode;
+        this.idealMatchingEnabled = effectiveMode.isActive();
         this.matchingDegreeTypes = List.copyOf(degreeTypes);
         this.matchingNiceToHaveCertifications = List.copyOf(niceToHaveCertifications);
     }
@@ -473,6 +495,10 @@ public class JobVacancy extends BaseEntity {
 
     public boolean isIdealMatchingEnabled() {
         return idealMatchingEnabled;
+    }
+
+    public IdealPersonMode getIdealPersonMode() {
+        return idealPersonMode;
     }
 
     public List<String> getMatchingDegreeTypes() {

@@ -352,6 +352,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 .switches(true, true)
                 .idealMatching(new IdealMatchingRequest(
                         true,
+                        null,
                         List.of(
                                 new MatchingCriterionRequest(
                                         MatchingCategory.TECHNICAL_SKILL, SKILL_JAVA, 30, MatchingRequirement.MUST_HAVE),

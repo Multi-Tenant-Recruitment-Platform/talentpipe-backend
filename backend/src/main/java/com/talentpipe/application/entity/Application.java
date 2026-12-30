@@ -109,7 +109,8 @@ public class Application extends BaseEntity {
             case WITHDRAWN -> ReviewStatus.WITHDRAWN;
             case APPLIED, IN_REVIEW -> null;
         };
-        if (status == ApplicationStatus.IN_REVIEW && reviewStatus == ReviewStatus.REJECTED) {
+        if (status == ApplicationStatus.IN_REVIEW
+                && (reviewStatus == ReviewStatus.REJECTED || reviewStatus == ReviewStatus.AUTO_REJECTED)) {
             this.reviewStatus = ReviewStatus.MANUAL_REVIEW;
             this.decidedAt = null;
             this.decidedBy = null;
@@ -159,10 +160,12 @@ public class Application extends BaseEntity {
     }
 
     /**
-     * Whether the application can still move: not rejected and not withdrawn.
+     * Whether the application can still move: not rejected (auto or manual) and not withdrawn.
      */
     public boolean isInTheRunning() {
-        return reviewStatus != ReviewStatus.REJECTED && reviewStatus != ReviewStatus.WITHDRAWN;
+        return reviewStatus != ReviewStatus.REJECTED
+                && reviewStatus != ReviewStatus.AUTO_REJECTED
+                && reviewStatus != ReviewStatus.WITHDRAWN;
     }
 
     /**
@@ -210,7 +213,7 @@ public class Application extends BaseEntity {
         this.reviewStatus = verdict;
         this.status = switch (verdict) {
             case MANUAL_REVIEW -> ApplicationStatus.IN_REVIEW;
-            case REJECTED -> ApplicationStatus.REJECTED;
+            case REJECTED, AUTO_REJECTED -> ApplicationStatus.REJECTED;
             default -> this.status;
         };
         if (screeningStageId != null) {

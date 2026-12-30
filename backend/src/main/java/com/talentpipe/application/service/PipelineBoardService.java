@@ -77,14 +77,14 @@ public class PipelineBoardService {
               ON ams.application_id = n.id AND ams.tenant_id = :tenantId
             LEFT JOIN job_stages st ON st.id = n.current_stage_id AND st.tenant_id = :tenantId
             WHERE CAST(:includeInactive AS boolean)
-               OR n.review_status NOT IN ('REJECTED', 'WITHDRAWN')
+               OR n.review_status NOT IN ('AUTO_REJECTED', 'REJECTED', 'WITHDRAWN')
             ORDER BY ams.final_score DESC NULLS LAST, n.created_at ASC, n.id ASC
             """;
 
     private static final String INACTIVE_COUNT_SQL = """
             SELECT count(*) FROM applications
             WHERE tenant_id = :tenantId AND job_id = :jobId
-              AND review_status IN ('REJECTED', 'WITHDRAWN')
+              AND review_status IN ('AUTO_REJECTED', 'REJECTED', 'WITHDRAWN')
             """;
 
     private static final String LAST_CHANGED_SQL = """
@@ -187,7 +187,9 @@ public class PipelineBoardService {
     }
 
     private static boolean isActive(ReviewStatus status) {
-        return status != ReviewStatus.REJECTED && status != ReviewStatus.WITHDRAWN;
+        return status != ReviewStatus.REJECTED
+                && status != ReviewStatus.AUTO_REJECTED
+                && status != ReviewStatus.WITHDRAWN;
     }
 
     private static ApplicantPage.Thresholds thresholds(VacancyScreeningView view) {

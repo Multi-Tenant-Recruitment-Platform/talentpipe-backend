@@ -1217,7 +1217,7 @@ class JobVacancyServiceTest {
     }
 
     private static IdealMatchingRequest matching(MatchingCriterionRequest... criteria) {
-        return new IdealMatchingRequest(true, List.of(criteria), List.of(), List.of());
+        return new IdealMatchingRequest(true, null, List.of(criteria), List.of(), List.of());
     }
 
     /** The vacancy as filed by {@code creator}. */

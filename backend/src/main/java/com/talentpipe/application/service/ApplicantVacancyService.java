@@ -43,7 +43,7 @@ public class ApplicantVacancyService {
                    count(a.id) FILTER (WHERE a.review_status = 'ADVANCED_BY_RECRUITER') AS by_recruiter,
                    count(a.id) FILTER (WHERE a.review_status = 'MANUAL_REVIEW') AS manual,
                    count(a.id) FILTER (WHERE a.review_status = 'PENDING_SCREENING') AS pending,
-                   count(a.id) FILTER (WHERE a.review_status = 'REJECTED') AS rejected,
+                   count(a.id) FILTER (WHERE a.review_status IN ('AUTO_REJECTED', 'REJECTED')) AS rejected,
                    count(a.id) FILTER (WHERE a.review_status = 'WITHDRAWN') AS withdrawn,
                    max(a.created_at) AS last_applied_at
             FROM job_vacancies v

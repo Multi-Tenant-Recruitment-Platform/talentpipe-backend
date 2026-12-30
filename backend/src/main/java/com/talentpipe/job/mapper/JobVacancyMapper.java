@@ -90,6 +90,7 @@ public class JobVacancyMapper {
                 vacancy.isBlindModeEnabled(),
                 vacancy.isIdealMatchingAvailable(),
                 vacancy.isIdealMatchingEnabled(),
+                vacancy.getIdealPersonMode(),
 
                 vacancy.getCreatedBy(),
                 createdByName,

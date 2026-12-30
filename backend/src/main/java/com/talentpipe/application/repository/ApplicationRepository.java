@@ -2,6 +2,7 @@ package com.talentpipe.application.repository;
 
 import com.talentpipe.application.entity.Application;
 import com.talentpipe.application.entity.ApplicationStatus;
+import com.talentpipe.application.entity.ReviewStatus;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -32,4 +33,7 @@ public interface ApplicationRepository extends JpaRepository<Application, UUID> 
 
     /** The given applications that belong to this vacancy; always in the same order, so two bulk moves cannot deadlock. */
     List<Application> findAllByIdInAndTenantIdAndJobIdOrderByIdAsc(Collection<UUID> ids, UUID tenantId, UUID jobId);
+
+    /** Pending applications referencing a CV whose extraction finished as unsupported. */
+    List<Application> findAllByCvIdAndReviewStatus(UUID cvId, ReviewStatus reviewStatus);
 }

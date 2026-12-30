@@ -18,6 +18,7 @@ class DemoVacancyTest {
     void toRequest_preservesIdealMatchingConfiguration() {
         IdealMatchingRequest matching = new IdealMatchingRequest(
                 true,
+                com.talentpipe.job.entity.IdealPersonMode.EXTRA_SCORE,
                 List.of(new MatchingCriterionRequest(
                         MatchingCategory.TECHNICAL_SKILL, "Java", 100, MatchingRequirement.MUST_HAVE)),
                 List.of("Computer Science"),
