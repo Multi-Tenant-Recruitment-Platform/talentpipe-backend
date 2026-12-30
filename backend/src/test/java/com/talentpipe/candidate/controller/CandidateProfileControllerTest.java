@@ -135,7 +135,7 @@ class CandidateProfileControllerTest {
         CandidateCvDetailsResponse details = new CandidateCvDetailsResponse(
                 cvId, CvDetailsStatus.EXTRACTED, true, "Kasun", "kasun@example.com", null,
                 "Colombo", "Dev", 4, List.of("Java"), List.of(), List.of(), List.of(), List.of(),
-                null, null, 1L);
+                null, null, 1L, null);
         when(cvDetailsService.getActiveCvDetails(candidateId)).thenReturn(details);
         when(cvDetailsService.updateActiveCvDetails(eq(candidateId), any()))
                 .thenReturn(details)

@@ -22,10 +22,15 @@ import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.application.repository.ApplicationStageEventRepository;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
+import com.talentpipe.ai.StructuredCvFields.EducationItem;
+import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
 import com.talentpipe.candidate.entity.Candidate;
 import com.talentpipe.candidate.entity.CandidateCv;
+import com.talentpipe.candidate.entity.CvDetailsStatus;
+import com.talentpipe.candidate.entity.CvExtractionStatus;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
+import com.talentpipe.candidate.service.CandidateCvDetailsService;
 import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
@@ -66,12 +71,13 @@ class ApplicantReviewServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final CandidateCvRepository cvs = mock(CandidateCvRepository.class);
     private final CandidateCvService cvService = mock(CandidateCvService.class);
+    private final CandidateCvDetailsService cvDetailsService = mock(CandidateCvDetailsService.class);
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
     private final StageScorecards scorecards = mock(StageScorecards.class);
     private final JobScreeningFacade screeningFacade = mock(JobScreeningFacade.class);
 
     private final ApplicantReviewService service = new ApplicantReviewService(applications, vacancyAccess,
-            candidates, matchScores, stages, events, users, cvs, cvService, jdbc, scorecards,
+            candidates, matchScores, stages, events, users, cvs, cvService, cvDetailsService, jdbc, scorecards,
             screeningFacade);
 
     private final UUID tenantId = UUID.randomUUID();
@@ -168,16 +174,45 @@ class ApplicantReviewServiceTest {
     @Test
     void inBlindMode_theCvIsMasked() {
         when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
+        CandidateCvDetailsResponse maskedDetails = new CandidateCvDetailsResponse(
+                cvId, CvDetailsStatus.EXTRACTED, false, null, null, null, null, "Backend dev", 5,
+                List.of("Java"), List.of(), List.of(new EducationItem("BSc", "CS", null, 2020)),
+                List.of(), List.of("English"), null, null, 0L, null);
+        when(cvDetailsService.findMaskedDetailsForCv(cvId, application.getCandidateId()))
+                .thenReturn(Optional.of(maskedDetails));
 
         ApplicantReview review = service.review(viewer, application.getId());
 
         assertThat(review.cv().fileName()).isEqualTo("CV");
         assertThat(review.cv().maskedText()).contains("Java developer");
+        assertThat(review.cvDetails().fullName()).isNull();
+        assertThat(review.cvDetails().education().get(0).institution()).isNull();
         assertThat(review.toString())
                 .doesNotContainIgnoringCase("perera")
                 .doesNotContain("ann@example.com")
                 .doesNotContain("77 000 0000")
                 .doesNotContainIgnoringCase("of colombo");
+    }
+
+    @Test
+    void unsupportedCv_returnsWarningAndNullScoreNeverZero() {
+        CandidateCv scanned = mock(CandidateCv.class);
+        when(scanned.getFileName()).thenReturn("scan.pdf");
+        when(scanned.getMimeType()).thenReturn("application/pdf");
+        when(scanned.getFileSizeBytes()).thenReturn(2048L);
+        when(scanned.getExtractionStatus()).thenReturn(CvExtractionStatus.EMPTY_OR_SCANNED);
+        when(cvs.findById(cvId)).thenReturn(Optional.of(scanned));
+
+        ApplicantReview review = service.review(viewer, application.getId());
+
+        assertThat(review.cvWarning()).isNotNull();
+        assertThat(review.cvWarning().code()).isEqualTo("UNSUPPORTED_CV");
+        assertThat(review.cvWarning().label()).isEqualTo("Unsupported CV");
+        assertThat(review.score()).isNotNull();
+        assertThat(review.score().status()).isEqualTo("UNSUPPORTED_CV");
+        assertThat(review.score().overallScore()).isNull();
+        assertThat(review.score().semanticMatch()).isNull();
+        verify(matchScores, never()).findByApplicationId(any(), any());
     }
 
     @Test
@@ -218,6 +253,13 @@ class ApplicantReviewServiceTest {
         when(stages.findAllByJobIdOrderByPositionAsc(jobId)).thenReturn(List.of(screening, interview, onboard));
         ReflectionTestUtils.setField(application, "currentStageId", onboardStageId);
         when(screeningFacade.effectiveBlindMode(tenantId, false)).thenReturn(true);
+        CandidateCvDetailsResponse revealedDetails = new CandidateCvDetailsResponse(
+                cvId, CvDetailsStatus.EXTRACTED, false, "Ann Perera", "ann@example.com",
+                "+94 77 000 0000", "Colombo", "Backend dev", 5, List.of("Java"), List.of(),
+                List.of(new EducationItem("BSc", "CS", "University of Colombo", 2020)),
+                List.of(), List.of("English"), null, null, 0L, null);
+        when(cvDetailsService.findDetailsForCv(cvId, application.getCandidateId()))
+                .thenReturn(Optional.of(revealedDetails));
 
         ApplicantReview review = service.review(viewer, application.getId());
 
@@ -225,6 +267,8 @@ class ApplicantReviewServiceTest {
                 new ApplicantReview.Candidate("Ann Perera", "ann@example.com", "+94 77 000 0000", "Colombo"));
         assertThat(review.application().vacancy().blindMode()).isTrue();
         assertThat(review.cv()).isEqualTo(new ApplicantReview.Cv("ann.pdf", "application/pdf", 1024L, null));
+        assertThat(review.cvDetails().fullName()).isEqualTo("Ann Perera");
+        assertThat(review.cvDetails().education().get(0).institution()).isEqualTo("University of Colombo");
 
         service.cv(viewer, application.getId());
         verify(cvService).loadCvResource(cvId, application.getCandidateId());

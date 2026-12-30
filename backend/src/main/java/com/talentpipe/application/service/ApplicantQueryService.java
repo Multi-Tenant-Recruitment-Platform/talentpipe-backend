@@ -7,6 +7,8 @@ import com.talentpipe.application.dto.ApplicantSummary;
 import com.talentpipe.application.entity.ReviewStatus;
 import com.talentpipe.application.entity.ScreeningBands;
 import com.talentpipe.application.screening.BlindMode;
+import com.talentpipe.candidate.dto.CvWarningResponse;
+import com.talentpipe.candidate.entity.CvExtractionStatus;
 import com.talentpipe.common.exception.InvalidRequestException;
 import com.talentpipe.job.dto.VacancyScreeningView;
 import com.talentpipe.job.service.JobScreeningFacade;
@@ -75,6 +77,7 @@ public class ApplicantQueryService {
     private static final String FROM_WHERE = """
             FROM ranked r
             JOIN candidates c ON c.id = r.candidate_id
+            LEFT JOIN candidate_cvs cv ON cv.id = r.cv_id
             LEFT JOIN application_match_scores ams
               ON ams.application_id = r.id AND ams.tenant_id = :tenantId
             LEFT JOIN job_stages st ON st.id = r.current_stage_id AND st.tenant_id = :tenantId
@@ -84,17 +87,28 @@ public class ApplicantQueryService {
                    OR lower(c.email) LIKE CAST(:q AS text) ESCAPE '\\')
             """;
 
+    private static final String GUARDED_SCORE =
+            " CASE WHEN cv.extraction_status IN ('EMPTY_OR_SCANNED', 'FAILED') THEN NULL ELSE ams.final_score END ";
+    private static final String GUARDED_SEMANTIC =
+            " CASE WHEN cv.extraction_status IN ('EMPTY_OR_SCANNED', 'FAILED') THEN NULL ELSE ams.semantic_match END ";
+
     // Only constants are joined with '+' (never String.format), so each statement is fixed text.
     private static final String COUNT_SQL = RANKED + "SELECT count(*)\n" + FROM_WHERE;
 
     private static final String PAGE_SQL = RANKED + """
             SELECT r.id, r.seq, r.created_at, r.review_status,
                    c.full_name, c.email,
-                   CASE WHEN ams.application_id IS NOT NULL THEN 'SCORED' ELSE 'PENDING' END AS score_status,
-                   ams.final_score,
-                   ams.semantic_match,
-                   ams.matched_skills,
-                   ams.missing_skills,
+                   cv.extraction_status AS cv_extraction_status,
+                   CASE
+                       WHEN cv.extraction_status IN ('EMPTY_OR_SCANNED', 'FAILED') THEN 'UNSUPPORTED_CV'
+                       WHEN ams.application_id IS NOT NULL THEN 'SCORED'
+                       ELSE 'PENDING'
+                   END AS score_status,
+                   """ + GUARDED_SCORE + " AS final_score,\n"
+                   + GUARDED_SEMANTIC + " AS semantic_match,\n"
+                   + """
+                   CASE WHEN cv.extraction_status IN ('EMPTY_OR_SCANNED', 'FAILED') THEN NULL ELSE ams.matched_skills END AS matched_skills,
+                   CASE WHEN cv.extraction_status IN ('EMPTY_OR_SCANNED', 'FAILED') THEN NULL ELSE ams.missing_skills END AS missing_skills,
                    st.id AS stage_id, st.name AS stage_name, st.stage_type
             """ + FROM_WHERE + """
             ORDER BY
@@ -108,11 +122,16 @@ public class ApplicantQueryService {
                         ELSE 4
                     END
                 END ASC,
-                CASE WHEN :sort = 'DEFAULT' THEN ams.final_score END DESC NULLS LAST,
-                CASE WHEN :sort = 'SCORE' AND :ascending THEN ams.final_score END ASC NULLS LAST,
-                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN ams.final_score END DESC NULLS LAST,
-                CASE WHEN :sort = 'SEMANTIC_MATCH' AND :ascending THEN ams.semantic_match END ASC NULLS LAST,
-                CASE WHEN :sort = 'SEMANTIC_MATCH' AND NOT :ascending THEN ams.semantic_match END DESC NULLS LAST,
+                CASE WHEN :sort = 'DEFAULT' THEN """ + GUARDED_SCORE + """
+                END DESC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND :ascending THEN """ + GUARDED_SCORE + """
+                END ASC NULLS LAST,
+                CASE WHEN :sort = 'SCORE' AND NOT :ascending THEN """ + GUARDED_SCORE + """
+                END DESC NULLS LAST,
+                CASE WHEN :sort = 'SEMANTIC_MATCH' AND :ascending THEN """ + GUARDED_SEMANTIC + """
+                END ASC NULLS LAST,
+                CASE WHEN :sort = 'SEMANTIC_MATCH' AND NOT :ascending THEN """ + GUARDED_SEMANTIC + """
+                END DESC NULLS LAST,
                 CASE WHEN :sort = 'APPLIED_AT' AND :ascending THEN r.created_at END ASC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.created_at END DESC,
                 CASE WHEN :sort = 'APPLIED_AT' AND NOT :ascending THEN r.id END DESC,
@@ -305,9 +324,13 @@ public class ApplicantQueryService {
         UUID stageId = rs.getObject("stage_id", UUID.class);
         ApplicantRow.StageRef stage = stageId == null ? null
                 : new ApplicantRow.StageRef(stageId, rs.getString("stage_name"), rs.getString("stage_type"));
-        Integer score = intOrNull(rs.getObject("final_score"));
-        Integer semanticMatch = intOrNull(rs.getObject("semantic_match"));
-        String scoreStatus = rs.getString("score_status");
+        CvWarningResponse warning = CvWarningResponse.forRecruiter(parseCvStatus(rs.getString("cv_extraction_status")));
+        boolean unsupported = warning != null;
+        Integer score = unsupported ? null : intOrNull(rs.getObject("final_score"));
+        Integer semanticMatch = unsupported ? null : intOrNull(rs.getObject("semantic_match"));
+        String scoreStatus = resolveScoreStatus(unsupported, rs.getString("score_status"));
+        List<String> matched = unsupported ? List.of() : SqlTextArrays.read(rs, "matched_skills");
+        List<String> missing = unsupported ? List.of() : SqlTextArrays.read(rs, "missing_skills");
         boolean hidden = BlindMode.hidesIdentity(blind, rs.getString("stage_type"));
         return new ApplicantRow(
                 rs.getObject("id", UUID.class),
@@ -316,11 +339,23 @@ public class ApplicantQueryService {
                 rs.getTimestamp("created_at").toInstant(),
                 score,
                 semanticMatch,
-                scoreStatus == null ? "PENDING" : scoreStatus,
+                scoreStatus,
                 ReviewStatus.valueOf(rs.getString("review_status")),
-                SqlTextArrays.read(rs, "matched_skills"),
-                SqlTextArrays.read(rs, "missing_skills"),
-                stage);
+                matched,
+                missing,
+                stage,
+                warning);
+    }
+
+    private static CvExtractionStatus parseCvStatus(String raw) {
+        return raw == null ? null : CvExtractionStatus.valueOf(raw);
+    }
+
+    private static String resolveScoreStatus(boolean unsupported, String rawStatus) {
+        if (unsupported) {
+            return CvWarningResponse.UNSUPPORTED_CV_CODE;
+        }
+        return rawStatus == null ? "PENDING" : rawStatus;
     }
 
     private static Integer intOrNull(Object value) {

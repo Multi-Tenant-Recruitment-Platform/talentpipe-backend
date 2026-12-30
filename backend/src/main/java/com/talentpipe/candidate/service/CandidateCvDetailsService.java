@@ -2,6 +2,7 @@ package com.talentpipe.candidate.service;
 
 import com.talentpipe.ai.StructuredCvFields;
 import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
+import com.talentpipe.candidate.dto.CvWarningResponse;
 import com.talentpipe.candidate.dto.UpdateCandidateCvDetailsRequest;
 import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.entity.CandidateCvDetails;
@@ -46,9 +47,10 @@ public class CandidateCvDetailsService {
     @Transactional(readOnly = true)
     public CandidateCvDetailsResponse getActiveCvDetails(UUID candidateId) {
         CandidateCv activeCv = requireActiveCv(candidateId);
-        return detailsRepository.findByCvIdAndCandidateId(activeCv.getId(), candidateId)
+        CandidateCvDetailsResponse response = detailsRepository.findByCvIdAndCandidateId(activeCv.getId(), candidateId)
                 .map(mapper::toResponse)
                 .orElseGet(() -> mapper.pendingResponse(activeCv.getId()));
+        return response.withWarning(CvWarningResponse.forCandidate(activeCv.getExtractionStatus()));
     }
 
     @Transactional

@@ -3,6 +3,7 @@ package com.talentpipe.candidate.service;
 import com.talentpipe.auth.entity.UserStatus;
 import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
 import com.talentpipe.candidate.dto.CandidateCvResponse;
+import com.talentpipe.candidate.dto.CvWarningResponse;
 import com.talentpipe.candidate.dto.MyCandidateProfileResponse;
 import com.talentpipe.candidate.dto.UpdateCandidateProfileRequest;
 import com.talentpipe.candidate.entity.Candidate;
@@ -107,14 +108,17 @@ public class CandidateProfileService {
 
         CandidateCvResponse cvResponse = activeCv
                 .map(cv -> {
+                    CvWarningResponse warning = CvWarningResponse.forCandidate(cv.getExtractionStatus());
                     CandidateCvDetailsResponse details = cvDetailsService
                             .findDetailsForCv(cv.getId(), candidate.getId())
+                            .map(found -> found.withWarning(warning))
                             .orElse(null);
                     return new CandidateCvResponse(
                             cv.getFileName(),
                             cv.getFileSizeBytes(),
                             cv.getStorageUrl(),
                             cv.getExtractionStatus(),
+                            warning,
                             details);
                 })
                 .orElse(null);

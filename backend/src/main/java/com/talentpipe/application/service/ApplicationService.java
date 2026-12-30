@@ -10,6 +10,8 @@ import com.talentpipe.application.event.ApplicationSubmittedEvent;
 import com.talentpipe.application.repository.ApplicationRepository;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
+import com.talentpipe.candidate.dto.CvWarningResponse;
+import com.talentpipe.candidate.entity.CvExtractionStatus;
 import com.talentpipe.candidate.repository.CandidateRepository;
 import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
@@ -30,9 +32,12 @@ import com.talentpipe.security.Permission;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -105,20 +110,21 @@ public class ApplicationService {
         // Starts its history and, once committed, its screening.
         events.publishEvent(new ApplicationSubmittedEvent(application.getId(), application.getTenantId(),
                 application.getJobId()));
-        return toResponse(application, vacancy.title());
+        return toResponse(application, vacancy.title(), warningFor(application, CvWarningResponse::forCandidate));
     }
 
     @Transactional(readOnly = true)
     public List<ApplicationResponse> forCandidate(UUID candidateId) {
-        return applicationRepository.findAllByCandidateIdOrderByCreatedAtDesc(candidateId)
-                .stream().map(application -> toResponse(application, vacancyTitle(application.getJobId()))).toList();
+        return toResponses(applicationRepository.findAllByCandidateIdOrderByCreatedAtDesc(candidateId),
+                CvWarningResponse::forCandidate);
     }
 
     @Transactional(readOnly = true)
     public ApplicationResponse getForCandidate(UUID candidateId, UUID applicationId) {
         Application application = applicationRepository.findByIdAndCandidateId(applicationId, candidateId)
                 .orElseThrow(() -> new ResourceNotFoundException(APPLICATION_NOT_FOUND));
-        return toResponse(application, vacancyTitle(application.getJobId()));
+        return toResponse(application, vacancyTitle(application.getJobId()),
+                warningFor(application, CvWarningResponse::forCandidate));
     }
 
     @Transactional
@@ -126,7 +132,8 @@ public class ApplicationService {
         Application application = applicationRepository.findByIdAndCandidateId(applicationId, candidateId)
                 .orElseThrow(() -> new ResourceNotFoundException(APPLICATION_NOT_FOUND));
         if (application.getStatus() == ApplicationStatus.WITHDRAWN) {
-            return toResponse(application, vacancyTitle(application.getJobId()));
+            return toResponse(application, vacancyTitle(application.getJobId()),
+                    warningFor(application, CvWarningResponse::forCandidate));
         }
         if (application.getStatus() == ApplicationStatus.REJECTED) {
             throw new BusinessRuleException("Rejected applications cannot be withdrawn");
@@ -134,7 +141,8 @@ public class ApplicationService {
         changeStatus(application, ApplicationStatus.WITHDRAWN, null, application.getCurrentStageId());
         Application saved = applicationRepository.save(application);
         notifyHiringTeam(saved);
-        return toResponse(saved, vacancyTitle(saved.getJobId()));
+        return toResponse(saved, vacancyTitle(saved.getJobId()),
+                warningFor(saved, CvWarningResponse::forCandidate));
     }
 
     /**
@@ -153,9 +161,7 @@ public class ApplicationService {
                     ? List.of()
                     : applicationRepository.findAllByTenantIdAndJobIdInOrderByCreatedAtDesc(viewer.tenantId(), vacancies);
         }
-        return applications.stream()
-                .map(application -> toResponse(application, vacancyTitle(application.getJobId())))
-                .toList();
+        return toResponses(applications, CvWarningResponse::forRecruiter);
     }
 
     /**
@@ -184,7 +190,7 @@ public class ApplicationService {
         }
         String jobTitle = vacancyTitle(application.getJobId());
         if (application.getStatus() == request.status()) {
-            return toResponse(application, jobTitle);
+            return toResponse(application, jobTitle, warningFor(application, CvWarningResponse::forRecruiter));
         }
         if (request.version() != null && request.version() != application.getVersion()) {
             throw new ConcurrentUpdateException(
@@ -203,7 +209,7 @@ public class ApplicationService {
         if (saved.getStatus() == ApplicationStatus.REJECTED) {
             rejections.notifyRejected(saved, jobTitle);
         }
-        return toResponse(saved, jobTitle);
+        return toResponse(saved, jobTitle, warningFor(saved, CvWarningResponse::forRecruiter));
     }
 
     /**
@@ -255,12 +261,42 @@ public class ApplicationService {
         return vacancyRepository.findById(vacancyId).map(JobVacancy::getTitle).orElse(null);
     }
 
-    private ApplicationResponse toResponse(Application application, String jobTitle) {
+    private List<ApplicationResponse> toResponses(List<Application> applications,
+                                                  Function<CvExtractionStatus, CvWarningResponse> warningFactory) {
+        if (applications.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> cvIds = applications.stream()
+                .map(Application::getCvId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, CvExtractionStatus> statuses = candidateCvService.findExtractionStatuses(cvIds);
+        return applications.stream()
+                .map(application -> toResponse(
+                        application,
+                        vacancyTitle(application.getJobId()),
+                        application.getCvId() == null
+                                ? null
+                                : warningFactory.apply(statuses.get(application.getCvId()))))
+                .toList();
+    }
+
+    private CvWarningResponse warningFor(Application application,
+                                         Function<CvExtractionStatus, CvWarningResponse> warningFactory) {
+        UUID cvId = application.getCvId();
+        if (cvId == null) {
+            return null;
+        }
+        return warningFactory.apply(candidateCvService.findExtractionStatuses(List.of(cvId)).get(cvId));
+    }
+
+    private ApplicationResponse toResponse(Application application, String jobTitle, CvWarningResponse cvWarning) {
         JobStage stage = history.currentStageOf(application).orElse(null);
         return new ApplicationResponse(application.getId(), application.getJobId(), application.getCandidateId(),
                 application.getTenantId(), jobTitle, application.getStatus().name(),
                 application.getCreatedAt(), application.getUpdatedAt(), application.getWithdrawnAt(),
                 application.getCurrentStageId(), stage == null ? null : stage.getName(),
-                stage == null ? null : stage.getStageType().name());
+                stage == null ? null : stage.getStageType().name(), cvWarning);
     }
 }

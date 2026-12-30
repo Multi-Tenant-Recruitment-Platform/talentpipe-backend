@@ -1,18 +1,22 @@
 package com.talentpipe.application.dto;
 
 import com.talentpipe.application.entity.ReviewStatus;
+import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
+import com.talentpipe.candidate.dto.CvWarningResponse;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 /**
  * One application, everything the recruiter's applicant panel shows: who
- * applied, how they scored and why, their CV, where they are in the
- * vacancy's pipeline, and what has happened to the application so far.
+ * applied, how they scored and why, their CV, structured CV details, where they
+ * are in the vacancy's pipeline, and what has happened to the application so far.
  *
- * @param score   null when the application has no screening yet
- * @param cv      null when they applied without a CV
- * @param history oldest first
+ * @param score     null when the application has no screening yet
+ * @param cv        null when they applied without a CV
+ * @param cvDetails extracted or candidate-edited CV details (blind-masked until Onboard), or null
+ * @param cvWarning warning when fallback extraction found no readable text, or null
+ * @param history   oldest first
  */
 public record ApplicantReview(
         Candidate candidate,
@@ -22,7 +26,9 @@ public record ApplicantReview(
         List<Stage> stages,
         UUID currentStageId,
         List<HistoryEntry> history,
-        Cv cv) {
+        Cv cv,
+        CandidateCvDetailsResponse cvDetails,
+        CvWarningResponse cvWarning) {
 
     /**
      * In blind mode the name is "Applicant #n" and the contact details are null.

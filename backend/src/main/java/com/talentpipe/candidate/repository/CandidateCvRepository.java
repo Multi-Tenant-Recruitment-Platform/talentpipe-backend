@@ -40,4 +40,13 @@ public interface CandidateCvRepository extends JpaRepository<CandidateCv, UUID> 
 
     /** Counts all historical CV uploads for the candidate. */
     int countByCandidateId(UUID candidateId);
+
+    /** Lightweight status projection for batch warning lookup (avoids loading extracted_text). */
+    @Query("select cv.id as id, cv.extractionStatus as extractionStatus from CandidateCv cv where cv.id in :ids")
+    List<CvExtractionStatusView> findExtractionStatusesByIdIn(@Param("ids") Collection<UUID> ids);
+
+    interface CvExtractionStatusView {
+        UUID getId();
+        CvExtractionStatus getExtractionStatus();
+    }
 }

@@ -2,8 +2,10 @@ package com.talentpipe.candidate.service;
 
 import com.talentpipe.candidate.entity.Candidate;
 import com.talentpipe.candidate.entity.CandidateCv;
+import com.talentpipe.candidate.entity.CvExtractionStatus;
 import com.talentpipe.candidate.event.CvUploadedEvent;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
+import com.talentpipe.candidate.repository.CandidateCvRepository.CvExtractionStatusView;
 import com.talentpipe.candidate.validator.CandidateCvValidator;
 import com.talentpipe.common.exception.ResourceNotFoundException;
 import com.talentpipe.common.storage.FileStorageService;
@@ -13,10 +15,13 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -88,6 +93,16 @@ public class CandidateCvService {
     @Transactional(readOnly = true)
     public Optional<UUID> findActiveCvId(UUID candidateId) {
         return cvRepository.findActiveCvId(candidateId);
+    }
+
+    /** Batch-reads extraction statuses without loading CV text (avoids N+1 queries). */
+    @Transactional(readOnly = true)
+    public Map<UUID, CvExtractionStatus> findExtractionStatuses(Collection<UUID> cvIds) {
+        if (cvIds == null || cvIds.isEmpty()) {
+            return Map.of();
+        }
+        return cvRepository.findExtractionStatusesByIdIn(cvIds).stream()
+                .collect(Collectors.toMap(CvExtractionStatusView::getId, CvExtractionStatusView::getExtractionStatus));
     }
 
     private Optional<CandidateCv> findActiveCv(UUID candidateId) {

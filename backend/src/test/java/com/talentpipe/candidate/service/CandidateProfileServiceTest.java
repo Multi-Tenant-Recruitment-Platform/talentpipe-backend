@@ -219,6 +219,34 @@ class CandidateProfileServiceTest {
         assertThat(response.cv()).isNotNull();
         assertThat(response.cv().fileName()).isEqualTo("my_cv.pdf");
         assertThat(response.cv().sizeBytes()).isEqualTo(5000L);
+        assertThat(response.cv().warning()).isNull();
+    }
+
+    @Test
+    void getProfileAttachesUnsupportedCvWarningToCvAndDetails() {
+        CandidateCv cv = mock(CandidateCv.class);
+        UUID cvId = UUID.randomUUID();
+        when(cv.getId()).thenReturn(cvId);
+        when(cv.getFileName()).thenReturn("scan.pdf");
+        when(cv.getFileSizeBytes()).thenReturn(2048L);
+        when(cv.getStorageUrl()).thenReturn("/download");
+        when(cv.getExtractionStatus()).thenReturn(com.talentpipe.candidate.entity.CvExtractionStatus.EMPTY_OR_SCANNED);
+        com.talentpipe.candidate.dto.CandidateCvDetailsResponse rawDetails =
+                new com.talentpipe.candidate.dto.CandidateCvDetailsResponse(
+                        cvId, com.talentpipe.candidate.entity.CvDetailsStatus.EMPTY_OR_SCANNED, false,
+                        null, null, null, null, null, null,
+                        java.util.List.of(), java.util.List.of(), java.util.List.of(),
+                        java.util.List.of(), java.util.List.of(), null, null, 0L, null);
+        when(candidateRepository.findById(candidateId)).thenReturn(Optional.of(candidate));
+        when(cvService.getActiveCv(candidateId)).thenReturn(Optional.of(cv));
+        when(cvDetailsService.findDetailsForCv(cvId, candidateId)).thenReturn(Optional.of(rawDetails));
+
+        MyCandidateProfileResponse response = profileService.getProfile(candidateId);
+
+        assertThat(response.cv().warning()).isNotNull();
+        assertThat(response.cv().warning().code()).isEqualTo("UNSUPPORTED_CV");
+        assertThat(response.cv().warning().label()).isEqualTo("Unsupported CV");
+        assertThat(response.cv().details().warning().code()).isEqualTo("UNSUPPORTED_CV");
     }
 
     @Test

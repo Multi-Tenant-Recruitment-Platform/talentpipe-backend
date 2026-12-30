@@ -28,7 +28,8 @@ public record CandidateCvDetailsResponse(
         List<String> languages,
         Instant extractedAt,
         Instant candidateEditedAt,
-        long version
+        long version,
+        CvWarningResponse warning
 ) {
 
     public CandidateCvDetailsResponse {
@@ -37,5 +38,13 @@ public record CandidateCvDetailsResponse(
         education = education == null ? List.of() : List.copyOf(education);
         certifications = certifications == null ? List.of() : List.copyOf(certifications);
         languages = languages == null ? List.of() : List.copyOf(languages);
+    }
+
+    public CandidateCvDetailsResponse withWarning(CvWarningResponse cvWarning) {
+        return new CandidateCvDetailsResponse(
+                cvId, detailsStatus, editedByCandidate,
+                fullName, email, phone, location, summary, experienceYears,
+                skills, experience, education, certifications, languages,
+                extractedAt, candidateEditedAt, version, cvWarning);
     }
 }

@@ -1,5 +1,6 @@
 package com.talentpipe.application.dto;
 
+import com.talentpipe.candidate.dto.CvWarningResponse;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -15,6 +16,7 @@ public record ApplicationResponse(
         Instant withdrawnAt,
         UUID currentStageId,
         String currentStageName,
-        String currentStageType
+        String currentStageType,
+        CvWarningResponse cvWarning
 ) {
 }

@@ -49,7 +49,8 @@ public class CandidateCvDetailsMapper {
                 fields.languages(),
                 entity.getExtractedAt(),
                 entity.getCandidateEditedAt(),
-                entity.getVersion());
+                entity.getVersion(),
+                null);
     }
 
     public CandidateCvDetailsResponse pendingResponse(UUID cvId) {
@@ -57,7 +58,7 @@ public class CandidateCvDetailsMapper {
                 cvId, CvDetailsStatus.PENDING, false,
                 null, null, null, null, null, null,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, 0L);
+                null, null, 0L, null);
     }
 
     /** Hides name, contact details, location, and university institutions while blind mode is active. */
@@ -85,7 +86,8 @@ public class CandidateCvDetailsMapper {
                 source.languages(),
                 source.extractedAt(),
                 source.candidateEditedAt(),
-                source.version());
+                source.version(),
+                source.warning());
     }
 
     public StructuredCvFields sanitizeRequest(UpdateCandidateCvDetailsRequest request) {

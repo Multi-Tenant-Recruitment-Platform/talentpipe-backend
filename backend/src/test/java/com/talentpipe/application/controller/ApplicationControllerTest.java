@@ -180,6 +180,6 @@ class ApplicationControllerTest {
 
     private static ApplicationResponse response() {
         return new ApplicationResponse(APPLICATION_ID, UUID.randomUUID(), UUID.randomUUID(), TENANT_ID,
-                "Backend Engineer", "REJECTED", Instant.now(), Instant.now(), null, null, null, null);
+                "Backend Engineer", "REJECTED", Instant.now(), Instant.now(), null, null, null, null, null);
     }
 }

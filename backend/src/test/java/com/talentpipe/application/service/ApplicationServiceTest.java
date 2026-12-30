@@ -194,6 +194,28 @@ class ApplicationServiceTest {
     }
 
     @Test
+    void forCandidate_batchesCvStatusLookupAndAttachesUnsupportedWarning() {
+        UUID readableCvId = UUID.randomUUID();
+        UUID scannedCvId = UUID.randomUUID();
+        Application readable = new Application(jobId, candidateId, candidateId, readableCvId);
+        Application scanned = new Application(UUID.randomUUID(), candidateId, candidateId, scannedCvId);
+        when(applicationRepository.findAllByCandidateIdOrderByCreatedAtDesc(candidateId))
+                .thenReturn(List.of(readable, scanned));
+        when(candidateCvService.findExtractionStatuses(List.of(readableCvId, scannedCvId)))
+                .thenReturn(java.util.Map.of(
+                        readableCvId, com.talentpipe.candidate.entity.CvExtractionStatus.EXTRACTED,
+                        scannedCvId, com.talentpipe.candidate.entity.CvExtractionStatus.EMPTY_OR_SCANNED));
+
+        var responses = service.forCandidate(candidateId);
+
+        verify(candidateCvService).findExtractionStatuses(List.of(readableCvId, scannedCvId));
+        assertThat(responses.get(0).cvWarning()).isNull();
+        assertThat(responses.get(1).cvWarning()).isNotNull();
+        assertThat(responses.get(1).cvWarning().code()).isEqualTo("UNSUPPORTED_CV");
+        assertThat(responses.get(1).cvWarning().label()).isEqualTo("Unsupported CV");
+    }
+
+    @Test
     void tenantList_withoutViewAll_isOnlyTheVacanciesTheMemberWorksOn() {
         UUID theirVacancy = UUID.randomUUID();
         when(vacancyAccess.vacancyIdsWorkedOnBy(candidateId, memberId)).thenReturn(Set.of(theirVacancy));

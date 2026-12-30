@@ -196,6 +196,24 @@ class ApplicantQueryServiceTest {
     }
 
     @Test
+    void unsupportedCv_forcesNullScore_unsupportedStatus_andWarning() throws SQLException {
+        when(rs.getString("cv_extraction_status")).thenReturn("EMPTY_OR_SCANNED");
+        when(rs.getObject("final_score")).thenReturn(0);
+        when(rs.getObject("semantic_match")).thenReturn(0);
+        when(rs.getString("score_status")).thenReturn("SCORED");
+
+        ApplicantRow row = service.list(viewer, jobId, null, null, null, null, 0, 20).content().get(0);
+
+        assertThat(row.score()).isNull();
+        assertThat(row.semanticMatch()).isNull();
+        assertThat(row.scoreStatus()).isEqualTo("UNSUPPORTED_CV");
+        assertThat(row.matchedSkills()).isEmpty();
+        assertThat(row.missingSkills()).isEmpty();
+        assertThat(row.warning()).isNotNull();
+        assertThat(row.warning().label()).isEqualTo("Unsupported CV");
+    }
+
+    @Test
     void withNoCountBack_thePageIsEmpty() {
         when(jdbc.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class))).thenReturn(null);
 

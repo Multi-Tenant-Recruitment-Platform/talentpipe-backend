@@ -14,9 +14,13 @@ import com.talentpipe.application.screening.BlindApplicationMasker;
 import com.talentpipe.application.screening.BlindMode;
 import com.talentpipe.auth.entity.User;
 import com.talentpipe.auth.repository.UserRepository;
+import com.talentpipe.candidate.dto.CandidateCvDetailsResponse;
+import com.talentpipe.candidate.dto.CvWarningResponse;
 import com.talentpipe.candidate.entity.Candidate;
+import com.talentpipe.candidate.entity.CandidateCv;
 import com.talentpipe.candidate.repository.CandidateCvRepository;
 import com.talentpipe.candidate.repository.CandidateRepository;
+import com.talentpipe.candidate.service.CandidateCvDetailsService;
 import com.talentpipe.candidate.service.CandidateCvService;
 import com.talentpipe.common.exception.BusinessRuleException;
 import com.talentpipe.common.exception.ConcurrentUpdateException;
@@ -72,6 +76,7 @@ public class ApplicantReviewService {
     private final UserRepository users;
     private final CandidateCvRepository cvs;
     private final CandidateCvService cvService;
+    private final CandidateCvDetailsService cvDetailsService;
     private final NamedParameterJdbcTemplate jdbc;
     private final StageScorecards scorecards;
     private final JobScreeningFacade screeningFacade;
@@ -81,8 +86,9 @@ public class ApplicantReviewService {
                                   CandidateRepository candidates, ApplicationMatchScoreRepository matchScores,
                                   JobStageRepository stages, ApplicationStageEventRepository events,
                                   UserRepository users, CandidateCvRepository cvs,
-                                  CandidateCvService cvService, NamedParameterJdbcTemplate jdbc,
-                                  StageScorecards scorecards, JobScreeningFacade screeningFacade) {
+                                  CandidateCvService cvService, CandidateCvDetailsService cvDetailsService,
+                                  NamedParameterJdbcTemplate jdbc, StageScorecards scorecards,
+                                  JobScreeningFacade screeningFacade) {
         this.applications = applications;
         this.vacancyAccess = vacancyAccess;
         this.candidates = candidates;
@@ -92,6 +98,7 @@ public class ApplicantReviewService {
         this.users = users;
         this.cvs = cvs;
         this.cvService = cvService;
+        this.cvDetailsService = cvDetailsService;
         this.jdbc = jdbc;
         this.scorecards = scorecards;
         this.screeningFacade = screeningFacade;
@@ -158,9 +165,12 @@ public class ApplicantReviewService {
         pipeline.forEach(stage -> stageNames.put(stage.getId(), stage.getName()));
 
         ScreeningBands bands = ScreeningBands.of(vacancy);
-        ApplicantReview.Score score = matchScores.findByApplicationId(application.getTenantId(), application.getId())
-                .map(storedScore -> toScore(storedScore, bands))
-                .orElse(null);
+        CandidateCv cv = application.getCvId() == null
+                ? null
+                : cvs.findById(application.getCvId()).orElse(null);
+        CvWarningResponse cvWarning = cv == null ? null : CvWarningResponse.forRecruiter(cv.getExtractionStatus());
+        ApplicantReview.Score score = toReviewScore(application, bands, cvWarning != null);
+        CandidateCvDetailsResponse cvDetails = toReviewCvDetails(application, hidden, cvWarning);
         return new ApplicantReview(
                 candidate,
                 new ApplicantReview.Application(application.getId(), application.getCreatedAt(),
@@ -174,14 +184,43 @@ public class ApplicantReviewService {
                         stage.getStageType().name(), stage.getPosition(), stage.getBenchmark())).toList(),
                 application.getCurrentStageId(),
                 history(application, stageNames),
-                application.getCvId() == null ? null : cvs.findById(application.getCvId())
-                        .map(cv -> hidden
-                                ? new ApplicantReview.Cv(HIDDEN_CV_NAME, cv.getMimeType(), cv.getFileSizeBytes(),
-                                        BlindApplicationMasker.scrubText(cv.getExtractedText(),
-                                                person.getFullName(), person.getEmail()))
-                                : new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(),
-                                        cv.getFileSizeBytes(), null))
-                        .orElse(null));
+                toReviewCv(cv, hidden, person),
+                cvDetails,
+                cvWarning);
+    }
+
+    private ApplicantReview.Score toReviewScore(Application application, ScreeningBands bands, boolean unsupportedCv) {
+        if (unsupportedCv) {
+            return new ApplicantReview.Score(
+                    CvWarningResponse.UNSUPPORTED_CV_CODE, null, null, null,
+                    bands.auto(), bands.manual(), null, null, List.of(), List.of());
+        }
+        return matchScores.findByApplicationId(application.getTenantId(), application.getId())
+                .map(storedScore -> toScore(storedScore, bands))
+                .orElse(null);
+    }
+
+    private CandidateCvDetailsResponse toReviewCvDetails(Application application, boolean hidden,
+                                                         CvWarningResponse cvWarning) {
+        if (application.getCvId() == null) {
+            return null;
+        }
+        return (hidden
+                ? cvDetailsService.findMaskedDetailsForCv(application.getCvId(), application.getCandidateId())
+                : cvDetailsService.findDetailsForCv(application.getCvId(), application.getCandidateId()))
+                .map(details -> details.withWarning(cvWarning))
+                .orElse(null);
+    }
+
+    private static ApplicantReview.Cv toReviewCv(CandidateCv cv, boolean hidden, Candidate person) {
+        if (cv == null) {
+            return null;
+        }
+        return hidden
+                ? new ApplicantReview.Cv(HIDDEN_CV_NAME, cv.getMimeType(), cv.getFileSizeBytes(),
+                        BlindApplicationMasker.scrubText(cv.getExtractedText(),
+                                person.getFullName(), person.getEmail()))
+                : new ApplicantReview.Cv(cv.getFileName(), cv.getMimeType(), cv.getFileSizeBytes(), null);
     }
 
     /** The application's stage history in time order, each line marked System, Automatic or Manual. */
